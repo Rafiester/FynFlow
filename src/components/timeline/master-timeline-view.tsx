@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowUpDown,
+  Trash2,
   ChevronDown,
   ChevronRight,
   FileSpreadsheet,
@@ -16,7 +17,7 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Unlock,
+  Unlock, Upload,
   X,
 } from "lucide-react";
 import { useAuthSession } from "@/hooks/use-auth-context";
@@ -27,7 +28,8 @@ import {
   makeCellKey,
 } from "@/lib/calculations/timeline";
 import { computeProjectWorkloadSummary } from "@/lib/calculations/project-workload";
-import { getMonthsInRange, pad2 } from "@/lib/utils/date";
+import { getMonthsInRange, MAX_TIMELINE_MONTHS, pad2 } from "@/lib/utils/date";
+import {activityHierarchy,orderProjects} from "@/features/excel/timeline-hierarchy";
 import { getActivityRowNotesPlainText } from "@/features/excel/timeline-comment-formatter";
 import { sanitizeRichTextHtml } from "@/lib/utils/sanitize-html";
 import {
@@ -36,6 +38,7 @@ import {
 } from "@/lib/utils/status-colors";
 import { cn } from "@/lib/utils/cn";
 import type {
+  ActivityGroup,
   ActivityStatusMaster,
   Project,
   TimelineCell,
@@ -60,11 +63,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/controls";
+import { ActivityDeletionDialog } from "./activity-deletion-dialog";
+import { activityDeletionImpact } from "@/features/timeline/activity-deletion";
 import { AddRowDialog } from "@/components/timeline/timeline-dialogs";
+
+const ExcelImportDialog = dynamic(() => import("./excel-import-dialog"), { ssr:false });
 
 const EditTimelineDialog = dynamic(
   () => import("@/components/timeline/rich-text-comment-dialog"),
@@ -200,6 +208,9 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
   onSelect,
   onContextMenu,
 }: TimelineCellButtonProps) {
+  const imported = cell.entries.find(e => e.excel)?.excel;
+  const hasCount = cell.finalCount > 0 || cell.hasManualOverride || (imported && imported.count !== null);
+  const marker = imported?.fill && !hasCount;
   const buttonEl = (
     <button
       type="button"
@@ -210,7 +221,8 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
       onContextMenu={(e) => {
         if (!disabled) onContextMenu(e, cell);
       }}
-      aria-label={`${cell.dateRangeLabel}: ${cell.finalCount} activities${
+      title={cell.manualComment || cell.generatedComments.join("\n") || (marker ? "Scheduled marker" : cell.dateRangeLabel)}
+      aria-label={`${cell.dateRangeLabel}: ${marker ? "Scheduled marker" : imported && !hasCount ? "Weekly comment" : cell.finalCount+" activities"}${
         cell.hasManualOverride ? " (manual override)" : ""
       }${cell.isLocked ? " (locked)" : ""}`}
       className={cn(
@@ -244,12 +256,13 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
       ) : null}
 
       <span className={cn(cell.finalCount > 0 ? "font-medium" : "font-normal")}>
-        {showCount ? (cell.finalCount > 0 ? cell.finalCount : "–") : cell.finalCount > 0 ? "•" : "–"}
+        {hasCount ? (showCount ? cell.finalCount : "•") : marker ? "◇" : imported ? "" : "–"}
       </span>
     </button>
   );
 
-  const historicalEntries = cell.entries.filter((e) => e.source === "excel");
+  if (!cell.hasDetails && !cell.isLocked && !cell.sources.includes("klaarin")) return <td className="min-w-[54px] border-b border-r border-border p-0">{buttonEl}</td>;
+  const historicalEntries = cell.entries.filter((e) => e.source === "excel" && !e.excel);
   const manualEntries = cell.entries.filter((e) => e.source === "manual");
 
   return (
@@ -314,11 +327,11 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
             {cell.generatedComments.length > 0 ? (
               <div className="space-y-1">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Klaarin Tasks ({cell.generatedComments.length})
+                  Source comments ({cell.generatedComments.length})
                 </div>
                 <ol className="space-y-1 text-[11px] leading-snug text-foreground">
-                  {cell.generatedComments.map((line) => (
-                    <li key={line} className="break-words">
+                  {cell.generatedComments.map((line, index) => (
+                    <li key={index} className="whitespace-pre-wrap break-words">
                       {line}
                     </li>
                   ))}
@@ -405,11 +418,16 @@ export function MasterTimelineView() {
     addTimelineRow,
     updateTimelineRowStatus,
     reorderTimelineRows,
+    deleteActivities,
     upsertManualOverride,
     resetManualOverride,
   } = useReportingStore();
 
   const { settings } = dataset;
+  const [importOpen,setImportOpen] = useState(false);
+  const [collapsedGroups,setCollapsedGroups] = useState(new Set<string>());
+  const rowGroups = useMemo(() => new Map(dataset.timelineRows.map(r => [r.id,r.groupId ?? null])),[dataset.timelineRows]);
+  const yearOptions = useMemo(() => Array.from(new Set([...YEAR_OPTIONS,...dataset.timelineEntries.map(e => e.year),...dataset.importBatches.flatMap(b => b.details ? [Number(b.details.start.slice(0,4)),Number(b.details.end.slice(0,4))] : [])])).sort((a,b)=>a-b),[dataset.timelineEntries,dataset.importBatches]);
 
   // Period & View Mode controls (Weekly & Monthly)
   const [viewMode, setViewMode] = useState<"weekly" | "monthly">(
@@ -475,6 +493,35 @@ export function MasterTimelineView() {
     type: "success" | "error";
     message: string;
   } | null>(null);
+  const [selectedForDeletion, setSelectedForDeletion] = useState<Set<string> | null>(null);
+  const [deletionStage, setDeletionStage] = useState<"caution" | "confirm" | null>(null);
+  const [deletionError, setDeletionError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const deletionPending = useRef(false);
+  const isDeletingActivities = canEdit && selectedForDeletion !== null;
+  const deletionImpact = useMemo(
+    () => selectedForDeletion ? activityDeletionImpact(dataset, [...selectedForDeletion]) : [],
+    [dataset, selectedForDeletion],
+  );
+
+  async function confirmActivityDeletion() {
+    if (!canEdit || !isDeletingActivities || !deletionImpact.length ||
+      deletionImpact.some(activity => activity.blockers.length) || deletionPending.current) return;
+    deletionPending.current = true;
+    setDeleting(true);
+    setDeletionError("");
+    try {
+      await deleteActivities(deletionImpact.map(activity => activity.id), JSON.stringify(deletionImpact));
+      setDeletionStage(null);
+      setSelectedForDeletion(null);
+      setStatusToast(deletionImpact.length === 1 ? "1 activity deleted successfully." : `${deletionImpact.length} activities deleted successfully.`);
+    } catch (error) {
+      setDeletionError(error instanceof Error ? error.message : "Could not delete activities.");
+    } finally {
+      deletionPending.current = false;
+      setDeleting(false);
+    }
+  }
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
   useEffect(() => {
@@ -508,7 +555,7 @@ export function MasterTimelineView() {
       endYear < startYear || (endYear === startYear && endMonth < startMonth)
         ? startMonth
         : endMonth;
-    return getMonthsInRange(startYear, startMonth, validEndYear, validEndMonth);
+    return getMonthsInRange(startYear, startMonth, validEndYear, validEndMonth, MAX_TIMELINE_MONTHS);
   }, [startYear, startMonth, endYear, endMonth]);
 
   const activeProjects = useMemo(
@@ -522,11 +569,11 @@ export function MasterTimelineView() {
   );
 
   const visibleProjects = useMemo(() => {
-    return timelineProjects.filter((project) => {
+    return orderProjects(timelineProjects,dataset.importBatches.find(b=>b.details?.projectIds)?.details?.projectIds ?? []).filter((project) => {
       if (projectFilter !== "all" && project.id !== projectFilter) return false;
       return true;
     });
-  }, [timelineProjects, projectFilter]);
+  }, [timelineProjects, projectFilter,dataset.importBatches]);
 
   const savedRowsByProject = useMemo(() => {
     const needle = activitySearch.trim().toLowerCase();
@@ -633,7 +680,7 @@ export function MasterTimelineView() {
       targetRowId: string,
       position: "above" | "below"
     ) => {
-      if (sourceRowId === targetRowId) return;
+      if (sourceRowId === targetRowId || rowGroups.get(sourceRowId)!==rowGroups.get(targetRowId)) return;
       setDraftRowOrderByProject((prev) => {
         const list = prev[projectId];
         if (!list) return prev;
@@ -650,7 +697,7 @@ export function MasterTimelineView() {
         return { ...prev, [projectId]: next };
       });
     },
-    []
+    [rowGroups]
   );
 
   const moveDraftRowByOffset = useCallback(
@@ -662,12 +709,13 @@ export function MasterTimelineView() {
         const nextIdx = idx + offset;
         if (idx === -1 || nextIdx < 0 || nextIdx >= list.length) return prev;
         const next = [...list];
+        if (rowGroups.get(rowId)!==rowGroups.get(list[nextIdx]!)) return prev;
         const [moved] = next.splice(idx, 1);
         if (moved) next.splice(nextIdx, 0, moved);
         return { ...prev, [projectId]: next };
       });
     },
-    []
+    [rowGroups]
   );
 
   const timelineIndex = useMemo(
@@ -876,7 +924,7 @@ export function MasterTimelineView() {
               value={startYear}
               onChange={(e) => setStartYear(Number(e.target.value))}
             >
-              {YEAR_OPTIONS.map((y) => (
+              {yearOptions.map((y) => (
                 <option key={y} value={y}>
                   {y}
                 </option>
@@ -899,7 +947,7 @@ export function MasterTimelineView() {
               value={endYear}
               onChange={(e) => setEndYear(Number(e.target.value))}
             >
-              {YEAR_OPTIONS.map((y) => (
+              {yearOptions.map((y) => (
                 <option key={y} value={y}>
                   {y}
                 </option>
@@ -931,12 +979,12 @@ export function MasterTimelineView() {
             ))}
           </div>
 
-          <Button
+          {canEdit && <Button variant="outline" size="sm" className="border-primary/35 text-primary dark:text-accent-foreground" onClick={()=>setImportOpen(true)}><Upload size={14}/>Import Excel</Button>}
+          <DropdownMenu><DropdownMenuTrigger asChild><Button
             variant="default"
             size="sm"
             className="rounded-md shadow-xs"
             disabled={isExporting}
-            onClick={() => void handleExportExcel()}
           >
             {isExporting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -944,7 +992,19 @@ export function MasterTimelineView() {
               <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
             )}
             <span>{isExporting ? "Exporting…" : "Export Excel"}</span>
-          </Button>
+          </Button></DropdownMenuTrigger><DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={()=>void handleExportExcel()}>Management report</DropdownMenuItem>
+            <DropdownMenuItem onSelect={async()=>{
+              setIsExporting(true);
+              try {
+                const {exportTimelineTemplate}=await import("@/features/excel/export-timeline-template");
+                const bytes=await exportTimelineTemplate(dataset,visibleProjects.map(p=>p.id),months);
+                const url=URL.createObjectURL(new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+                const anchor=document.createElement("a");anchor.href=url;anchor.download="Weekly Timeline.xlsx";anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+              } catch {setExportNotice({type:"error",message:"Timeline template export failed."});}
+              finally {setIsExporting(false);}
+            }}>Weekly timeline template</DropdownMenuItem>
+          </DropdownMenuContent></DropdownMenu>
         </div>
       </div>
 
@@ -978,7 +1038,16 @@ export function MasterTimelineView() {
           data-lenis-prevent
           className="max-h-[calc(100vh-175px)] min-h-[420px] overflow-auto"
         >
-          <table className="w-full border-separate border-spacing-0 text-xs">
+          <table
+            className="table-fixed border-separate border-spacing-0 text-xs max-sm:[&_td]:left-auto! max-sm:[&_th]:left-auto!"
+            style={{ width: `max(100%, ${280 + STATUS_COL_WIDTH + NOTES_COL_WIDTH + months.length * (viewMode === "weekly" ? 4 * 54 : 96)}px)` }}
+          >
+            <colgroup>
+              <col style={{ width: 280 }} />
+              <col style={{ width: STATUS_COL_WIDTH }} />
+              <col style={{ width: NOTES_COL_WIDTH }} />
+              <col span={months.length * (viewMode === "weekly" ? 4 : 1)} />
+            </colgroup>
             <thead>
               {/* Row 1: Grouped Month Headers */}
               <tr>
@@ -988,7 +1057,15 @@ export function MasterTimelineView() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate">Project / Activity</span>
-                    {canEdit && !isReorderMode ? (
+                    {isDeletingActivities ? (
+                      <div className="flex shrink-0 gap-1 normal-case tracking-normal">
+                        <Button size="xs" variant="outline" className="h-[26px]" onClick={() => setSelectedForDeletion(null)}>Cancel</Button>
+                        <Button size="xs" variant="destructive" className="h-[26px]" disabled={!selectedForDeletion.size} onClick={() => { setDeletionError(""); setDeletionStage("confirm"); }}>
+                          Delete ({selectedForDeletion.size})
+                        </Button>
+                      </div>
+                    ) : canEdit && !isReorderMode ? (
+                      <div className="flex shrink-0 items-center gap-1">
                       <Button
                         type="button"
                         variant="outline"
@@ -1000,8 +1077,19 @@ export function MasterTimelineView() {
                           className="h-3 w-3 text-primary dark:text-accent-foreground"
                           aria-hidden="true"
                         />
-                        <span>Edit Order</span>
+                        <span>Reorder</span>
                       </Button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button aria-label="Delete Activities" variant="outline" size="icon-sm"
+                              className="h-[26px] w-[26px] rounded-[6px] border-error/25 text-error hover:border-error/45 hover:bg-error/10"
+                              onClick={() => { setDeletionError(""); setDeletionStage("caution"); }}>
+                              <Trash2 size={13} aria-hidden="true" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>Delete Activities</TooltipContent>
+                        </Tooltip>
+                      </div>
                     ) : canEdit && isReorderMode ? (
                       <div className="flex shrink-0 items-center gap-1">
                         <Button
@@ -1090,11 +1178,16 @@ export function MasterTimelineView() {
 
             {visibleProjects.map((project) => {
               const rows = rowsByProject.get(project.id) ?? [];
+              const blocks=activityHierarchy(rows,dataset.activityGroups?.filter(g=>g.projectId===project.id) ?? [],!activitySearch.trim());
+              const items=blocks.flatMap<(TimelineRow | ActivityGroup)>(block => {
+                if (!block.group) return block.rows;
+                return collapsedGroups.has(block.group.id) && !isReorderMode ? [block.group] : [block.group,...block.rows];
+              });
               const isCollapsed =
                 !isReorderMode && collapsedProjects.has(project.id);
 
               return (
-                <tbody key={project.id}>
+                <tbody key={project.id} style={{contentVisibility:"auto"}}>
                   {/* Project Group Header Row */}
                   <tr className="bg-[#f3f5ff] dark:bg-[#171b2e]">
                     <td className="sticky left-0 z-10 border-b border-r border-border bg-[#f3f5ff] px-2 py-1.5 dark:bg-[#171b2e]">
@@ -1121,7 +1214,7 @@ export function MasterTimelineView() {
                           </span>
                         </button>
 
-                        {canEdit && !isReorderMode ? (
+                        {canEdit && !isReorderMode && !isDeletingActivities ? (
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <Button
@@ -1197,7 +1290,23 @@ export function MasterTimelineView() {
 
                   {/* Activity Rows */}
                   {!isCollapsed
-                    ? rows.map((row) => {
+                    ? items.map(item => {
+                        if (!("source" in item)) {
+                          const folded=collapsedGroups.has(item.id) && !isReorderMode;
+                          return <tr key={item.id} className="bg-muted/60">
+                            <td className="sticky left-0 bg-muted px-3 py-1">
+                              <button aria-expanded={!folded} className="flex items-center gap-1 text-xs font-medium" onClick={() => setCollapsedGroups(prev => {
+                                const next=new Set(prev);
+                                if (next.has(item.id)) next.delete(item.id);
+                                else next.add(item.id);
+                                return next;
+                              })}>{folded ? <ChevronRight size={13}/> : <ChevronDown size={13}/>} {item.name}</button>
+                            </td>
+                            <td colSpan={2+months.length*(viewMode==="weekly"?4:1)}/>
+                          </tr>;
+                        }
+                        const row=item;
+                        const selected = isDeletingActivities && selectedForDeletion.has(row.id);
                         const isDragging =
                           isReorderMode && draggedRow?.rowId === row.id;
                         const isDropAbove =
@@ -1283,6 +1392,7 @@ export function MasterTimelineView() {
                               isDragging
                                 ? "bg-muted/60 opacity-60"
                                 : "hover:bg-[#f8f9fd] dark:hover:bg-[#161a28]",
+                              selected && "[&>td]:bg-error/10",
                               isDropAbove && "[&>td]:border-t-2 [&>td]:border-t-primary",
                               isDropBelow && "[&>td]:border-b-2 [&>td]:border-b-primary"
                             )}
@@ -1290,10 +1400,25 @@ export function MasterTimelineView() {
                             <td
                               className={cn(
                                 "sticky left-0 z-10 border-b border-r border-border bg-surface group-hover:bg-[#f8f9fd] dark:group-hover:bg-[#161a28] pr-3 py-1",
-                                isReorderMode ? "pl-2.5" : "pl-7"
+                                isReorderMode || isDeletingActivities ? "pl-2.5" : "pl-7"
                               )}
                             >
                               <div className="flex items-center gap-1.5 min-w-0">
+                                {isDeletingActivities && (
+                                  <input type="checkbox" className="size-3.5 shrink-0 accent-error"
+                                    aria-label={`Select ${row.name} for deletion`} checked={selected}
+                                    onChange={event => {
+                                      const checked = event.target.checked;
+                                      setSelectedForDeletion(previous => {
+                                        if (!previous) return previous;
+                                        const next = new Set(previous);
+                                        if (checked) next.add(row.id);
+                                        else next.delete(row.id);
+                                        return next;
+                                      });
+                                    }}
+                                  />
+                                )}
                                 {isReorderMode ? (
                                   <button
                                     type="button"
@@ -1346,7 +1471,7 @@ export function MasterTimelineView() {
                                   : null;
                                 return (
                                   <Select
-                                    disabled={!canEdit || isReorderMode}
+                                    disabled={!canEdit || isReorderMode || isDeletingActivities}
                                     value={currentStatus ? currentStatus.id : ""}
                                     onValueChange={(nextId) => {
                                       const nextStatus =
@@ -1410,7 +1535,7 @@ export function MasterTimelineView() {
                                   getActivityRowNotesPlainText(row);
                                 const hasNotes = plainNotes.length > 0;
                                 const isDisabled =
-                                  isReorderMode || (!hasNotes && !canEdit);
+                                  isReorderMode || isDeletingActivities || (!hasNotes && !canEdit);
 
                                 return (
                                   <Tooltip
@@ -1502,7 +1627,7 @@ export function MasterTimelineView() {
                                           editDialogCellKey !== null ||
                                           isReorderMode
                                         }
-                                        disabled={isReorderMode}
+                                        disabled={isReorderMode || isDeletingActivities}
                                         showCount={
                                           settings.timeline.showActivityCount
                                         }
@@ -1518,6 +1643,7 @@ export function MasterTimelineView() {
                                   })
                                 )
                               : months.map((m) => {
+                                  const summary=timelineIndex.excelMonths.get(row.id+":"+m.key);
                                   const val =
                                     timelineIndex.rowMonthTotals.get(
                                       `${row.id}:${m.key}`
@@ -1529,7 +1655,7 @@ export function MasterTimelineView() {
                                     >
                                       <button
                                         type="button"
-                                        disabled={isReorderMode}
+                                        disabled={isReorderMode || isDeletingActivities}
                                         onClick={() => {
                                           if (isReorderMode) return;
                                           const w1Key = makeCellKey(
@@ -1537,7 +1663,7 @@ export function MasterTimelineView() {
                                             row.id,
                                             m.year,
                                             m.month,
-                                            1
+                                            summary?.firstWeek ?? 1
                                           );
                                           setViewMode("weekly");
                                           setEditDialogCellKey(w1Key);
@@ -1556,7 +1682,7 @@ export function MasterTimelineView() {
                                         )}
                                         title={`Click to inspect ${m.label} weekly breakdown`}
                                       >
-                                        {val > 0 ? val : "–"}
+                                        {val > 0 || summary?.numeric ? val : summary?.marker ? "◇" : summary?.comment ? "◩" : "–"}
                                       </button>
                                     </td>
                                   );
@@ -1567,7 +1693,7 @@ export function MasterTimelineView() {
                     : null}
 
                   {/* Empty State for Projects Without Activity Rows */}
-                  {!isCollapsed && rows.length === 0 ? (
+                  {!isCollapsed && blocks.length === 0 ? (
                     <tr>
                       <td className="sticky left-0 z-10 border-b border-r border-border bg-surface pl-7 pr-3 py-2">
                         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -1702,6 +1828,10 @@ export function MasterTimelineView() {
       ) : null}
 
       {/* Lazy-Loaded Consolidated Edit Timeline Dialog */}
+      {importOpen && <ExcelImportDialog onClose={()=>setImportOpen(false)} onView={(start,end)=>{
+        setStartYear(Number(start.slice(0,4)));setStartMonth(Number(start.slice(5,7)));setEndYear(Number(end.slice(0,4)));setEndMonth(Number(end.slice(5,7)));
+        setUserProjectFilter("all");setActivitySearch("");setViewMode("weekly");setImportOpen(false);
+      }}/>}
       <EditTimelineDialog
         cell={editDialogCell}
         projectName={editProjectName}
@@ -1767,6 +1897,23 @@ export function MasterTimelineView() {
         project={addRowProject}
         onClose={() => setAddRowProject(null)}
         onAdd={addTimelineRow}
+      />
+
+      <ActivityDeletionDialog
+        stage={canEdit ? deletionStage : null}
+        impact={deletionImpact}
+        busy={deleting}
+        error={deletionError}
+        onClose={() => setDeletionStage(null)}
+        onContinue={() => {
+          if (!canEdit || isReorderMode) return;
+          setSelectedForDeletion(new Set());
+          setDeletionStage(null);
+          setEditDialogCellKey(null);
+          setNotesDialogRowId(null);
+          setContextMenu(null);
+        }}
+        onDelete={() => void confirmActivityDeletion()}
       />
 
       {statusToast ? (

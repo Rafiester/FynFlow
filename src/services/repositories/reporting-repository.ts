@@ -165,7 +165,6 @@ export interface IReportingRepository {
   ): ReportingDataset;
   archiveStatus(dataset: ReportingDataset, statusId: string): ReportingDataset;
   restoreStatus(dataset: ReportingDataset, statusId: string): ReportingDataset;
-  removeTimelineRow(dataset: ReportingDataset, rowId: string): ReportingDataset;
   upsertManualOverride(
     dataset: ReportingDataset,
     input: UpsertCellOverrideInput

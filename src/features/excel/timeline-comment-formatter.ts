@@ -137,7 +137,7 @@ export function formatCellCommentPlainText(cell: TimelineCell): string {
     }
   }
 
-  const historicalEntries = cell.entries.filter((e) => e.source === "excel");
+  const historicalEntries = cell.entries.filter((e) => e.source === "excel" && !e.excel);
   if (historicalEntries.length > 0) {
     const lines = historicalEntries.map((e) =>
       e.notes ? `• ${e.title} — ${e.notes}` : `• ${e.title}`

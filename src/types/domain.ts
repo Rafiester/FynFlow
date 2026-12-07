@@ -1,3 +1,5 @@
+import type { ExcelPosition } from "@/features/excel/parser-boundary";
+
 export type DataSource = "excel" | "klaarin" | "manual";
 
 export type ProjectStatus =
@@ -87,6 +89,8 @@ export interface ReportingPeriod {
 }
 
 export interface Project {
+  aliases?: string[];
+  importOrder?: number;
   id: string;
   code: string;
   name: string;
@@ -124,7 +128,17 @@ export interface ActivityStatusMaster {
   isArchived?: boolean;
 }
 
+export interface ActivityGroup {
+  id: string;
+  projectId: string;
+  name: string;
+  order: number;
+}
+
 export interface TimelineRow {
+  groupId?: string | null;
+  excelSource?: { worksheet: string; row: number; project: string; label: string; status: string; mappedStatusId?: string | null };
+
   id: string;
   projectId: string;
   name: string;
@@ -145,6 +159,7 @@ export interface TimelineRow {
 }
 
 export interface TimelineEntry {
+  excel?: ExcelPosition & { worksheet: string; createdAt: string };
   id: string;
   projectId: string;
   rowId: string;
@@ -343,6 +358,7 @@ export interface AuditLog {
 }
 
 export interface ImportBatch {
+  details?: { mappings?: { projects: Record<string,string>; statuses: Record<string,string>; activities: Record<string,string> }; projectIds?: string[]; fingerprint: string; worksheet: string; start: string; end: string; counts: Record<string, number>; warnings: number; conflicts: number };
   id: string;
   fileName: string;
   importedAt: string;
@@ -394,6 +410,7 @@ export interface ReportingDataset {
   projects: Project[];
   statuses: ActivityStatusMaster[];
   integrations: ProjectIntegration[];
+  activityGroups?: ActivityGroup[];
   timelineRows: TimelineRow[];
   timelineEntries: TimelineEntry[];
   klaarinTasks: KlaarinTask[];

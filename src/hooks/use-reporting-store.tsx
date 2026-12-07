@@ -11,6 +11,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { activityDeletionImpact, withoutActivities } from "@/features/timeline/activity-deletion";
 import { createInitialMockDataset } from "@/data/mock-dataset";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
 import { mockReportingRepository } from "@/services/mock/mock-reporting-repository";
@@ -95,6 +96,26 @@ function setClientDataset(next: ReportingDataset): void {
   }
 }
 
+export function reviewLocalWorkspace() {
+  if (getSupabaseBoundaryStatus().configured) throw Error("Shared workspace requires server review.");
+  const revision = mockReportingRepository.getStorageRevision();
+  if (revision === null) return {base:getClientDatasetSnapshot(),revision};
+  const latest = mockReportingRepository.loadDataset(true);
+  const prefs=loadPersonalUiPrefs();
+  const base=prefs ? {...latest,settings:{...latest.settings,appearance:{...latest.settings.appearance,...prefs}}} : latest;
+  setClientDataset(base);
+  return {base,revision};
+}
+
+export async function commitLocalImport(base: ReportingDataset, next: ReportingDataset, expected: string | null) {
+  if (getSupabaseBoundaryStatus().configured) throw Error("Shared workspace requires server confirmation.");
+  await navigator.locks.request("pm-cortex-workspace-import", () => {
+    if (getClientDatasetSnapshot() !== base) throw Error("Local workspace changed. Review again.");
+    mockReportingRepository.saveReviewedDataset(next, expected);
+    setClientDataset(next);
+  });
+}
+
 const subscribeNoop = () => () => {};
 const getHydratedClient = () => true;
 const getHydratedServer = () => false;
@@ -130,7 +151,7 @@ interface ReportingStoreValue {
   reorderStatuses: (orderedIds: string[]) => void;
   archiveStatus: (statusId: string) => void;
   restoreStatus: (statusId: string) => void;
-  removeTimelineRow: (rowId: string) => void;
+  deleteActivities: (ids: string[], reviewedImpact: string) => Promise<void>;
   upsertManualOverride: (input: UpsertCellOverrideInput) => void;
   saveCommentOverride: (input: SaveCommentOverrideInput) => void;
   saveTimelineCellEdit: (input: SaveTimelineCellEditInput) => void;
@@ -148,7 +169,7 @@ interface ReportingStoreValue {
   updateSettings: (updater: (prev: AppSettings) => AppSettings) => void;
   resetDemoData: () => void;
   testMockConnection: (klaarinProjectId: number) => MockConnectionTestResult;
-  reloadWorkspace: () => Promise<void>;
+  reloadWorkspace: (strict?: boolean) => Promise<void>;
   getLocalBackupDataset: () => ReportingDataset;
 }
 
@@ -188,13 +209,13 @@ export function ReportingStoreProvider({
   const [lastSyncBanner, setLastSyncBanner] = useState<string | null>(null);
   const remoteActiveRef = useRef(false);
 
-  const reloadWorkspace = useCallback(async () => {
+  const reloadWorkspace = useCallback(async (strict = false) => {
     if (!getSupabaseBoundaryStatus().configured) return;
     try {
       const res = await fetch("/api/workspace/dataset", { cache: "no-store" });
-      if (!res.ok) return;
+      if (!res.ok) throw Error("Workspace reload failed.");
       const payload = (await res.json()) as { dataset?: ReportingDataset };
-      if (!payload.dataset) return;
+      if (!payload.dataset) throw Error("Workspace data missing.");
       const prefs = loadPersonalUiPrefs();
       const merged: ReportingDataset = prefs
         ? {
@@ -207,7 +228,8 @@ export function ReportingStoreProvider({
         : payload.dataset;
       remoteActiveRef.current = true;
       setClientDataset(merged);
-    } catch {
+    } catch (error) {
+      if (strict) throw error;
       // Preserve existing state on transient network failure
     }
   }, []);
@@ -411,11 +433,34 @@ export function ReportingStoreProvider({
     [mutate]
   );
 
-  const removeTimelineRow = useCallback(
-    (rowId: string) =>
-      mutate((curr) => mockReportingRepository.removeTimelineRow(curr, rowId)),
-    [mutate]
-  );
+  const deleteActivities = useCallback(async (ids: string[], reviewedImpact: string) => {
+    if (getSupabaseBoundaryStatus().configured) {
+      const response = await fetch("/api/workspace/activities", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, reviewedImpact }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status === 409) await reloadWorkspace();
+        throw Error(result.error ?? "Could not delete activities.");
+      }
+      const latest = getClientDatasetSnapshot();
+      setClientDataset({
+        ...withoutActivities(latest, ids),
+        workspaceUpdatedAt: result.workspaceUpdatedAt ?? latest.workspaceUpdatedAt,
+      });
+      await reloadWorkspace();
+      return;
+    }
+    const { base, revision } = reviewLocalWorkspace();
+    const impact = activityDeletionImpact(base, ids);
+    const blocked = impact.find(activity => activity.blockers.length);
+    if (blocked) throw Error(blocked.blockers.join(" "));
+    if (!impact.length || JSON.stringify(impact) !== reviewedImpact)
+      throw Error("The deletion impact changed. Review the updated selection.");
+    await commitLocalImport(base, withoutActivities(base, ids), revision);
+  }, [reloadWorkspace]);
 
   const upsertManualOverride = useCallback(
     (input: UpsertCellOverrideInput) =>
@@ -618,7 +663,7 @@ export function ReportingStoreProvider({
       reorderStatuses,
       archiveStatus,
       restoreStatus,
-      removeTimelineRow,
+      deleteActivities,
       upsertManualOverride,
       saveCommentOverride,
       saveTimelineCellEdit,
@@ -663,7 +708,7 @@ export function ReportingStoreProvider({
       reorderStatuses,
       archiveStatus,
       restoreStatus,
-      removeTimelineRow,
+      deleteActivities,
       upsertManualOverride,
       saveCommentOverride,
       saveTimelineCellEdit,

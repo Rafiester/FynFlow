@@ -1,3 +1,4 @@
+import { commentLines } from "@/features/excel/parser-boundary";
 import type {
   CellVisualTone,
   DataSource,
@@ -135,7 +136,7 @@ export function computeTimelineCell(input: ComputeCellInput): TimelineCell {
 
   for (const entry of countedEntries) {
     if (entry.source === "excel") {
-      historicalCount += 1;
+      historicalCount += entry.excel ? entry.excel.count ?? 0 : 1;
     } else if (entry.source === "manual") {
       manualCount += 1;
     }
@@ -154,7 +155,7 @@ export function computeTimelineCell(input: ComputeCellInput): TimelineCell {
 
   const sourceSet = new Set<DataSource>();
   if (syncedCount > 0) sourceSet.add("klaarin");
-  if (historicalCount > 0) sourceSet.add("excel");
+  if (bucketEntries.some(e => e.source === "excel")) sourceSet.add("excel");
   if (manualCount > 0 || hasManualOverride) sourceSet.add("manual");
 
   const sources = Array.from(sourceSet);
@@ -169,7 +170,7 @@ export function computeTimelineCell(input: ComputeCellInput): TimelineCell {
     plannedCount,
   });
 
-  const generatedComments = formatTaskComments(linkedTasks);
+  const generatedComments = [...formatTaskComments(linkedTasks), ...bucketEntries.flatMap(e => e.excel ? commentLines(e.excel) : [])];
   const sourceSnapshot = generatedComments.join("\n");
   const hasCommentOverride = Boolean(override?.hasCommentOverride);
   const hasNewerSourceTasks =
@@ -187,7 +188,7 @@ export function computeTimelineCell(input: ComputeCellInput): TimelineCell {
 
   const hasDetails =
     generatedComments.length > 0 ||
-    bucketEntries.some((e) => Boolean(e.notes || e.title)) ||
+    bucketEntries.some((e) => !e.excel && Boolean(e.notes || e.title)) ||
     Boolean(override?.manualComment) ||
     Boolean(override?.commentHtml) ||
     hasCommentOverride ||
@@ -232,6 +233,7 @@ export interface TimelineIndex {
   cellsByKey: Map<string, TimelineCell>;
   projectBucketTotals: Map<string, number>; // `${projectId}:${year}-${mm}-W${w}`
   projectMonthTotals: Map<string, number>; // `${projectId}:${year}-${mm}`
+  excelMonths: Map<string,{firstWeek: WeekBucketNumber; numeric: boolean; marker: boolean; comment: boolean}>;
   rowMonthTotals: Map<string, number>; // `${rowId}:${year}-${mm}`
   grandBucketTotals: Map<string, number>; // `${year}-${mm}-W${w}`
   grandMonthTotals: Map<string, number>; // `${year}-${mm}`
@@ -287,6 +289,7 @@ export function buildTimelineIndex(params: {
   const cellsByKey = new Map<string, TimelineCell>();
   const projectBucketTotals = new Map<string, number>();
   const projectMonthTotals = new Map<string, number>();
+  const excelMonths: TimelineIndex["excelMonths"] = new Map();
   const rowMonthTotals = new Map<string, number>();
   const grandBucketTotals = new Map<string, number>();
   const grandMonthTotals = new Map<string, number>();
@@ -318,6 +321,15 @@ export function buildTimelineIndex(params: {
 
           cellsByKey.set(cellKey, cell);
 
+          const excel = cell.entries.find(e => e.excel)?.excel;
+          if (excel) {
+            const key=row.id+":"+monthKey;
+            const summary=excelMonths.get(key) ?? {firstWeek:week,numeric:false,marker:false,comment:false};
+            summary.numeric ||= excel.count!==null || cell.hasManualOverride;
+            summary.marker ||= !!excel.fill;
+            summary.comment ||= cell.hasDetails;
+            excelMonths.set(key,summary);
+          }
           const count = cell.finalCount;
           if (count > 0) {
             const bucketKey = `${monthKey}-W${week}`;
@@ -356,7 +368,7 @@ export function buildTimelineIndex(params: {
     cellsByKey,
     projectBucketTotals,
     projectMonthTotals,
-    rowMonthTotals,
+    excelMonths, rowMonthTotals,
     grandBucketTotals,
     grandMonthTotals,
     grandTotal,
@@ -472,7 +484,7 @@ export function computePortfolioMetrics(params: {
       e.isAdditionalRequest &&
       !e.linkedKlaarinTaskId &&
       dateRangesOverlap(e.startDate, e.endDate, startDate, endDate)
-  ).length;
+  ).reduce((sum,e) => sum + (e.excel ? e.excel.count ?? 0 : 1),0);
 
   const totalEstimatedHours = filteredTasks.reduce(
     (sum, t) => sum + (t.estimatedHours ?? 0),

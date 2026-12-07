@@ -149,6 +149,8 @@ export function getWeekBucketForDay(
   return 4;
 }
 
+const shortMonth = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
+
 export function getWeekBucketBounds(
   year: number,
   month: number,
@@ -169,10 +171,7 @@ export function getWeekBucketBounds(
   const endDay =
     week === 4 ? daysInMonth : Math.min(config.endDay, daysInMonth);
 
-  const monthShort = new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    timeZone: "UTC",
-  }).format(new Date(Date.UTC(year, month - 1, 15)));
+  const monthShort = shortMonth.format(new Date(Date.UTC(year, month - 1, 15)));
 
   return {
     year,
@@ -186,18 +185,21 @@ export function getWeekBucketBounds(
   };
 }
 
+export const MAX_TIMELINE_MONTHS = 120;
+
 export function getMonthsInRange(
   startYear: number,
   startMonth: number,
   endYear: number,
-  endMonth: number
+  endMonth: number,
+  limit = 60
 ): MonthDescriptor[] {
   const result: MonthDescriptor[] = [];
   let y = startYear;
   let m = startMonth;
   let safety = 0;
 
-  while ((y < endYear || (y === endYear && m <= endMonth)) && safety < 60) {
+  while ((y < endYear || (y === endYear && m <= endMonth)) && safety < limit) {
     result.push({
       year: y,
       month: m,

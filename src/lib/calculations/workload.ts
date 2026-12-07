@@ -201,6 +201,7 @@ export function computeTeamWorkload(
   });
 
   const periodEntries = entries.filter((e) => {
+    if (e.excel && e.assigneeId === null) return false;
     if (e.status === "removed") return false;
     if (projectIdFilter !== "all" && e.projectId !== projectIdFilter) return false;
     if (statusFilter !== "all" && e.status !== statusFilter) return false;

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { useReportingStore } from "@/hooks/use-reporting-store";
+import { ProjectAliasEditor } from "./project-alias-editor";
 import { canEditMasterData } from "@/lib/auth/permissions";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
 import {
@@ -436,6 +437,7 @@ export function SettingsView() {
                         <span className={cn(archived && "line-through")}>
                           {project.name}
                         </span>
+                        {isAdmin && <ProjectAliasEditor project={project}/>}
                         {archived ? (
                           <span className="ml-2 text-[11px] text-muted-foreground">
                             (Archived)

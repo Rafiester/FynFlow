@@ -1,3 +1,4 @@
+import {aliasKey} from "@/features/excel/import-plan";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   DEFAULT_APP_SETTINGS,
@@ -49,6 +50,23 @@ function buildEmptyWorkspaceDataset(): ReportingDataset {
   };
 }
 
+// PostgREST caps individual responses. A partial baseline would make a repeat import unsafe.
+async function readAll(supabase: SupabaseClient, table: string, order = "id") {
+  const pageSize = 500;
+  const page = (start: number) => supabase.from(table).select("*",start===0 ? {count:"exact"} : {}).order(order).range(start,start+pageSize-1);
+  const first = await page(0);
+  if (first.error || !first.data) return first;
+  const total = first.count;
+  if (total===null) throw Error("Unable to verify the complete workspace data.");
+  while (first.data.length < total) {
+    const more = await page(first.data.length);
+    if (more.error || !more.data) return more;
+    if (!more.data.length) throw Error("Workspace changed during loading. Reload to continue.");
+    first.data.push(...more.data);
+  }
+  return first;
+}
+
 /**
  * Loads the authoritative shared workspace dataset from Supabase PostgreSQL.
  * Never seeds mock/demo data automatically into a production database.
@@ -70,29 +88,23 @@ export async function loadSharedWorkspaceDataset(
     overridesRes,
     batchesRes,
     syncLogsRes,
-    auditLogsRes,
+    auditLogsRes, groupsRes, aliasesRes,
   ] = await Promise.all([
     supabase
       .from("workspace_settings")
       .select("last_synced_at, settings, updated_at")
       .eq("id", "default")
       .maybeSingle(),
-    supabase.from("projects").select("*").order("name", { ascending: true }),
-    supabase
-      .from("activity_statuses")
-      .select("*")
-      .order("sort_order", { ascending: true }),
+    readAll(supabase,"projects"),
+    readAll(supabase,"activity_statuses"),
     supabase.from("project_integrations").select("*"),
-    supabase
-      .from("timeline_rows")
-      .select("*")
-      .order("sort_order", { ascending: true }),
-    supabase.from("timeline_entries").select("*"),
-    supabase.from("klaarin_tasks").select("*"),
-    supabase.from("task_mappings").select("*"),
+    readAll(supabase,"timeline_rows"),
+    readAll(supabase,"timeline_entries"),
+    readAll(supabase, "klaarin_tasks"),
+    readAll(supabase, "task_mappings"),
     supabase.from("team_members").select("*"),
-    supabase.from("time_entries").select("*"),
-    supabase.from("manual_overrides").select("*"),
+    readAll(supabase, "time_entries"),
+    readAll(supabase,"manual_overrides","cell_key"),
     supabase
       .from("import_batches")
       .select("*")
@@ -107,10 +119,11 @@ export async function loadSharedWorkspaceDataset(
       .select("*")
       .order("timestamp", { ascending: false })
       .limit(100),
+    readAll(supabase,"activity_groups"), readAll(supabase,"project_aliases","key"),
   ]);
 
   const firstError =
-    settingsRes.error ??
+    groupsRes.error ?? aliasesRes.error ?? settingsRes.error ??
     projectsRes.error ??
     statusesRes.error ??
     integrationsRes.error ??
@@ -142,8 +155,15 @@ export async function loadSharedWorkspaceDataset(
         }))
       : base.statuses;
 
+  statuses.sort((a,b)=>a.order-b.order);
+  const aliasesByProject = new Map<string,string[]>();
+  for (const a of aliasesRes.data ?? []) {
+    const list=aliasesByProject.get(a.project_id) ?? [];list.push(a.label);aliasesByProject.set(a.project_id,list);
+  }
   const projects: Project[] = (projectsRes.data ?? []).map((p) => ({
     id: p.id,
+    aliases: aliasesByProject.get(p.id) ?? [],
+    importOrder: p.import_order ?? undefined,
     code: p.code,
     name: p.name,
     department: p.department,
@@ -157,6 +177,8 @@ export async function loadSharedWorkspaceDataset(
     inMasterTimeline: p.in_master_timeline ?? true,
     description: p.description ?? undefined,
   }));
+
+  projects.sort((a,b) => (a.importOrder ?? -1) - (b.importOrder ?? -1) || a.name.localeCompare(b.name));
 
   const integrations: ProjectIntegration[] = (integrationsRes.data ?? []).map(
     (i) => ({
@@ -176,6 +198,7 @@ export async function loadSharedWorkspaceDataset(
 
   const timelineRows: TimelineRow[] = (rowsRes.data ?? []).map((r) => ({
     id: r.id,
+    groupId:r.group_id ?? null, excelSource:r.excel_source ?? undefined,
     projectId: r.project_id,
     name: r.name,
     order: r.sort_order,
@@ -193,6 +216,7 @@ export async function loadSharedWorkspaceDataset(
   const timelineEntries: TimelineEntry[] = (entriesRes.data ?? []).map(
     (e) => ({
       id: e.id,
+      excel:e.excel ?? undefined,
       projectId: e.project_id,
       rowId: e.row_id,
       source: e.source,
@@ -296,6 +320,7 @@ export async function loadSharedWorkspaceDataset(
 
   const importBatches: ImportBatch[] = (batchesRes.data ?? []).map((b) => ({
     id: b.id,
+    details:b.details ?? undefined,
     fileName: b.file_name,
     importedAt: b.imported_at,
     importedBy: b.imported_by,
@@ -340,6 +365,7 @@ export async function loadSharedWorkspaceDataset(
     projects,
     statuses,
     integrations,
+    activityGroups:(groupsRes.data ?? []).map(g => ({id:g.id,projectId:g.project_id,name:g.name,order:g.sort_order})),
     timelineRows,
     timelineEntries,
     klaarinTasks,
@@ -628,6 +654,7 @@ export async function migrateLocalDatasetToSupabase(params: {
     "projects",
     dataset.projects.map((p) => ({
       id: p.id,
+      import_order:p.importOrder ?? null,
       code: p.code,
       name: p.name,
       department: p.department,
@@ -675,10 +702,14 @@ export async function migrateLocalDatasetToSupabase(params: {
     "id"
   );
 
+  await insertMissing("activity_groups",(dataset.activityGroups ?? []).map(g => ({id:g.id,project_id:g.projectId,name:g.name,sort_order:g.order})),"id");
+  await insertMissing("project_aliases",dataset.projects.flatMap(p => (p.aliases ?? []).map(label => ({key:aliasKey(label),label,project_id:p.id}))),"key");
+
   await insertMissing(
     "timeline_rows",
     dataset.timelineRows.map((r) => ({
       id: r.id,
+      group_id:r.groupId ?? null,excel_source:r.excelSource ?? null,
       project_id: r.projectId,
       name: r.name,
       sort_order: r.order,
@@ -699,6 +730,7 @@ export async function migrateLocalDatasetToSupabase(params: {
     "timeline_entries",
     dataset.timelineEntries.map((e) => ({
       id: e.id,
+      excel:e.excel ?? null,
       project_id: e.projectId,
       row_id: e.rowId,
       source: e.source,
@@ -804,6 +836,7 @@ export async function migrateLocalDatasetToSupabase(params: {
     "import_batches",
     dataset.importBatches.map((b) => ({
       id: b.id,
+      details:b.details ?? null,
       file_name: b.fileName,
       imported_at: b.importedAt,
       imported_by: b.importedBy,

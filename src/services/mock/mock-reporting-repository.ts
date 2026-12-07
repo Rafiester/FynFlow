@@ -139,7 +139,7 @@ export function migrateDatasetStatuses(
 }
 
 export class LocalStorageMockReportingRepository implements IReportingRepository {
-  loadDataset(): ReportingDataset {
+  loadDataset(strict = false): ReportingDataset {
     if (typeof window === "undefined") {
       return createInitialMockDataset();
     }
@@ -153,12 +153,22 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
         parsed.version !== DEMO_DATASET_VERSION ||
         !Array.isArray(parsed.projects)
       ) {
-        return createInitialMockDataset();
+        throw Error("Unrecognized local reporting dataset.");
       }
       return migrateDatasetStatuses(parsed);
     } catch {
+      if (strict) throw Error("Cannot read the saved workspace. Restore a valid backup before importing.");
       return createInitialMockDataset();
     }
+  }
+
+  getStorageRevision(): string | null {
+    return window.localStorage.getItem(STORAGE_KEY);
+  }
+
+  saveReviewedDataset(dataset: ReportingDataset, expected: string | null): void {
+    if (this.getStorageRevision() !== expected) throw Error("Local workspace changed. Review again.");
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(dataset));
   }
 
   saveDataset(dataset: ReportingDataset): void {
@@ -738,32 +748,6 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
         entityType: "settings",
         entityId: statusId,
         summary: `Restored reporting status “${target.name}”.`,
-      }),
-    };
-  }
-
-  removeTimelineRow(
-    dataset: ReportingDataset,
-    rowId: string
-  ): ReportingDataset {
-    const target = dataset.timelineRows.find((r) => r.id === rowId);
-    if (!target) return dataset;
-
-    return {
-      ...dataset,
-      timelineRows: dataset.timelineRows.filter((r) => r.id !== rowId),
-      timelineEntries: dataset.timelineEntries.filter((e) => e.rowId !== rowId),
-      manualOverrides: dataset.manualOverrides.filter((o) => o.rowId !== rowId),
-      // Keep Klaarin tasks intact and move them to Unmapped Tasks rather than deleting source data
-      klaarinTasks: dataset.klaarinTasks.map((t) =>
-        t.rowId === rowId ? { ...t, rowId: null } : t
-      ),
-      auditLogs: appendAudit(dataset.auditLogs, {
-        action: "row_removed",
-        entityType: "row",
-        entityId: rowId,
-        projectId: target.projectId,
-        summary: `Removed activity row “${target.name}” (any synced Klaarin tasks moved to Unmapped Tasks).`,
       }),
     };
   }

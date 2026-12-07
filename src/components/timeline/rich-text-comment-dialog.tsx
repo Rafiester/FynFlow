@@ -11,9 +11,10 @@ import {
 import { useReportingStore } from "@/hooks/use-reporting-store";
 import { formatMonthLabel } from "@/lib/utils/date";
 import {
-  buildDefaultCommentFromTasks,
+
   sanitizeRichTextHtml,
 } from "@/lib/utils/sanitize-html";
+import { plainDocument } from "@/features/excel/parser-boundary";
 import type { RichTextJson, TimelineCell } from "@/types/domain";
 import {
   Dialog,
@@ -89,9 +90,9 @@ function EditTimelineInner({
     resetManualOverride,
   } = useReportingStore();
 
-  const defaultFromTasks = useMemo(
-    () => buildDefaultCommentFromTasks(cell.linkedTasks),
-    [cell.linkedTasks]
+  const sourceDocument = useMemo(
+    () => plainDocument(cell.generatedComments.join("\n")),
+    [cell.generatedComments]
   );
 
   const initialContent = useMemo(() => {
@@ -105,8 +106,8 @@ function EditTimelineInner({
         })),
       } satisfies RichTextJson;
     }
-    return defaultFromTasks.json;
-  }, [cell.commentJson, cell.manualComment, defaultFromTasks.json]);
+    return sourceDocument;
+  }, [cell.commentJson, cell.manualComment, sourceDocument]);
 
   const [countValue, setCountValue] = useState<number>(cell.finalCount);
   const [protectChanges, setProtectChanges] = useState<boolean>(cell.isLocked);
@@ -133,7 +134,7 @@ function EditTimelineInner({
   const handleSave = useCallback(() => {
     if (readOnly || !editor) return;
 
-    const normalizedCount = Math.max(0, Math.min(999, Math.round(countValue)));
+    const normalizedCount = countValue === cell.finalCount ? cell.finalCount : Math.max(0, Math.min(999, Math.round(countValue)));
     const overriddenCount =
       cell.hasManualOverride || normalizedCount !== cell.baseCount
         ? normalizedCount === cell.baseCount
@@ -205,7 +206,7 @@ function EditTimelineInner({
       if (restoreScope === "comment") {
         restoreOriginalComment(cell.cellKey);
       }
-      editor?.commands.setContent(defaultFromTasks.json);
+      editor?.commands.setContent(sourceDocument);
       setCommentDirty(false);
     }
 
