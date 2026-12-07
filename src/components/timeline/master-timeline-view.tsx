@@ -1,0 +1,1643 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { useSearchParams } from "next/navigation";
+import {
+  ArrowUpDown,
+  ChevronDown,
+  ChevronRight,
+  FileSpreadsheet,
+  GripVertical,
+  Loader2,
+  Lock,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Unlock,
+  X,
+} from "lucide-react";
+import { useAuthSession } from "@/hooks/use-auth-context";
+import { useReportingStore } from "@/hooks/use-reporting-store";
+import { canEditTimeline } from "@/lib/auth/permissions";
+import {
+  buildTimelineIndex,
+  makeCellKey,
+} from "@/lib/calculations/timeline";
+import { computeProjectWorkloadSummary } from "@/lib/calculations/project-workload";
+import { getMonthsInRange, pad2 } from "@/lib/utils/date";
+import { sanitizeRichTextHtml } from "@/lib/utils/sanitize-html";
+import {
+  DEFAULT_ACTIVITY_STATUSES,
+  deriveStatusPalette,
+} from "@/lib/utils/status-colors";
+import { cn } from "@/lib/utils/cn";
+import type {
+  ActivityStatusMaster,
+  Project,
+  TimelineCell,
+  TimelineRow,
+  WeekBucketNumber,
+} from "@/types/domain";
+import { Button } from "@/components/ui/button";
+import { Input, NativeSelect } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/controls";
+import { AddRowDialog } from "@/components/timeline/timeline-dialogs";
+
+const EditTimelineDialog = dynamic(
+  () => import("@/components/timeline/rich-text-comment-dialog"),
+  { ssr: false }
+);
+
+interface ContextMenuState {
+  x: number;
+  y: number;
+  cell: TimelineCell;
+}
+
+const MONTH_OPTIONS = [
+  { value: 1, label: "Jan" },
+  { value: 2, label: "Feb" },
+  { value: 3, label: "Mar" },
+  { value: 4, label: "Apr" },
+  { value: 5, label: "May" },
+  { value: 6, label: "Jun" },
+  { value: 7, label: "Jul" },
+  { value: 8, label: "Aug" },
+  { value: 9, label: "Sep" },
+  { value: 10, label: "Oct" },
+  { value: 11, label: "Nov" },
+  { value: 12, label: "Dec" },
+];
+
+const YEAR_OPTIONS = [2025, 2026, 2027, 2028];
+const WEEKS: WeekBucketNumber[] = [1, 2, 3, 4];
+
+function getCellToneClasses(
+  tone: TimelineCell["visualTone"],
+  highContrast: boolean,
+  interactive: boolean
+): string {
+  if (highContrast) {
+    switch (tone) {
+      case "synced":
+        return cn(
+          "bg-emerald-100/90 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-200",
+          interactive && "hover:bg-emerald-200/80 dark:hover:bg-emerald-950/85"
+        );
+      case "planned":
+        return cn(
+          "bg-blue-100/90 text-blue-950 dark:bg-blue-950/70 dark:text-blue-200",
+          interactive && "hover:bg-blue-200/80 dark:hover:bg-blue-950/85"
+        );
+      case "override":
+        return cn(
+          "bg-amber-100/90 text-amber-950 dark:bg-amber-950/70 dark:text-amber-200",
+          interactive && "hover:bg-amber-200/80 dark:hover:bg-amber-950/85"
+        );
+      case "historical":
+        return cn(
+          "bg-zinc-200/80 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-200",
+          interactive && "hover:bg-zinc-300/70 dark:hover:bg-zinc-700/80"
+        );
+      default:
+        return cn(
+          "bg-surface text-muted-foreground/60",
+          interactive &&
+            "hover:bg-accent/65 hover:text-accent-foreground dark:hover:bg-accent/55"
+        );
+    }
+  }
+
+  switch (tone) {
+    case "synced":
+      return cn(
+        "bg-emerald-50/85 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300",
+        interactive && "hover:bg-emerald-100/75 dark:hover:bg-emerald-950/60"
+      );
+    case "planned":
+      return cn(
+        "bg-blue-50/85 text-blue-900 dark:bg-blue-950/40 dark:text-blue-300",
+        interactive && "hover:bg-blue-100/75 dark:hover:bg-blue-950/60"
+      );
+    case "override":
+      return cn(
+        "bg-amber-50/90 text-amber-950 dark:bg-amber-950/45 dark:text-amber-300",
+        interactive && "hover:bg-amber-100/80 dark:hover:bg-amber-950/65"
+      );
+    case "historical":
+      return cn(
+        "bg-zinc-100/90 text-zinc-800 dark:bg-zinc-800/60 dark:text-zinc-300",
+        interactive && "hover:bg-zinc-200/70 dark:hover:bg-zinc-800"
+      );
+    default:
+      return cn(
+        "bg-surface text-muted-foreground/50",
+        interactive &&
+          "hover:bg-accent/65 hover:text-accent-foreground dark:hover:bg-accent/55"
+      );
+  }
+}
+
+interface TimelineCellButtonProps {
+  cell: TimelineCell;
+  rowName: string;
+  isSelected: boolean;
+  isDialogOpen: boolean;
+  disabled?: boolean;
+  showCount: boolean;
+  showCommentDot: boolean;
+  highContrast: boolean;
+  compact: boolean;
+  onSelect: (cell: TimelineCell) => void;
+  onContextMenu: (e: React.MouseEvent, cell: TimelineCell) => void;
+}
+
+function getDisplayProjectName(project: Project): string {
+  const prefix = `${project.code} — `;
+  return project.name.startsWith(prefix)
+    ? project.name.slice(prefix.length)
+    : project.name;
+}
+
+const TimelineCellButton = React.memo(function TimelineCellButton({
+  cell,
+  rowName,
+  isSelected,
+  isDialogOpen,
+  disabled = false,
+  showCount,
+  showCommentDot,
+  highContrast,
+  compact,
+  onSelect,
+  onContextMenu,
+}: TimelineCellButtonProps) {
+  const buttonEl = (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => {
+        if (!disabled) onSelect(cell);
+      }}
+      onContextMenu={(e) => {
+        if (!disabled) onContextMenu(e, cell);
+      }}
+      aria-label={`${cell.dateRangeLabel}: ${cell.finalCount} activities${
+        cell.hasManualOverride ? " (manual override)" : ""
+      }${cell.isLocked ? " (locked)" : ""}`}
+      className={cn(
+        "relative flex w-full items-center justify-center tabular-nums-mono text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary dark:focus-visible:ring-ring select-none",
+        disabled ? "cursor-default opacity-80" : "cursor-pointer",
+        !disabled &&
+          !isSelected &&
+          "hover:ring-1 hover:ring-inset hover:ring-primary/35 dark:hover:ring-ring/40",
+        compact ? "h-7" : "h-8",
+        getCellToneClasses(cell.visualTone, highContrast, !disabled),
+        isSelected && "z-10 ring-2 ring-inset ring-primary dark:ring-ring",
+        isSelected &&
+          cell.visualTone === "empty" &&
+          "bg-accent/40 dark:bg-accent/45"
+      )}
+    >
+      {/* Top-right comment / details corner indicator */}
+      {showCommentDot && cell.hasDetails ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute right-0 top-0 h-0 w-0 border-l-[6px] border-t-[6px] border-l-transparent border-t-foreground/55"
+        />
+      ) : null}
+
+      {/* Top-left lock indicator */}
+      {cell.isLocked ? (
+        <Lock
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0.5 top-0.5 h-2.5 w-2.5 text-foreground/60"
+        />
+      ) : null}
+
+      <span className={cn(cell.finalCount > 0 ? "font-medium" : "font-normal")}>
+        {showCount ? (cell.finalCount > 0 ? cell.finalCount : "–") : cell.finalCount > 0 ? "•" : "–"}
+      </span>
+    </button>
+  );
+
+  const historicalEntries = cell.entries.filter((e) => e.source === "excel");
+  const manualEntries = cell.entries.filter((e) => e.source === "manual");
+
+  return (
+    <td className="border-b border-r border-border p-0 text-center align-middle min-w-[54px] last:border-r-0">
+      <Tooltip open={isDialogOpen ? false : undefined}>
+        <TooltipTrigger asChild>{buttonEl}</TooltipTrigger>
+        <TooltipContent
+          side="top"
+          className="w-[410px] max-w-[calc(100vw-2rem)] rounded-[10px] border border-border bg-surface p-0 text-left text-foreground shadow-md transition-opacity duration-150"
+        >
+          {/* Popover Header */}
+          <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2">
+            <div className="min-w-0">
+              <div className="truncate text-xs font-semibold text-foreground">
+                {rowName}
+              </div>
+              <div className="text-[11px] text-muted-foreground tabular-nums-mono">
+                {cell.dateRangeLabel}
+              </div>
+            </div>
+            <div className="shrink-0 text-right">
+              <span className="inline-flex items-center rounded border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold tabular-nums-mono text-foreground">
+                {cell.finalCount}{" "}
+                {cell.finalCount === 1 ? "activity" : "activities"}
+              </span>
+              {cell.hasManualOverride ? (
+                <div className="mt-0.5 text-[10px] text-warning tabular-nums-mono">
+                  Override (src {cell.baseCount})
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Scrollable Content */}
+          <div
+            data-lenis-prevent
+            className="max-h-[240px] overflow-y-auto px-3.5 py-2.5 space-y-2.5 text-xs"
+          >
+            {cell.hasCommentOverride && cell.commentHtml ? (
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-warning">
+                  Edited Reporting Comment
+                </div>
+                <div
+                  className="tiptap-preview text-xs leading-relaxed text-foreground break-words"
+                  dangerouslySetInnerHTML={{
+                    __html: sanitizeRichTextHtml(cell.commentHtml),
+                  }}
+                />
+              </div>
+            ) : cell.manualComment ? (
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Manual Comment
+                </div>
+                <p className="text-xs leading-relaxed text-foreground whitespace-pre-wrap break-words">
+                  {cell.manualComment}
+                </p>
+              </div>
+            ) : null}
+
+            {cell.generatedComments.length > 0 ? (
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Klaarin Tasks ({cell.generatedComments.length})
+                </div>
+                <ol className="space-y-1 text-[11px] leading-snug text-foreground">
+                  {cell.generatedComments.map((line) => (
+                    <li key={line} className="break-words">
+                      {line}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : null}
+
+            {historicalEntries.length > 0 ? (
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Historical Excel Notes
+                </div>
+                <ul className="space-y-1 text-[11px] leading-snug text-muted-foreground">
+                  {historicalEntries.map((e) => (
+                    <li key={e.id} className="break-words">
+                      <span className="font-medium text-foreground">
+                        {e.title}
+                      </span>
+                      {e.notes ? ` — ${e.notes}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {manualEntries.length > 0 ? (
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Manual Activities
+                </div>
+                <ul className="space-y-1 text-[11px] leading-snug text-foreground">
+                  {manualEntries.map((e) => (
+                    <li key={e.id} className="break-words">
+                      • {e.title}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {!cell.hasDetails && cell.finalCount === 0 ? (
+              <p className="text-[11px] text-muted-foreground">
+                No recorded activities or comments for this weekly bucket.
+              </p>
+            ) : null}
+          </div>
+
+          {/* Subtle Footer */}
+          <div className="border-t border-border bg-muted/35 px-3.5 py-1.5 text-[10px] text-muted-foreground">
+            Click to view or edit
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    </td>
+  );
+});
+
+const STATUS_COL_WIDTH = 136;
+
+function getStatusTriggerStyle(
+  status: ActivityStatusMaster | null
+): React.CSSProperties | undefined {
+  if (!status) return undefined;
+  const palette = deriveStatusPalette(status.colorHex);
+  return {
+    "--status-bg": palette.lightBg,
+    "--status-border": palette.lightBorder,
+    "--status-text": palette.lightText,
+    "--status-dark-bg": palette.darkBg,
+    "--status-dark-border": palette.darkBorder,
+    "--status-dark-text": palette.darkText,
+  } as React.CSSProperties;
+}
+
+export function MasterTimelineView() {
+  const searchParams = useSearchParams();
+  const urlProjectId = searchParams.get("project");
+  const { effectiveRole } = useAuthSession();
+  const canEdit = canEditTimeline(effectiveRole);
+
+  const {
+    dataset,
+    addTimelineRow,
+    updateTimelineRowStatus,
+    reorderTimelineRows,
+    upsertManualOverride,
+    resetManualOverride,
+  } = useReportingStore();
+
+  const { settings } = dataset;
+
+  // Period & View Mode controls (Weekly & Monthly)
+  const [viewMode, setViewMode] = useState<"weekly" | "monthly">(
+    settings.general.defaultTimelineView === "monthly" ? "monthly" : "weekly"
+  );
+  const [startYear, setStartYear] = useState<number>(
+    settings.general.defaultStartYear
+  );
+  const [startMonth, setStartMonth] = useState<number>(
+    settings.general.defaultStartMonth
+  );
+  const [endYear, setEndYear] = useState<number>(settings.general.defaultEndYear);
+  const [endMonth, setEndMonth] = useState<number>(
+    settings.general.defaultEndMonth
+  );
+
+  // Filters
+  const [userProjectFilter, setUserProjectFilter] = useState<string | null>(
+    null
+  );
+  const projectFilter = userProjectFilter ?? urlProjectId ?? "all";
+  const setProjectFilter = setUserProjectFilter;
+  const [activitySearch, setActivitySearch] = useState<string>("");
+
+  // Expand / collapse project groups
+  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
+    () =>
+      settings.timeline.defaultExpanded
+        ? new Set()
+        : new Set(dataset.projects.map((p) => p.id))
+  );
+
+  // Interactive cell selection, Edit Timeline dialog, and context menu
+  const [editDialogCellKey, setEditDialogCellKey] = useState<string | null>(
+    null
+  );
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [restoreConfirmCell, setRestoreConfirmCell] =
+    useState<TimelineCell | null>(null);
+
+  // Dialogs
+  const [addRowProject, setAddRowProject] = useState<Project | null>(null);
+
+  // Reorder mode state (strictly scoped per project; temporary until Save)
+  const [isReorderMode, setIsReorderMode] = useState(false);
+  const [draftRowOrderByProject, setDraftRowOrderByProject] = useState<
+    Record<string, string[]>
+  >({});
+  const [draggedRow, setDraggedRow] = useState<{
+    projectId: string;
+    rowId: string;
+  } | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    projectId: string;
+    rowId: string;
+    position: "above" | "below";
+  } | null>(null);
+
+  // Excel export state
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportNotice, setExportNotice] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!statusToast) return;
+    const timer = window.setTimeout(() => setStatusToast(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [statusToast]);
+
+  // Dismiss context menu on outside click or Escape
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setContextMenu(null);
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [contextMenu]);
+
+  const months = useMemo(() => {
+    // Normalize inverted date ranges gracefully
+    const validEndYear =
+      endYear < startYear || (endYear === startYear && endMonth < startMonth)
+        ? startYear
+        : endYear;
+    const validEndMonth =
+      endYear < startYear || (endYear === startYear && endMonth < startMonth)
+        ? startMonth
+        : endMonth;
+    return getMonthsInRange(startYear, startMonth, validEndYear, validEndMonth);
+  }, [startYear, startMonth, endYear, endMonth]);
+
+  const activeProjects = useMemo(
+    () => dataset.projects.filter((p) => !p.isArchived),
+    [dataset.projects]
+  );
+
+  const timelineProjects = useMemo(
+    () => activeProjects.filter((p) => p.inMasterTimeline !== false),
+    [activeProjects]
+  );
+
+  const visibleProjects = useMemo(() => {
+    return timelineProjects.filter((project) => {
+      if (projectFilter !== "all" && project.id !== projectFilter) return false;
+      return true;
+    });
+  }, [timelineProjects, projectFilter]);
+
+  const savedRowsByProject = useMemo(() => {
+    const needle = activitySearch.trim().toLowerCase();
+    const map = new Map<string, TimelineRow[]>();
+    for (const row of dataset.timelineRows) {
+      if (needle && !row.name.toLowerCase().includes(needle)) continue;
+      const list = map.get(row.projectId);
+      if (list) list.push(row);
+      else map.set(row.projectId, [row]);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.order - b.order);
+    }
+    return map;
+  }, [dataset.timelineRows, activitySearch]);
+
+  const rowsByProject = useMemo(() => {
+    if (!isReorderMode) return savedRowsByProject;
+    const map = new Map<string, TimelineRow[]>();
+    for (const [projectId, rows] of savedRowsByProject.entries()) {
+      const draftIds = draftRowOrderByProject[projectId];
+      if (!draftIds || draftIds.length === 0) {
+        map.set(projectId, rows);
+        continue;
+      }
+      const rank = new Map(draftIds.map((id, idx) => [id, idx]));
+      const sorted = [...rows].sort((a, b) => {
+        const ra = rank.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+        const rb = rank.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+        return ra !== rb ? ra - rb : a.order - b.order;
+      });
+      map.set(projectId, sorted);
+    }
+    return map;
+  }, [isReorderMode, savedRowsByProject, draftRowOrderByProject]);
+
+  const hasUnsavedOrderChanges = useMemo(() => {
+    if (!isReorderMode) return false;
+    for (const [projectId, rows] of savedRowsByProject.entries()) {
+      const draftIds = draftRowOrderByProject[projectId];
+      if (!draftIds) continue;
+      const savedIds = rows.map((r) => r.id);
+      if (
+        draftIds.length === savedIds.length &&
+        draftIds.some((id, idx) => id !== savedIds[idx])
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }, [isReorderMode, savedRowsByProject, draftRowOrderByProject]);
+
+  useEffect(() => {
+    if (!hasUnsavedOrderChanges) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedOrderChanges]);
+
+  const enterReorderMode = useCallback(() => {
+    const initial: Record<string, string[]> = {};
+    for (const row of dataset.timelineRows) {
+      const list = initial[row.projectId];
+      if (list) list.push(row.id);
+      else initial[row.projectId] = [row.id];
+    }
+    const orderById = new Map(
+      dataset.timelineRows.map((r) => [r.id, r.order])
+    );
+    for (const ids of Object.values(initial)) {
+      ids.sort((a, b) => (orderById.get(a) ?? 0) - (orderById.get(b) ?? 0));
+    }
+    setDraftRowOrderByProject(initial);
+    setCollapsedProjects(new Set());
+    setContextMenu(null);
+    setEditDialogCellKey(null);
+    setIsReorderMode(true);
+  }, [dataset.timelineRows]);
+
+  const cancelReorderMode = useCallback(() => {
+    setIsReorderMode(false);
+    setDraftRowOrderByProject({});
+    setDraggedRow(null);
+    setDropTarget(null);
+  }, []);
+
+  const saveReorderMode = useCallback(() => {
+    reorderTimelineRows(draftRowOrderByProject);
+    setIsReorderMode(false);
+    setDraftRowOrderByProject({});
+    setDraggedRow(null);
+    setDropTarget(null);
+    setStatusToast("Activity row order saved.");
+  }, [reorderTimelineRows, draftRowOrderByProject]);
+
+  const moveDraftRow = useCallback(
+    (
+      projectId: string,
+      sourceRowId: string,
+      targetRowId: string,
+      position: "above" | "below"
+    ) => {
+      if (sourceRowId === targetRowId) return;
+      setDraftRowOrderByProject((prev) => {
+        const list = prev[projectId];
+        if (!list) return prev;
+        const fromIdx = list.indexOf(sourceRowId);
+        const targetIdx = list.indexOf(targetRowId);
+        if (fromIdx === -1 || targetIdx === -1) return prev;
+
+        const next = [...list];
+        next.splice(fromIdx, 1);
+        const adjustedTargetIdx = next.indexOf(targetRowId);
+        const insertIdx =
+          position === "below" ? adjustedTargetIdx + 1 : adjustedTargetIdx;
+        next.splice(insertIdx, 0, sourceRowId);
+        return { ...prev, [projectId]: next };
+      });
+    },
+    []
+  );
+
+  const moveDraftRowByOffset = useCallback(
+    (projectId: string, rowId: string, offset: -1 | 1) => {
+      setDraftRowOrderByProject((prev) => {
+        const list = prev[projectId];
+        if (!list) return prev;
+        const idx = list.indexOf(rowId);
+        const nextIdx = idx + offset;
+        if (idx === -1 || nextIdx < 0 || nextIdx >= list.length) return prev;
+        const next = [...list];
+        const [moved] = next.splice(idx, 1);
+        if (moved) next.splice(nextIdx, 0, moved);
+        return { ...prev, [projectId]: next };
+      });
+    },
+    []
+  );
+
+  const timelineIndex = useMemo(
+    () =>
+      buildTimelineIndex({
+        projects: visibleProjects,
+        rows: dataset.timelineRows,
+        entries: dataset.timelineEntries,
+        tasks: dataset.klaarinTasks,
+        overrides: dataset.manualOverrides,
+        months,
+        buckets: settings.timeline.buckets,
+      }),
+    [
+      visibleProjects,
+      dataset.timelineRows,
+      dataset.timelineEntries,
+      dataset.klaarinTasks,
+      dataset.manualOverrides,
+      months,
+      settings.timeline.buckets,
+    ]
+  );
+
+  const editDialogCell = editDialogCellKey
+    ? timelineIndex.cellsByKey.get(editDialogCellKey) ?? null
+    : null;
+
+  const editProjectName = useMemo(() => {
+    if (!editDialogCell) return "";
+    const proj = dataset.projects.find(
+      (p) => p.id === editDialogCell.projectId
+    );
+    return proj ? getDisplayProjectName(proj) : "";
+  }, [editDialogCell, dataset.projects]);
+
+  const editRowName = useMemo(() => {
+    if (!editDialogCell) return "";
+    return (
+      dataset.timelineRows.find((r) => r.id === editDialogCell.rowId)?.name ??
+      ""
+    );
+  }, [editDialogCell, dataset.timelineRows]);
+
+  const toggleProject = useCallback((projectId: string) => {
+    setCollapsedProjects((prev) => {
+      const next = new Set(prev);
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
+      return next;
+    });
+  }, []);
+
+  const handleSelectCell = useCallback((cell: TimelineCell) => {
+    setEditDialogCellKey(cell.cellKey);
+  }, []);
+
+  const handleContextMenu = useCallback(
+    (e: React.MouseEvent, cell: TimelineCell) => {
+      e.preventDefault();
+      if (!canEdit) return;
+      setContextMenu({ x: e.clientX, y: e.clientY, cell });
+    },
+    [canEdit]
+  );
+
+  const orderedStatuses = useMemo(
+    () =>
+      [...(dataset.statuses ?? DEFAULT_ACTIVITY_STATUSES)].sort(
+        (a, b) => a.order - b.order
+      ),
+    [dataset.statuses]
+  );
+
+  const statusesById = useMemo(
+    () => new Map(orderedStatuses.map((s) => [s.id, s])),
+    [orderedStatuses]
+  );
+
+  const activeStatuses = useMemo(
+    () => orderedStatuses.filter((s) => !s.isArchived),
+    [orderedStatuses]
+  );
+
+  const handleExportExcel = useCallback(async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    setExportNotice(null);
+    try {
+      const { exportMasterTimelineToExcel } = await import(
+        "@/features/excel/export-master-timeline"
+      );
+      const workloadSummary = computeProjectWorkloadSummary({
+        projects: visibleProjects,
+        integrations: dataset.integrations,
+        tasks: dataset.klaarinTasks,
+        timeEntries: dataset.timeEntries,
+        months,
+        capacity: settings.workingCapacity,
+        buckets: settings.timeline.buckets,
+      });
+      const result = await exportMasterTimelineToExcel({
+        projects: visibleProjects,
+        rowsByProject: savedRowsByProject,
+        months,
+        timelineIndex,
+        viewMode,
+        statuses: orderedStatuses,
+        workloadSummary,
+      });
+      setExportNotice({
+        type: "success",
+        message: `Exported ${result.fileName}`,
+      });
+    } catch (err) {
+      setExportNotice({
+        type: "error",
+        message:
+          err instanceof Error
+            ? `Excel export failed: ${err.message}`
+            : "Excel export failed. Please try again.",
+      });
+    } finally {
+      setIsExporting(false);
+    }
+  }, [
+    isExporting,
+    visibleProjects,
+    savedRowsByProject,
+    months,
+    timelineIndex,
+    viewMode,
+    orderedStatuses,
+    dataset.integrations,
+    dataset.klaarinTasks,
+    dataset.timeEntries,
+    settings.workingCapacity,
+    settings.timeline.buckets,
+  ]);
+
+  const compactTable = settings.appearance.tableDensity === "compact";
+  const highContrast = settings.timeline.colorScheme === "high_contrast";
+
+  return (
+    <div className="space-y-3.5 min-w-0">
+      {/* Compact Single-Row Filter & Period Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border bg-surface p-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              aria-label="Search activities"
+              placeholder="Search activities…"
+              value={activitySearch}
+              onChange={(e) => setActivitySearch(e.target.value)}
+              className="w-44 pl-8"
+            />
+          </div>
+
+          <NativeSelect
+            aria-label="Filter by project"
+            value={projectFilter}
+            onChange={(e) => setProjectFilter(e.target.value)}
+          >
+            <option value="all">All Projects</option>
+            {timelineProjects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {getDisplayProjectName(p)}
+              </option>
+            ))}
+          </NativeSelect>
+
+          <div className="flex flex-wrap items-center gap-1 text-xs">
+            <NativeSelect
+              aria-label="Start month"
+              value={startMonth}
+              onChange={(e) => setStartMonth(Number(e.target.value))}
+            >
+              {MONTH_OPTIONS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect
+              aria-label="Start year"
+              value={startYear}
+              onChange={(e) => setStartYear(Number(e.target.value))}
+            >
+              {YEAR_OPTIONS.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </NativeSelect>
+            <span className="text-muted-foreground">–</span>
+            <NativeSelect
+              aria-label="End month"
+              value={endMonth}
+              onChange={(e) => setEndMonth(Number(e.target.value))}
+            >
+              {MONTH_OPTIONS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect
+              aria-label="End year"
+              value={endYear}
+              onChange={(e) => setEndYear(Number(e.target.value))}
+            >
+              {YEAR_OPTIONS.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Timeline display mode"
+            className="inline-flex rounded-md border border-border bg-muted/40 p-0.5"
+          >
+            {(["weekly", "monthly"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setViewMode(mode)}
+                className={cn(
+                  "rounded px-2.5 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                  viewMode === mode
+                    ? "bg-surface text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+
+          <Button
+            variant="default"
+            size="sm"
+            className="rounded-md shadow-xs"
+            disabled={isExporting}
+            onClick={() => void handleExportExcel()}
+          >
+            {isExporting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{isExporting ? "Exporting…" : "Export Excel"}</span>
+          </Button>
+        </div>
+      </div>
+
+      {exportNotice ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className={cn(
+            "flex items-center justify-between gap-2 rounded-[10px] border px-3 py-1.5 text-xs",
+            exportNotice.type === "error"
+              ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+              : "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
+          )}
+        >
+          <span className="truncate">{exportNotice.message}</span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="h-6 w-6"
+            aria-label="Dismiss export notification"
+            onClick={() => setExportNotice(null)}
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        </div>
+      ) : null}
+
+      {/* Spreadsheet Grid Container (Bounded Horizontal & Vertical Scroll) */}
+      <div className="relative overflow-hidden rounded-[10px] border border-border bg-surface">
+        <div
+          data-lenis-prevent
+          className="max-h-[calc(100vh-175px)] min-h-[420px] overflow-auto"
+        >
+          <table className="w-full border-separate border-spacing-0 text-xs">
+            <thead>
+              {/* Row 1: Grouped Month Headers */}
+              <tr>
+                <th
+                  rowSpan={viewMode === "weekly" ? 2 : 1}
+                  className="sticky left-0 top-0 z-30 w-[280px] min-w-[280px] max-w-[280px] border-b border-r border-b-[#cfd5e8] border-r-border bg-[#eceffb] px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground dark:border-b-[#323a55] dark:border-r-border dark:bg-[#191d32]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate">Project / Activity</span>
+                    {canEdit && !isReorderMode ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={enterReorderMode}
+                        className="h-[26px] shrink-0 rounded-[6px] border-primary/25 bg-surface/90 px-2 text-[11px] font-medium normal-case tracking-normal text-accent-foreground hover:border-primary/45 hover:bg-accent hover:text-accent-foreground dark:border-primary/35 dark:bg-accent/55 dark:hover:bg-accent"
+                      >
+                        <ArrowUpDown
+                          className="h-3 w-3 text-primary dark:text-accent-foreground"
+                          aria-hidden="true"
+                        />
+                        <span>Edit Order</span>
+                      </Button>
+                    ) : canEdit && isReorderMode ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={cancelReorderMode}
+                          className="h-[26px] rounded-[6px] px-2 text-[11px] font-medium normal-case tracking-normal"
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="xs"
+                          onClick={saveReorderMode}
+                          className="h-[26px] rounded-[6px] px-2 text-[11px] font-medium normal-case tracking-normal"
+                        >
+                          Save
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </th>
+
+                <th
+                  rowSpan={viewMode === "weekly" ? 2 : 1}
+                  style={{
+                    width: STATUS_COL_WIDTH,
+                    minWidth: STATUS_COL_WIDTH,
+                    maxWidth: STATUS_COL_WIDTH,
+                  }}
+                  className="sticky left-[280px] top-0 z-30 border-b border-r border-b-[#cfd5e8] border-r-border bg-[#eceffb] px-2.5 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground dark:border-b-[#323a55] dark:border-r-border dark:bg-[#191d32]"
+                >
+                  Status
+                </th>
+
+                {viewMode === "weekly"
+                  ? months.map((m) => (
+                      <th
+                        key={m.key}
+                        colSpan={4}
+                        className="sticky top-0 z-20 h-[30px] whitespace-nowrap border-b border-r border-border bg-[#eceffb] px-2 py-0 text-center text-[11px] font-semibold text-foreground last:border-r-0 dark:bg-[#191d32]"
+                      >
+                        {m.label}
+                      </th>
+                    ))
+                  : months.map((m) => (
+                      <th
+                        key={m.key}
+                        className="sticky top-0 z-20 min-w-[96px] whitespace-nowrap border-b border-r border-b-[#cfd5e8] border-r-border bg-[#eceffb] px-2 py-2 text-center text-[11px] font-semibold text-foreground last:border-r-0 dark:border-b-[#323a55] dark:border-r-border dark:bg-[#191d32]"
+                      >
+                        {m.shortLabel}
+                      </th>
+                    ))}
+              </tr>
+
+              {/* Row 2: W1 W2 W3 W4 Subheaders in Weekly Mode */}
+              {viewMode === "weekly" ? (
+                <tr>
+                  {months.map((m) =>
+                    WEEKS.map((w) => (
+                      <th
+                        key={`${m.key}-W${w}`}
+                        className="sticky top-[30px] z-20 min-w-[54px] border-b border-r border-b-[#cfd5e8] border-r-border bg-[#f6f7fd] px-1 py-1 text-center text-[10px] font-medium tabular-nums-mono text-foreground/75 last:border-r-0 dark:border-b-[#323a55] dark:border-r-border dark:bg-[#141827]"
+                      >
+                        W{w}
+                      </th>
+                    ))
+                  )}
+                </tr>
+              ) : null}
+            </thead>
+
+            {visibleProjects.map((project) => {
+              const rows = rowsByProject.get(project.id) ?? [];
+              const isCollapsed =
+                !isReorderMode && collapsedProjects.has(project.id);
+
+              return (
+                <tbody key={project.id}>
+                  {/* Project Group Header Row */}
+                  <tr className="bg-[#f3f5ff] dark:bg-[#171b2e]">
+                    <td className="sticky left-0 z-10 border-b border-r border-border bg-[#f3f5ff] px-2 py-1.5 dark:bg-[#171b2e]">
+                      <div className="flex items-center justify-between gap-1.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleProject(project.id)}
+                          aria-expanded={!isCollapsed}
+                          className="group/proj flex min-w-0 flex-1 items-center gap-1.5 text-left font-semibold text-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded cursor-pointer"
+                        >
+                          {isCollapsed ? (
+                            <ChevronRight
+                              className="h-3.5 w-3.5 shrink-0 text-primary/70 transition-colors group-hover/proj:text-primary dark:text-accent-foreground/75 dark:group-hover/proj:text-accent-foreground"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <ChevronDown
+                              className="h-3.5 w-3.5 shrink-0 text-primary/70 transition-colors group-hover/proj:text-primary dark:text-accent-foreground/75 dark:group-hover/proj:text-accent-foreground"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="truncate text-xs font-semibold text-foreground">
+                            {getDisplayProjectName(project)}
+                          </span>
+                        </button>
+
+                        {canEdit && !isReorderMode ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="h-6 w-6 shrink-0 rounded-[6px] text-primary hover:bg-primary/10 hover:text-primary-hover dark:text-accent-foreground dark:hover:bg-accent"
+                                aria-label={`Add activity row to ${getDisplayProjectName(project)}`}
+                                onClick={() => setAddRowProject(project)}
+                              >
+                                <Plus
+                                  className="h-3.5 w-3.5 stroke-[2.25]"
+                                  aria-hidden="true"
+                                />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>Add activity row</TooltipContent>
+                          </Tooltip>
+                        ) : null}
+                      </div>
+                    </td>
+
+                    <td
+                      style={{
+                        width: STATUS_COL_WIDTH,
+                        minWidth: STATUS_COL_WIDTH,
+                        maxWidth: STATUS_COL_WIDTH,
+                      }}
+                      className="sticky left-[280px] z-10 border-b border-r border-border bg-[#f3f5ff] px-2 py-1.5 dark:bg-[#171b2e]"
+                    />
+
+                    {/* Collapsed summary values OR subtle project bar */}
+                    {viewMode === "weekly"
+                      ? months.map((m) =>
+                          WEEKS.map((w) => {
+                            const val =
+                              timelineIndex.projectBucketTotals.get(
+                                `${project.id}:${m.key}-W${w}`
+                              ) ?? 0;
+                            return (
+                              <td
+                                key={`${project.id}-hdr-${m.key}-W${w}`}
+                                className="border-b border-r border-border/80 px-1 py-1.5 text-center tabular-nums-mono text-[11px] font-medium text-muted-foreground last:border-r-0"
+                              >
+                                {isCollapsed ? (val > 0 ? val : "–") : ""}
+                              </td>
+                            );
+                          })
+                        )
+                      : months.map((m) => {
+                          const val =
+                            timelineIndex.projectMonthTotals.get(
+                              `${project.id}:${m.key}`
+                            ) ?? 0;
+                          return (
+                            <td
+                              key={`${project.id}-hdr-${m.key}`}
+                              className="border-b border-r border-border/80 px-2 py-1.5 text-center tabular-nums-mono text-[11px] font-medium text-muted-foreground last:border-r-0"
+                            >
+                              {isCollapsed ? (val > 0 ? val : "–") : ""}
+                            </td>
+                          );
+                        })}
+                  </tr>
+
+                  {/* Activity Rows */}
+                  {!isCollapsed
+                    ? rows.map((row) => {
+                        const isDragging =
+                          isReorderMode && draggedRow?.rowId === row.id;
+                        const isDropAbove =
+                          isReorderMode &&
+                          dropTarget?.projectId === project.id &&
+                          dropTarget?.rowId === row.id &&
+                          dropTarget?.position === "above";
+                        const isDropBelow =
+                          isReorderMode &&
+                          dropTarget?.projectId === project.id &&
+                          dropTarget?.rowId === row.id &&
+                          dropTarget?.position === "below";
+
+                        return (
+                          <tr
+                            key={row.id}
+                            draggable={isReorderMode}
+                            onDragStart={(e) => {
+                              if (!isReorderMode) return;
+                              e.dataTransfer.effectAllowed = "move";
+                              e.dataTransfer.setData("text/plain", row.id);
+                              setDraggedRow({
+                                projectId: project.id,
+                                rowId: row.id,
+                              });
+                            }}
+                            onDragOver={(e) => {
+                              if (
+                                !isReorderMode ||
+                                !draggedRow ||
+                                draggedRow.projectId !== project.id
+                              ) {
+                                return;
+                              }
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = "move";
+                              const rect =
+                                e.currentTarget.getBoundingClientRect();
+                              const pos =
+                                e.clientY < rect.top + rect.height / 2
+                                  ? "above"
+                                  : "below";
+                              setDropTarget((prev) =>
+                                prev?.projectId === project.id &&
+                                prev?.rowId === row.id &&
+                                prev?.position === pos
+                                  ? prev
+                                  : {
+                                      projectId: project.id,
+                                      rowId: row.id,
+                                      position: pos,
+                                    }
+                              );
+                            }}
+                            onDrop={(e) => {
+                              if (
+                                !isReorderMode ||
+                                !draggedRow ||
+                                draggedRow.projectId !== project.id
+                              ) {
+                                return;
+                              }
+                              e.preventDefault();
+                              const pos =
+                                dropTarget?.rowId === row.id
+                                  ? dropTarget.position
+                                  : "above";
+                              moveDraftRow(
+                                project.id,
+                                draggedRow.rowId,
+                                row.id,
+                                pos
+                              );
+                              setDraggedRow(null);
+                              setDropTarget(null);
+                            }}
+                            onDragEnd={() => {
+                              setDraggedRow(null);
+                              setDropTarget(null);
+                            }}
+                            className={cn(
+                              "group transition-colors",
+                              isDragging
+                                ? "bg-muted/60 opacity-60"
+                                : "hover:bg-[#f8f9fd] dark:hover:bg-[#161a28]",
+                              isDropAbove && "[&>td]:border-t-2 [&>td]:border-t-primary",
+                              isDropBelow && "[&>td]:border-b-2 [&>td]:border-b-primary"
+                            )}
+                          >
+                            <td
+                              className={cn(
+                                "sticky left-0 z-10 border-b border-r border-border bg-surface group-hover:bg-[#f8f9fd] dark:group-hover:bg-[#161a28] pr-3 py-1",
+                                isReorderMode ? "pl-2.5" : "pl-7"
+                              )}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {isReorderMode ? (
+                                  <button
+                                    type="button"
+                                    aria-label={`Reorder ${row.name}`}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "ArrowUp") {
+                                        e.preventDefault();
+                                        moveDraftRowByOffset(
+                                          project.id,
+                                          row.id,
+                                          -1
+                                        );
+                                      } else if (e.key === "ArrowDown") {
+                                        e.preventDefault();
+                                        moveDraftRowByOffset(
+                                          project.id,
+                                          row.id,
+                                          1
+                                        );
+                                      }
+                                    }}
+                                    className="cursor-grab rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing shrink-0"
+                                  >
+                                    <GripVertical
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                ) : null}
+                                <span
+                                  className="block truncate text-xs text-foreground"
+                                  title={row.name}
+                                >
+                                  {row.name}
+                                </span>
+                              </div>
+                            </td>
+
+                            <td
+                              style={{
+                                width: STATUS_COL_WIDTH,
+                                minWidth: STATUS_COL_WIDTH,
+                                maxWidth: STATUS_COL_WIDTH,
+                              }}
+                              className="sticky left-[280px] z-10 border-b border-r border-border bg-surface group-hover:bg-[#f8f9fd] dark:group-hover:bg-[#161a28] px-1.5 py-0.5"
+                            >
+                              {(() => {
+                                const currentStatus = row.statusId
+                                  ? statusesById.get(row.statusId) ?? null
+                                  : null;
+                                return (
+                                  <Select
+                                    disabled={!canEdit || isReorderMode}
+                                    value={currentStatus ? currentStatus.id : ""}
+                                    onValueChange={(nextId) => {
+                                      const nextStatus =
+                                        statusesById.get(nextId);
+                                      if (!nextStatus || nextStatus.isArchived) {
+                                        return;
+                                      }
+                                      updateTimelineRowStatus(row.id, nextId);
+                                      setStatusToast(
+                                        `${row.name}: Status updated to ${nextStatus.name}`
+                                      );
+                                    }}
+                                  >
+                                    <SelectTrigger
+                                      aria-label={`Status for ${row.name}`}
+                                      style={getStatusTriggerStyle(
+                                        currentStatus
+                                      )}
+                                      className={
+                                        currentStatus
+                                          ? "border-[var(--status-border)] bg-[var(--status-bg)] text-[var(--status-text)] hover:opacity-90 dark:border-[var(--status-dark-border)] dark:bg-[var(--status-dark-bg)] dark:text-[var(--status-dark-text)]"
+                                          : "border-border bg-surface text-muted-foreground hover:bg-muted/40"
+                                      }
+                                    >
+                                      <SelectValue placeholder="Select status" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {currentStatus &&
+                                      currentStatus.isArchived ? (
+                                        <SelectItem
+                                          value={currentStatus.id}
+                                          disabled
+                                        >
+                                          {currentStatus.name} (Archived)
+                                        </SelectItem>
+                                      ) : null}
+                                      {activeStatuses.map((option) => (
+                                        <SelectItem
+                                          key={option.id}
+                                          value={option.id}
+                                        >
+                                          {option.name}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                );
+                              })()}
+                            </td>
+
+                            {viewMode === "weekly"
+                              ? months.map((m) =>
+                                  WEEKS.map((w) => {
+                                    const key = makeCellKey(
+                                      project.id,
+                                      row.id,
+                                      m.year,
+                                      m.month,
+                                      w
+                                    );
+                                    const cell = timelineIndex.cellsByKey.get(key);
+                                    if (!cell) return null;
+
+                                    return (
+                                      <TimelineCellButton
+                                        key={key}
+                                        cell={cell}
+                                        rowName={row.name}
+                                        isSelected={editDialogCellKey === key}
+                                        isDialogOpen={
+                                          editDialogCellKey !== null ||
+                                          isReorderMode
+                                        }
+                                        disabled={isReorderMode}
+                                        showCount={
+                                          settings.timeline.showActivityCount
+                                        }
+                                        showCommentDot={
+                                          settings.timeline.showCommentIndicators
+                                        }
+                                        highContrast={highContrast}
+                                        compact={compactTable}
+                                        onSelect={handleSelectCell}
+                                        onContextMenu={handleContextMenu}
+                                      />
+                                    );
+                                  })
+                                )
+                              : months.map((m) => {
+                                  const val =
+                                    timelineIndex.rowMonthTotals.get(
+                                      `${row.id}:${m.key}`
+                                    ) ?? 0;
+                                  return (
+                                    <td
+                                      key={`${row.id}-${m.key}`}
+                                      className="border-b border-r border-border p-0 text-center last:border-r-0"
+                                    >
+                                      <button
+                                        type="button"
+                                        disabled={isReorderMode}
+                                        onClick={() => {
+                                          if (isReorderMode) return;
+                                          const w1Key = makeCellKey(
+                                            project.id,
+                                            row.id,
+                                            m.year,
+                                            m.month,
+                                            1
+                                          );
+                                          setViewMode("weekly");
+                                          setEditDialogCellKey(w1Key);
+                                        }}
+                                        className={cn(
+                                          "w-full tabular-nums-mono text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary dark:focus-visible:ring-ring",
+                                          compactTable ? "h-7" : "h-8",
+                                          isReorderMode
+                                            ? "cursor-default opacity-80"
+                                            : val > 0
+                                              ? "cursor-pointer hover:bg-emerald-100/75 hover:ring-1 hover:ring-inset hover:ring-primary/35 dark:hover:bg-emerald-950/50 dark:hover:ring-ring/40"
+                                              : "cursor-pointer hover:bg-accent/65 hover:text-accent-foreground hover:ring-1 hover:ring-inset hover:ring-primary/35 dark:hover:bg-accent/55 dark:hover:ring-ring/40",
+                                          val > 0
+                                            ? "font-semibold text-foreground bg-emerald-50/50 dark:bg-emerald-950/25"
+                                            : "text-muted-foreground/50"
+                                        )}
+                                        title={`Click to inspect ${m.label} weekly breakdown`}
+                                      >
+                                        {val > 0 ? val : "–"}
+                                      </button>
+                                    </td>
+                                  );
+                                })}
+                          </tr>
+                        );
+                      })
+                    : null}
+
+                  {/* Empty State for Projects Without Activity Rows */}
+                  {!isCollapsed && rows.length === 0 ? (
+                    <tr>
+                      <td className="sticky left-0 z-10 border-b border-r border-border bg-surface pl-7 pr-3 py-2">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                          <span>No activities yet</span>
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            onClick={() => setAddRowProject(project)}
+                          >
+                            <Plus className="h-3 w-3" aria-hidden="true" />
+                            Add Activity
+                          </Button>
+                        </div>
+                      </td>
+                      <td
+                        style={{
+                          width: STATUS_COL_WIDTH,
+                          minWidth: STATUS_COL_WIDTH,
+                          maxWidth: STATUS_COL_WIDTH,
+                        }}
+                        className="sticky left-[280px] z-10 border-b border-r border-border bg-surface px-2 py-2"
+                      />
+                      <td
+                        colSpan={
+                          viewMode === "weekly"
+                            ? months.length * 4
+                            : months.length
+                        }
+                        className="border-b border-r border-border bg-surface px-3 py-2 text-[11px] text-muted-foreground last:border-r-0"
+                      />
+                    </tr>
+                  ) : null}
+                </tbody>
+              );
+            })}
+          </table>
+        </div>
+      </div>
+
+      {/* Simplified Right-Click Context Menu */}
+      {contextMenu ? (
+        <div
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            top: Math.min(
+              contextMenu.y,
+              typeof window !== "undefined" ? window.innerHeight - 170 : contextMenu.y
+            ),
+            left: Math.min(
+              contextMenu.x,
+              typeof window !== "undefined" ? window.innerWidth - 216 : contextMenu.x
+            ),
+          }}
+          className="fixed z-50 w-52 rounded-md border border-border bg-surface p-1 text-xs shadow-sm"
+        >
+          <div className="px-2 py-1 text-[10px] font-medium text-muted-foreground tabular-nums-mono border-b border-border mb-1">
+            {contextMenu.cell.dateRangeLabel} · Count{" "}
+            {contextMenu.cell.finalCount}
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setEditDialogCellKey(contextMenu.cell.cellKey);
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-muted cursor-pointer"
+          >
+            <Pencil className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+            Edit Timeline
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              upsertManualOverride({
+                projectId: contextMenu.cell.projectId,
+                rowId: contextMenu.cell.rowId,
+                year: contextMenu.cell.year,
+                month: contextMenu.cell.month,
+                week: contextMenu.cell.week,
+                overriddenCount: contextMenu.cell.hasManualOverride
+                  ? contextMenu.cell.finalCount
+                  : null,
+                reason: contextMenu.cell.overrideReason,
+                manualComment: contextMenu.cell.manualComment,
+                isLocked: !contextMenu.cell.isLocked,
+              });
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-muted cursor-pointer"
+          >
+            {contextMenu.cell.isLocked ? (
+              <>
+                <Unlock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                Unlock Cell
+              </>
+            ) : (
+              <>
+                <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                Lock Cell
+              </>
+            )}
+          </button>
+          {contextMenu.cell.hasManualOverride ||
+          contextMenu.cell.hasCommentOverride ||
+          contextMenu.cell.manualComment ||
+          contextMenu.cell.isLocked ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setRestoreConfirmCell(contextMenu.cell);
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-warning hover:bg-muted cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              Restore Original Data
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Lazy-Loaded Consolidated Edit Timeline Dialog */}
+      <EditTimelineDialog
+        cell={editDialogCell}
+        projectName={editProjectName}
+        rowName={editRowName}
+        readOnly={!canEdit}
+        onClose={() => setEditDialogCellKey(null)}
+      />
+
+      {/* Confirm Restore Original Data from Context Menu */}
+      <Dialog
+        open={restoreConfirmCell !== null}
+        onOpenChange={(open) => !open && setRestoreConfirmCell(null)}
+      >
+        <DialogContent className="max-w-sm rounded-[10px]">
+          <DialogHeader>
+            <DialogTitle>Restore Original Data?</DialogTitle>
+            <DialogDescription>
+              This will discard all manual count overrides, customized comments,
+              and lock states for{" "}
+              <span className="font-medium text-foreground">
+                {restoreConfirmCell?.dateRangeLabel}
+              </span>{" "}
+              and restore original source data.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setRestoreConfirmCell(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (restoreConfirmCell) {
+                  resetManualOverride(restoreConfirmCell.cellKey);
+                }
+                setRestoreConfirmCell(null);
+              }}
+            >
+              Restore Original Data
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialogs */}
+      <AddRowDialog
+        project={addRowProject}
+        onClose={() => setAddRowProject(null)}
+        onAdd={addTimelineRow}
+      />
+
+      {statusToast ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-[10px] border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground shadow-sm"
+        >
+          <span>{statusToast}</span>
+          <button
+            type="button"
+            aria-label="Dismiss status notification"
+            onClick={() => setStatusToast(null)}
+            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export { pad2 };
