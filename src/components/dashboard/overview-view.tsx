@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -23,7 +23,19 @@ import {
   Loader2,
   X,
 } from "lucide-react";
+import { useAuthSession } from "@/hooks/use-auth-context";
 import { useReportingStore } from "@/hooks/use-reporting-store";
+import { LottieAnimation } from "@/components/shared/lottie-animation";
+import {
+  AnimatedKpiIcon,
+  type KpiAnimationVariant,
+  WelcomeIllustrationSvg,
+} from "@/components/dashboard/dashboard-animations";
+import { resolveUserDisplayName } from "@/lib/auth/user-profile";
+import {
+  DEFAULT_DASHBOARD_DESCRIPTION,
+  pickNextSupportingDescription,
+} from "@/lib/utils/dashboard-greeting";
 import {
   type HeatmapLevel,
   type OverviewMetric,
@@ -138,8 +150,19 @@ interface SelectedCellDetail {
 }
 
 export function OverviewView() {
+  const { user } = useAuthSession();
   const { dataset } = useReportingStore();
   const { settings } = dataset;
+  const displayName = resolveUserDisplayName(user);
+
+  const [description, setDescription] = useState<string | null>(null);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      setDescription(pickNextSupportingDescription());
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
 
   // Reporting period & controls (matching Master Timeline filter design)
   const [projectFilter, setProjectFilter] = useState<string>("all");
@@ -241,58 +264,64 @@ export function OverviewView() {
   const kpiCards = useMemo(
     () => [
       {
-        title: "Total Projects",
+        key: "total-projects",
+        lines: ["Total", "Projects"],
         value: executiveSummary.totalProjects,
         icon: Folders,
+        variant: "pop" as KpiAnimationVariant,
+        delayMs: 0,
         iconWrapClass: "bg-accent text-accent-foreground",
-        tooltip:
-          "Active projects included in reporting and matching the current project filter.",
       },
       {
-        title: "Total Tasks",
+        key: "total-tasks",
+        lines: ["Total", "Tasks"],
         value:
           executiveSummary.totalTasks !== null
             ? executiveSummary.totalTasks
             : "–",
         icon: ListChecks,
+        variant: "pop" as KpiAnimationVariant,
+        delayMs: 60,
         iconWrapClass: "bg-accent text-accent-foreground",
-        tooltip:
-          "Unique Klaarin tickets overlapping the selected reporting period (never repeated weekly occurrences).",
       },
       {
-        title: "Total Activities",
+        key: "total-activities",
+        lines: ["Total", "Activities"],
         value: executiveSummary.totalActivities,
         icon: CalendarRange,
+        variant: "pop" as KpiAnimationVariant,
+        delayMs: 120,
         iconWrapClass: "bg-accent text-accent-foreground",
-        tooltip:
-          "Sum of final reported Master Timeline cell values, including historical Excel records and manual overrides.",
       },
       {
-        title: "Additional Requests",
+        key: "additional-request",
+        lines: ["Additional", "Request"],
         value: executiveSummary.additionalRequests,
         icon: ListPlus,
+        variant: "pop" as KpiAnimationVariant,
+        delayMs: 180,
         iconWrapClass:
           "bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400",
-        tooltip:
-          "Reported Master Timeline activity counts from Additional Request rows within the selected period.",
       },
       {
-        title: "On Progress",
+        key: "on-progress",
+        lines: ["On", "Progress"],
         value: executiveSummary.onProgressCount,
         icon: Clock,
+        variant: "clock" as KpiAnimationVariant,
+        delayMs: 240,
         iconWrapClass:
           "bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400",
-        tooltip:
-          "Distinct activity rows currently assigned the On Progress reporting status.",
       },
       {
-        title: "Pending",
+        key: "pending",
+        lines: ["Pending"],
         value: executiveSummary.pendingCount,
         icon: CircleAlert,
+        variant: "alert" as KpiAnimationVariant,
+        delayMs: 300,
         iconWrapClass:
           "bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400",
-        tooltip:
-          "Distinct activity rows currently assigned the Pending reporting status.",
       },
     ],
     [executiveSummary]
@@ -369,43 +398,84 @@ export function OverviewView() {
 
   const chartMinWidth = Math.max(520, chartData.length * 46);
 
+  const activeDescription = description ?? DEFAULT_DASHBOARD_DESCRIPTION;
+
   return (
-    <div className="space-y-4 min-w-0">
+    <div className="w-full min-w-0 space-y-5">
+      {/* Welcome Greeting Section */}
+      <section
+        aria-label="Dashboard Welcome"
+        className={cn(
+          "flex items-center justify-between gap-6 transition-opacity duration-250",
+          description ? "opacity-100" : "opacity-0"
+        )}
+      >
+        <div className="min-w-0 space-y-1.5">
+          <h2 className="text-[30px] sm:text-[32px] font-semibold leading-[1.15] tracking-tight sm:whitespace-nowrap">
+            {displayName ? (
+              <>
+                <span className="text-primary dark:text-indigo-400">
+                  Welcome back,
+                </span>{" "}
+                <span className="text-foreground">{displayName}!</span>
+              </>
+            ) : (
+              <span className="text-primary dark:text-indigo-400">
+                Welcome back!
+              </span>
+            )}
+          </h2>
+          <p className="text-sm sm:text-[15px] font-normal leading-snug text-muted-foreground">
+            {activeDescription}
+          </p>
+        </div>
+
+        <div className="hidden sm:flex shrink-0 items-center justify-center">
+          <LottieAnimation
+            src="/animations/dashboard/welcome.json"
+            fallback={<WelcomeIllustrationSvg />}
+            className="h-[88px] w-[110px]"
+          />
+        </div>
+      </section>
+
       {/* 1. KPI Summary Cards */}
       <section
         aria-label="Executive Summary"
         className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
       >
-        {kpiCards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <Tooltip key={card.title}>
-              <TooltipTrigger asChild>
-                <div className="flex h-[94px] flex-col justify-between rounded-[10px] border border-border bg-surface p-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="truncate text-[13px] font-medium text-muted-foreground">
-                      {card.title}
-                    </span>
-                    <span
-                      className={cn(
-                        "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px]",
-                        card.iconWrapClass
-                      )}
-                    >
-                      <Icon className="h-[17px] w-[17px]" aria-hidden="true" />
-                    </span>
-                  </div>
-                  <div className="text-[28px] font-semibold leading-none tracking-tight tabular-nums-mono text-foreground">
-                    {card.value}
-                  </div>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="max-w-xs">
-                {card.tooltip}
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
+        {kpiCards.map((card) => (
+          <div
+            key={card.key}
+            className="flex h-[100px] flex-col justify-between rounded-[10px] border border-border bg-surface p-3.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="min-h-[34px] text-[12.5px] font-medium leading-[1.3] text-muted-foreground">
+                {card.lines.map((line, idx) => (
+                  <React.Fragment key={line}>
+                    {idx > 0 ? <br /> : null}
+                    {line}
+                  </React.Fragment>
+                ))}
+              </span>
+              <span
+                className={cn(
+                  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px]",
+                  card.iconWrapClass
+                )}
+              >
+                <AnimatedKpiIcon
+                  icon={card.icon}
+                  variant={card.variant}
+                  delayMs={card.delayMs}
+                />
+              </span>
+            </div>
+            <div className="text-[26px] font-semibold leading-none tracking-tight tabular-nums-mono text-foreground">
+              {card.value}
+            </div>
+          </div>
+        ))}
       </section>
 
       {/* 2. Activity Status Distribution */}

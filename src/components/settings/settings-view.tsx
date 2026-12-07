@@ -783,7 +783,7 @@ export function SettingsView() {
             <CardTitle>Working Capacity</CardTitle>
             <p className="text-[11px] text-muted-foreground">
               Changes immediately recalculate available capacity on Team
-              Workload and Overview.
+              Workload and Dashboard.
             </p>
           </div>
         </CardHeader>

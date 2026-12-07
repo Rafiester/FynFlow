@@ -28,8 +28,8 @@ import { SmoothScrollProvider } from "@/components/layout/smooth-scroll-provider
 import {
   canManageUsers,
   canTriggerSync,
-  getRoleDisplayLabel,
 } from "@/lib/auth/permissions";
+import { resolveSidebarAccountSummary } from "@/lib/auth/user-profile";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -67,7 +67,7 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { href: "/overview", label: "Overview", icon: LayoutDashboard, section: "REPORTING" },
+  { href: "/overview", label: "Dashboard", icon: LayoutDashboard, section: "REPORTING" },
   { href: "/timeline", label: "Master Timeline", icon: CalendarRange, section: "REPORTING" },
   { href: "/workload", label: "Team Workload", icon: Users, section: "REPORTING" },
   { href: "/integration", label: "Integration", icon: Plug, section: "SYSTEM" },
@@ -83,8 +83,8 @@ const NAV_ITEMS: NavItem[] = [
 
 const ROUTE_META: Record<string, { title: string; description: string }> = {
   "/overview": {
-    title: "Overview",
-    description: "Weekly project workload and portfolio overview.",
+    title: "Dashboard",
+    description: "Track project activity, workload, and reporting at a glance.",
   },
   "/timeline": {
     title: "Master Timeline",
@@ -158,13 +158,6 @@ const changePasswordSchema = z
     message: "Passwords do not match.",
     path: ["confirmPassword"],
   });
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "PM";
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0] ?? ""}${parts[parts.length - 1]![0] ?? ""}`.toUpperCase();
-}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -243,8 +236,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
     return (
       match?.[1] ?? {
-        title: "Overview",
-        description: "Weekly project workload and portfolio overview.",
+        title: "Dashboard",
+        description: "Track project activity, workload, and reporting at a glance.",
       }
     );
   }, [pathname]);
@@ -270,11 +263,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
   const compactSidebar = dataset.settings.appearance.sidebarDensity === "compact";
 
-  const displayName = user?.fullName ?? "Local Workspace";
-  const displayRole = user
-    ? getRoleDisplayLabel(user.role)
-    : "Local Dev Mode";
-  const displayInitials = user ? getInitials(user.fullName) : "LW";
+  const {
+    displayName,
+    roleLabel: displayRole,
+    initials: displayInitials,
+  } = resolveSidebarAccountSummary(user);
 
   return (
     <TooltipProvider delayDuration={180}>

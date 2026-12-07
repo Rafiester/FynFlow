@@ -117,7 +117,7 @@ function LoginForm() {
           Supabase credentials are not configured yet. Local demo workspace
           remains accessible at{" "}
           <Link href="/overview" className="font-semibold underline">
-            Overview
+            Dashboard
           </Link>
           .
         </div>
