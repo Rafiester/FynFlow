@@ -183,6 +183,11 @@ export async function loadSharedWorkspaceDataset(
     source: r.source,
     statusId: r.status_id,
     historicalStatus: r.historical_status,
+    notes: r.notes ?? null,
+    notesJson: r.notes_json ?? null,
+    notesHtml: r.notes_html ?? null,
+    notesUpdatedAt: r.notes_updated_at ?? null,
+    notesUpdatedBy: r.notes_updated_by ?? null,
   }));
 
   const timelineEntries: TimelineEntry[] = (entriesRes.data ?? []).map(
@@ -480,6 +485,11 @@ export async function saveSharedWorkspaceDataset(params: {
         source: r.source,
         status_id: r.statusId ?? null,
         historical_status: r.historicalStatus ?? null,
+        notes: r.notes ?? null,
+        notes_json: r.notesJson ?? null,
+        notes_html: r.notesHtml ?? null,
+        notes_updated_at: r.notesUpdatedAt ?? null,
+        notes_updated_by: r.notesUpdatedBy ?? null,
       })),
       { onConflict: "id" }
     );
@@ -676,6 +686,11 @@ export async function migrateLocalDatasetToSupabase(params: {
       source: r.source,
       status_id: r.statusId ?? null,
       historical_status: r.historicalStatus ?? null,
+      notes: r.notes ?? null,
+      notes_json: r.notesJson ?? null,
+      notes_html: r.notesHtml ?? null,
+      notes_updated_at: r.notesUpdatedAt ?? null,
+      notes_updated_by: r.notesUpdatedBy ?? null,
     })),
     "id"
   );

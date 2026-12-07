@@ -1,4 +1,4 @@
-import type { RichTextJson, TimelineCell } from "@/types/domain";
+import type { RichTextJson, TimelineCell, TimelineRow } from "@/types/domain";
 
 interface TiptapNode {
   type?: string;
@@ -100,6 +100,18 @@ export function richTextJsonToPlainText(json: RichTextJson | null | undefined): 
  */
 function normalizePlainText(text: string): string {
   return text.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/**
+ * Resolves readable plain-text notes for an activity row from its structured
+ * rich-text JSON or plain-text fallback, treating whitespace-only content as empty.
+ */
+export function getActivityRowNotesPlainText(
+  row: Pick<TimelineRow, "notes" | "notesJson">
+): string {
+  const fromJson = richTextJsonToPlainText(row.notesJson);
+  if (fromJson) return fromJson;
+  return row.notes ? normalizePlainText(row.notes) : "";
 }
 
 /**

@@ -29,6 +29,7 @@ import type {
   MockConnectionTestResult,
   SaveCommentOverrideInput,
   SaveTimelineCellEditInput,
+  SaveTimelineRowNotesInput,
   UpdateIntegrationInput,
   UpsertCellOverrideInput,
 } from "@/services/repositories/reporting-repository";
@@ -493,6 +494,48 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
         entityId: rowId,
         projectId: target.projectId,
         summary: `Updated status of “${target.name}” to ${statusObj?.name ?? "Unselected"}.`,
+      }),
+    };
+  }
+
+  saveTimelineRowNotes(
+    dataset: ReportingDataset,
+    input: SaveTimelineRowNotesInput
+  ): ReportingDataset {
+    const target = dataset.timelineRows.find((r) => r.id === input.rowId);
+    if (!target) return dataset;
+
+    const cleanPlainText = input.plainText.replace(/\r\n/g, "\n").trim();
+    const hasNotes = cleanPlainText.length > 0;
+    const sanitizedHtml = hasNotes
+      ? sanitizeRichTextHtml(input.notesHtml ?? "")
+      : null;
+    const updatedAt = nowIso();
+    const updatedBy = input.updatedBy?.trim() || DEFAULT_ACTOR;
+
+    return {
+      ...dataset,
+      timelineRows: dataset.timelineRows.map((r) =>
+        r.id === input.rowId
+          ? {
+              ...r,
+              notes: hasNotes ? cleanPlainText : null,
+              notesJson: hasNotes ? input.notesJson : null,
+              notesHtml: hasNotes ? sanitizedHtml : null,
+              notesUpdatedAt: updatedAt,
+              notesUpdatedBy: updatedBy,
+            }
+          : r
+      ),
+      auditLogs: appendAudit(dataset.auditLogs, {
+        actor: updatedBy,
+        action: "row_notes_updated",
+        entityType: "row",
+        entityId: input.rowId,
+        projectId: target.projectId,
+        summary: hasNotes
+          ? `Updated activity notes on “${target.name}”.`
+          : `Cleared activity notes on “${target.name}”.`,
       }),
     };
   }

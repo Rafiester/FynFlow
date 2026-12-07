@@ -20,6 +20,7 @@ import type {
   MockConnectionTestResult,
   SaveCommentOverrideInput,
   SaveTimelineCellEditInput,
+  SaveTimelineRowNotesInput,
   UpdateIntegrationInput,
   UpsertCellOverrideInput,
 } from "@/services/repositories/reporting-repository";
@@ -119,6 +120,7 @@ interface ReportingStoreValue {
   }) => void;
   renameTimelineRow: (rowId: string, newName: string) => void;
   updateTimelineRowStatus: (rowId: string, statusId: string | null) => void;
+  saveTimelineRowNotes: (input: SaveTimelineRowNotesInput) => void;
   reorderTimelineRows: (projectRowOrders: Record<string, string[]>) => void;
   createStatus: (input: { name: string; colorHex: string }) => void;
   updateStatus: (
@@ -358,6 +360,12 @@ export function ReportingStoreProvider({
       mutate((curr) =>
         mockReportingRepository.updateTimelineRowStatus(curr, rowId, statusId)
       ),
+    [mutate]
+  );
+
+  const saveTimelineRowNotes = useCallback(
+    (input: SaveTimelineRowNotesInput) =>
+      mutate((curr) => mockReportingRepository.saveTimelineRowNotes(curr, input)),
     [mutate]
   );
 
@@ -603,6 +611,7 @@ export function ReportingStoreProvider({
       addTimelineRow,
       renameTimelineRow,
       updateTimelineRowStatus,
+      saveTimelineRowNotes,
       reorderTimelineRows,
       createStatus,
       updateStatus,
@@ -647,6 +656,7 @@ export function ReportingStoreProvider({
       addTimelineRow,
       renameTimelineRow,
       updateTimelineRowStatus,
+      saveTimelineRowNotes,
       reorderTimelineRows,
       createStatus,
       updateStatus,

@@ -23,6 +23,7 @@ import {
 import {
   formatCellCommentPlainText,
   formatMonthlyCellCommentPlainText,
+  getActivityRowNotesPlainText,
 } from "@/features/excel/timeline-comment-formatter";
 
 export interface ExportMasterTimelineParams {
@@ -297,7 +298,8 @@ export async function buildMasterTimelineWorkbook(
   const dataColumnCount =
     viewMode === "weekly" ? months.length * 4 : months.length;
   const statusCol = 2;
-  const firstDataCol = 3;
+  const notesCol = 3;
+  const firstDataCol = 4;
   const lastDataCol = Math.max(firstDataCol, firstDataCol + dataColumnCount - 1);
   const totalCol = firstDataCol + dataColumnCount;
   const firstDataColLetter = columnNumberToLetter(firstDataCol);
@@ -307,6 +309,7 @@ export async function buildMasterTimelineWorkbook(
   // Configure column widths
   timelineSheet.getColumn(1).width = 48;
   timelineSheet.getColumn(statusCol).width = 16;
+  timelineSheet.getColumn(notesCol).width = 36;
   for (let c = firstDataCol; c <= lastDataCol; c += 1) {
     timelineSheet.getColumn(c).width = viewMode === "weekly" ? 10 : 15;
   }
@@ -393,7 +396,7 @@ export async function buildMasterTimelineWorkbook(
     const secAHeaderEnd = viewMode === "weekly" ? nextRow + 1 : nextRow;
 
     if (viewMode === "weekly") {
-      timelineSheet.mergeCells(secAHeaderStart, 1, secAHeaderEnd, 2);
+      timelineSheet.mergeCells(secAHeaderStart, 1, secAHeaderEnd, 3);
       const projHdr = timelineSheet.getCell(secAHeaderStart, 1);
       projHdr.value = "Project";
       projHdr.font = {
@@ -409,7 +412,7 @@ export async function buildMasterTimelineWorkbook(
       };
       projHdr.alignment = { vertical: "middle", horizontal: "left" };
       for (let r = secAHeaderStart; r <= secAHeaderEnd; r += 1) {
-        for (let c = 1; c <= 2; c += 1) {
+        for (let c = 1; c <= 3; c += 1) {
           timelineSheet.getCell(r, c).border = THIN_BORDER;
         }
       }
@@ -474,7 +477,7 @@ export async function buildMasterTimelineWorkbook(
       timelineSheet.getRow(secAHeaderStart).height = 24;
       timelineSheet.getRow(secAHeaderEnd).height = 20;
     } else {
-      timelineSheet.mergeCells(secAHeaderStart, 1, secAHeaderStart, 2);
+      timelineSheet.mergeCells(secAHeaderStart, 1, secAHeaderStart, 3);
       const projHdr = timelineSheet.getCell(secAHeaderStart, 1);
       projHdr.value = "Project";
       projHdr.font = {
@@ -491,6 +494,7 @@ export async function buildMasterTimelineWorkbook(
       projHdr.alignment = { vertical: "middle", horizontal: "left" };
       timelineSheet.getCell(secAHeaderStart, 1).border = THIN_BORDER;
       timelineSheet.getCell(secAHeaderStart, 2).border = THIN_BORDER;
+      timelineSheet.getCell(secAHeaderStart, 3).border = THIN_BORDER;
 
       months.forEach((m, idx) => {
         const mCell = timelineSheet.getCell(secAHeaderStart, firstDataCol + idx);
@@ -539,7 +543,7 @@ export async function buildMasterTimelineWorkbook(
       const xlRow = timelineSheet.getRow(nextRow);
       xlRow.height = 22;
 
-      timelineSheet.mergeCells(nextRow, 1, nextRow, 2);
+      timelineSheet.mergeCells(nextRow, 1, nextRow, 3);
       const pCell = xlRow.getCell(1);
       pCell.value = wRow.displayName;
       pCell.font = {
@@ -556,6 +560,7 @@ export async function buildMasterTimelineWorkbook(
       pCell.alignment = { vertical: "middle", horizontal: "left" };
       xlRow.getCell(1).border = THIN_BORDER;
       xlRow.getCell(2).border = THIN_BORDER;
+      xlRow.getCell(3).border = THIN_BORDER;
 
       if (viewMode === "weekly") {
         let colIdx = firstDataCol;
@@ -648,7 +653,7 @@ export async function buildMasterTimelineWorkbook(
     const secALastDataRow = nextRow - 1;
     const secAPortfolioRow = timelineSheet.getRow(nextRow);
     secAPortfolioRow.height = 24;
-    timelineSheet.mergeCells(nextRow, 1, nextRow, 2);
+    timelineSheet.mergeCells(nextRow, 1, nextRow, 3);
     const secAPortLabel = secAPortfolioRow.getCell(1);
     secAPortLabel.value = "PORTFOLIO TOTAL (KLAARIN TASKS)";
     secAPortLabel.font = {
@@ -665,6 +670,7 @@ export async function buildMasterTimelineWorkbook(
     secAPortLabel.alignment = { vertical: "middle", horizontal: "left" };
     secAPortfolioRow.getCell(1).border = THIN_BORDER;
     secAPortfolioRow.getCell(2).border = THIN_BORDER;
+    secAPortfolioRow.getCell(3).border = THIN_BORDER;
 
     const secASeries =
       viewMode === "weekly"
@@ -787,6 +793,24 @@ export async function buildMasterTimelineWorkbook(
     statusHeader.border = THIN_BORDER;
     timelineSheet.getCell(headerEndRow, statusCol).border = THIN_BORDER;
 
+    timelineSheet.mergeCells(headerStartRow, notesCol, headerEndRow, notesCol);
+    const notesHeader = timelineSheet.getCell(headerStartRow, notesCol);
+    notesHeader.value = "Notes";
+    notesHeader.font = {
+      name: FONT_FAMILY,
+      size: 10,
+      bold: true,
+      color: { argb: COLORS.darkText },
+    };
+    notesHeader.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: COLORS.headerBg },
+    };
+    notesHeader.alignment = { vertical: "middle", horizontal: "center" };
+    notesHeader.border = THIN_BORDER;
+    timelineSheet.getCell(headerEndRow, notesCol).border = THIN_BORDER;
+
     months.forEach((m, idx) => {
       const startC = firstDataCol + idx * 4;
       const endC = startC + 3;
@@ -879,6 +903,22 @@ export async function buildMasterTimelineWorkbook(
     statusHeader.alignment = { vertical: "middle", horizontal: "center" };
     statusHeader.border = THIN_BORDER;
 
+    const notesHeader = timelineSheet.getCell(headerStartRow, notesCol);
+    notesHeader.value = "Notes";
+    notesHeader.font = {
+      name: FONT_FAMILY,
+      size: 10,
+      bold: true,
+      color: { argb: COLORS.darkText },
+    };
+    notesHeader.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: COLORS.headerBg },
+    };
+    notesHeader.alignment = { vertical: "middle", horizontal: "center" };
+    notesHeader.border = THIN_BORDER;
+
     months.forEach((m, idx) => {
       const c = firstDataCol + idx;
       const mCell = timelineSheet.getCell(headerStartRow, c);
@@ -968,7 +1008,11 @@ export async function buildMasterTimelineWorkbook(
     // Activity Rows (always included regardless of UI expand/collapse state)
     for (const row of projectRows) {
       const xlRow = timelineSheet.getRow(currentRow);
-      xlRow.height = estimateWrappedRowHeight(row.name, 44, 22, 14);
+      const rowNotesText = getActivityRowNotesPlainText(row);
+      xlRow.height = Math.max(
+        estimateWrappedRowHeight(row.name, 44, 22, 14),
+        rowNotesText ? estimateWrappedRowHeight(rowNotesText, 34, 22, 13.5) : 22
+      );
 
       const nameCell = xlRow.getCell(1);
       nameCell.value = row.name;
@@ -1006,6 +1050,25 @@ export async function buildMasterTimelineWorkbook(
       };
       statusCell.alignment = { vertical: "middle", horizontal: "center" };
       statusCell.border = THIN_BORDER;
+
+      const notesCell = xlRow.getCell(notesCol);
+      notesCell.value = rowNotesText || null;
+      notesCell.font = {
+        name: FONT_FAMILY,
+        size: 9.5,
+        color: { argb: COLORS.darkText },
+      };
+      notesCell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: COLORS.white },
+      };
+      notesCell.alignment = {
+        vertical: "top",
+        horizontal: "left",
+        wrapText: true,
+      };
+      notesCell.border = THIN_BORDER;
 
       let computedRowTotal = 0;
 
@@ -1178,6 +1241,15 @@ export async function buildMasterTimelineWorkbook(
     };
     subStatusCell.border = THIN_BORDER;
 
+    const subNotesCell = subRow.getCell(notesCol);
+    subNotesCell.value = null;
+    subNotesCell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: COLORS.subtotalBg },
+    };
+    subNotesCell.border = THIN_BORDER;
+
     let computedProjectGrand = 0;
 
     for (let offset = 0; offset < dataColumnCount; offset += 1) {
@@ -1268,6 +1340,15 @@ export async function buildMasterTimelineWorkbook(
   };
   grandStatusCell.border = THIN_BORDER;
 
+  const grandNotesCell = grandRow.getCell(notesCol);
+  grandNotesCell.value = null;
+  grandNotesCell.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: COLORS.portfolioBg },
+  };
+  grandNotesCell.border = THIN_BORDER;
+
   let computedGrandTotal = 0;
 
   for (let offset = 0; offset < dataColumnCount; offset += 1) {
@@ -1330,7 +1411,7 @@ export async function buildMasterTimelineWorkbook(
   timelineSheet.views = [
     {
       state: "frozen",
-      xSplit: 2,
+      xSplit: 3,
       ySplit: headerEndRow,
       showGridLines: false,
       zoomScale: totalCol > 16 ? 85 : 95,

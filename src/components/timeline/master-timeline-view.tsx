@@ -11,6 +11,7 @@ import {
   GripVertical,
   Loader2,
   Lock,
+  NotebookPen,
   Pencil,
   Plus,
   RotateCcw,
@@ -27,6 +28,7 @@ import {
 } from "@/lib/calculations/timeline";
 import { computeProjectWorkloadSummary } from "@/lib/calculations/project-workload";
 import { getMonthsInRange, pad2 } from "@/lib/utils/date";
+import { getActivityRowNotesPlainText } from "@/features/excel/timeline-comment-formatter";
 import { sanitizeRichTextHtml } from "@/lib/utils/sanitize-html";
 import {
   DEFAULT_ACTIVITY_STATUSES,
@@ -66,6 +68,11 @@ import { AddRowDialog } from "@/components/timeline/timeline-dialogs";
 
 const EditTimelineDialog = dynamic(
   () => import("@/components/timeline/rich-text-comment-dialog"),
+  { ssr: false }
+);
+
+const ActivityNotesDialog = dynamic(
+  () => import("@/components/timeline/activity-notes-dialog"),
   { ssr: false }
 );
 
@@ -370,6 +377,7 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
 });
 
 const STATUS_COL_WIDTH = 136;
+const NOTES_COL_WIDTH = 68;
 
 function getStatusTriggerStyle(
   status: ActivityStatusMaster | null
@@ -434,10 +442,11 @@ export function MasterTimelineView() {
         : new Set(dataset.projects.map((p) => p.id))
   );
 
-  // Interactive cell selection, Edit Timeline dialog, and context menu
+  // Interactive cell selection, Edit Timeline dialog, Activity Notes dialog, and context menu
   const [editDialogCellKey, setEditDialogCellKey] = useState<string | null>(
     null
   );
+  const [notesDialogRowId, setNotesDialogRowId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [restoreConfirmCell, setRestoreConfirmCell] =
     useState<TimelineCell | null>(null);
@@ -597,6 +606,7 @@ export function MasterTimelineView() {
     setCollapsedProjects(new Set());
     setContextMenu(null);
     setEditDialogCellKey(null);
+    setNotesDialogRowId(null);
     setIsReorderMode(true);
   }, [dataset.timelineRows]);
 
@@ -701,6 +711,22 @@ export function MasterTimelineView() {
       ""
     );
   }, [editDialogCell, dataset.timelineRows]);
+
+  const notesDialogRow = useMemo(
+    () =>
+      notesDialogRowId
+        ? dataset.timelineRows.find((r) => r.id === notesDialogRowId) ?? null
+        : null,
+    [notesDialogRowId, dataset.timelineRows]
+  );
+
+  const notesDialogProjectName = useMemo(() => {
+    if (!notesDialogRow) return "";
+    const proj = dataset.projects.find(
+      (p) => p.id === notesDialogRow.projectId
+    );
+    return proj ? getDisplayProjectName(proj) : "";
+  }, [notesDialogRow, dataset.projects]);
 
   const toggleProject = useCallback((projectId: string) => {
     setCollapsedProjects((prev) => {
@@ -1013,6 +1039,18 @@ export function MasterTimelineView() {
                   Status
                 </th>
 
+                <th
+                  rowSpan={viewMode === "weekly" ? 2 : 1}
+                  style={{
+                    width: NOTES_COL_WIDTH,
+                    minWidth: NOTES_COL_WIDTH,
+                    maxWidth: NOTES_COL_WIDTH,
+                  }}
+                  className="sticky left-[416px] top-0 z-30 border-b border-r border-b-[#cfd5e8] border-r-border bg-[#eceffb] px-1.5 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-foreground dark:border-b-[#323a55] dark:border-r-border dark:bg-[#191d32]"
+                >
+                  Notes
+                </th>
+
                 {viewMode === "weekly"
                   ? months.map((m) => (
                       <th
@@ -1112,6 +1150,15 @@ export function MasterTimelineView() {
                         maxWidth: STATUS_COL_WIDTH,
                       }}
                       className="sticky left-[280px] z-10 border-b border-r border-border bg-[#f3f5ff] px-2 py-1.5 dark:bg-[#171b2e]"
+                    />
+
+                    <td
+                      style={{
+                        width: NOTES_COL_WIDTH,
+                        minWidth: NOTES_COL_WIDTH,
+                        maxWidth: NOTES_COL_WIDTH,
+                      }}
+                      className="sticky left-[416px] z-10 border-b border-r border-border bg-[#f3f5ff] px-1.5 py-1.5 dark:bg-[#171b2e]"
                     />
 
                     {/* Collapsed summary values OR subtle project bar */}
@@ -1350,6 +1397,88 @@ export function MasterTimelineView() {
                               })()}
                             </td>
 
+                            <td
+                              style={{
+                                width: NOTES_COL_WIDTH,
+                                minWidth: NOTES_COL_WIDTH,
+                                maxWidth: NOTES_COL_WIDTH,
+                              }}
+                              className="sticky left-[416px] z-10 border-b border-r border-border bg-surface group-hover:bg-[#f8f9fd] dark:group-hover:bg-[#161a28] px-1.5 py-0.5 text-center"
+                            >
+                              {(() => {
+                                const plainNotes =
+                                  getActivityRowNotesPlainText(row);
+                                const hasNotes = plainNotes.length > 0;
+                                const isDisabled =
+                                  isReorderMode || (!hasNotes && !canEdit);
+
+                                return (
+                                  <Tooltip
+                                    open={
+                                      notesDialogRowId !== null || isReorderMode
+                                        ? false
+                                        : undefined
+                                    }
+                                  >
+                                    <TooltipTrigger asChild>
+                                      <button
+                                        type="button"
+                                        disabled={isDisabled}
+                                        aria-label={
+                                          hasNotes
+                                            ? `View or edit notes for ${row.name}`
+                                            : `Add notes for ${row.name}`
+                                        }
+                                        onClick={() => {
+                                          if (!isDisabled) {
+                                            setNotesDialogRowId(row.id);
+                                          }
+                                        }}
+                                        className={cn(
+                                          "mx-auto inline-flex h-7 w-7 items-center justify-center rounded-[6px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45",
+                                          isDisabled
+                                            ? "cursor-default"
+                                            : "cursor-pointer",
+                                          hasNotes
+                                            ? "bg-accent text-accent-foreground hover:bg-primary/15 hover:text-primary dark:bg-accent dark:text-accent-foreground dark:hover:bg-primary/25"
+                                            : "text-muted-foreground/75 hover:bg-accent/75 hover:text-accent-foreground dark:hover:bg-accent"
+                                        )}
+                                      >
+                                        {hasNotes ? (
+                                          <NotebookPen
+                                            className="h-3.5 w-3.5"
+                                            aria-hidden="true"
+                                          />
+                                        ) : (
+                                          <Plus
+                                            className="h-3.5 w-3.5"
+                                            aria-hidden="true"
+                                          />
+                                        )}
+                                      </button>
+                                    </TooltipTrigger>
+                                    {hasNotes ? (
+                                      <TooltipContent
+                                        side="top"
+                                        className="max-w-[300px] rounded-[8px] border border-border bg-surface px-2.5 py-2 text-left text-foreground shadow-md"
+                                      >
+                                        <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                          Activity Notes
+                                        </div>
+                                        <p className="line-clamp-3 whitespace-pre-line text-[11px] leading-snug text-foreground">
+                                          {plainNotes}
+                                        </p>
+                                      </TooltipContent>
+                                    ) : canEdit ? (
+                                      <TooltipContent side="top">
+                                        Add notes
+                                      </TooltipContent>
+                                    ) : null}
+                                  </Tooltip>
+                                );
+                              })()}
+                            </td>
+
                             {viewMode === "weekly"
                               ? months.map((m) =>
                                   WEEKS.map((w) => {
@@ -1462,6 +1591,14 @@ export function MasterTimelineView() {
                         className="sticky left-[280px] z-10 border-b border-r border-border bg-surface px-2 py-2"
                       />
                       <td
+                        style={{
+                          width: NOTES_COL_WIDTH,
+                          minWidth: NOTES_COL_WIDTH,
+                          maxWidth: NOTES_COL_WIDTH,
+                        }}
+                        className="sticky left-[416px] z-10 border-b border-r border-border bg-surface px-1.5 py-2"
+                      />
+                      <td
                         colSpan={
                           viewMode === "weekly"
                             ? months.length * 4
@@ -1571,6 +1708,19 @@ export function MasterTimelineView() {
         rowName={editRowName}
         readOnly={!canEdit}
         onClose={() => setEditDialogCellKey(null)}
+      />
+
+      {/* Lazy-Loaded Activity Notes Dialog */}
+      <ActivityNotesDialog
+        row={notesDialogRow}
+        projectName={notesDialogProjectName}
+        status={
+          notesDialogRow?.statusId
+            ? statusesById.get(notesDialogRow.statusId) ?? null
+            : null
+        }
+        readOnly={!canEdit}
+        onClose={() => setNotesDialogRowId(null)}
       />
 
       {/* Confirm Restore Original Data from Context Menu */}

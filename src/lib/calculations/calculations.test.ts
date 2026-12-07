@@ -920,4 +920,65 @@ describe("Weekly Project Workload Summary (Klaarin Exclusive)", () => {
       )
     ).toBe(true);
   });
+
+  it("saves, preserves during Klaarin sync, and clears activity notes independently from cell comments and statuses", () => {
+    let dataset = createInitialMockDataset();
+    const initialRow = dataset.timelineRows.find(
+      (r) => r.id === "row-sis-maint"
+    )!;
+    const initialStatusId = initialRow.statusId;
+    const initialOverrideCount = dataset.manualOverrides.length;
+
+    dataset = mockReportingRepository.saveTimelineRowNotes(dataset, {
+      rowId: "row-sis-maint",
+      plainText: "Coordinate weekly DNS failover\n1. Verify primary record",
+      notesJson: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Coordinate weekly DNS failover" }],
+          },
+        ],
+      },
+      notesHtml: "<p>Coordinate weekly <strong>DNS</strong> failover</p>",
+      updatedBy: "Alex Rivera",
+    });
+
+    const afterSave = dataset.timelineRows.find(
+      (r) => r.id === "row-sis-maint"
+    )!;
+    expect(afterSave.notes).toContain("Coordinate weekly DNS failover");
+    expect(afterSave.notesHtml).toContain("<strong>DNS</strong>");
+    expect(afterSave.notesUpdatedBy).toBe("Alex Rivera");
+    expect(afterSave.notesUpdatedAt).toBeTruthy();
+    expect(afterSave.statusId).toBe(initialStatusId);
+    expect(dataset.manualOverrides.length).toBe(initialOverrideCount);
+
+    // Klaarin sync preserves activity notes untouched
+    const synced = mockReportingRepository.simulateSync(dataset, "proj-sis");
+    const afterSync = synced.dataset.timelineRows.find(
+      (r) => r.id === "row-sis-maint"
+    )!;
+    expect(afterSync.notes).toBe(afterSave.notes);
+    expect(afterSync.notesJson).toEqual(afterSave.notesJson);
+
+    // Whitespace-only save clears notes cleanly
+    const cleared = mockReportingRepository.saveTimelineRowNotes(
+      synced.dataset,
+      {
+        rowId: "row-sis-maint",
+        plainText: "   \n  ",
+        notesJson: { type: "doc", content: [{ type: "paragraph" }] },
+        notesHtml: "<p></p>",
+        updatedBy: "Alex Rivera",
+      }
+    );
+    const afterClear = cleared.timelineRows.find(
+      (r) => r.id === "row-sis-maint"
+    )!;
+    expect(afterClear.notes).toBeNull();
+    expect(afterClear.notesJson).toBeNull();
+    expect(afterClear.notesHtml).toBeNull();
+  });
 });

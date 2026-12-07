@@ -136,6 +136,12 @@ export interface TimelineRow {
   historicalStatus?: string | null;
   /** @deprecated Legacy field migrated to statusId */
   status?: string | null;
+  /** Activity-level rich-text notes (independent from cell timeline comments) */
+  notes?: string | null;
+  notesJson?: RichTextJson | null;
+  notesHtml?: string | null;
+  notesUpdatedAt?: string | null;
+  notesUpdatedBy?: string | null;
 }
 
 export interface TimelineEntry {
@@ -306,6 +312,7 @@ export type AuditActionType =
   | "row_added"
   | "row_renamed"
   | "row_status_updated"
+  | "row_notes_updated"
   | "rows_reordered"
   | "row_removed"
   | "status_created"

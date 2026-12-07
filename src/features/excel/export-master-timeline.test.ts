@@ -175,24 +175,26 @@ describe("Master Timeline Excel Export", () => {
     expect(main.getCell("A1").value).toBe("IT PROJECT PORTFOLIO");
     expect(main.getCell("A2").value).toBe("Weekly Timeline Report");
 
-    // Frozen panes & hidden gridlines (freezes Project / Activity + Status columns)
+    // Frozen panes & hidden gridlines (freezes Project / Activity + Status + Notes columns)
     expect(main.views[0]?.state).toBe("frozen");
-    expect((main.views[0] as { xSplit?: number } | undefined)?.xSplit).toBe(2);
+    expect((main.views[0] as { xSplit?: number } | undefined)?.xSplit).toBe(3);
     expect(main.views[0]?.showGridLines).toBe(false);
     expect(main.getCell("B6").value).toBe("Status");
+    expect(main.getCell("C6").value).toBe("Notes");
 
     // Project header strips technical code prefix ("ALP — ") and has no Klaarin ID
     expect(main.getCell("A8").value).toBe("Alpha Web Portal");
     expect(main.getCell("B8").value).toBeNull();
+    expect(main.getCell("C8").value).toBeNull();
 
-    // SIS Maintenance row is Row 9; Col B = Status, Nov = cols C..F (3..6), Dec W1 = col G (7)
+    // SIS Maintenance row is Row 9; Col B = Status, Col C = Notes, Nov = cols D..G (4..7), Dec W1 = col H (8)
     // Pre-seeded override sets SIS Maintenance Dec W1 = 4 (overriding raw source 3)
-    const sisMaintDecW1 = main.getCell("G9");
+    const sisMaintDecW1 = main.getCell("H9");
     expect(sisMaintDecW1.value).toBe(4);
     expect(sisMaintDecW1.note).toBeTruthy();
 
-    // Empty cell (SIS Reporting = Row 12, Dec W2 = col H) keeps null value but still carries its Excel cell note
-    const emptyWithComment = main.getCell("H12");
+    // Empty cell (SIS Reporting = Row 12, Dec W2 = col I) keeps null value but still carries its Excel cell note
+    const emptyWithComment = main.getCell("I12");
     expect(emptyWithComment.value).toBeNull();
     expect(JSON.stringify(emptyWithComment.note)).toContain(
       "Pending stakeholder sign-off"
@@ -203,7 +205,7 @@ describe("Master Timeline Excel Export", () => {
     const lastRowNum = main.rowCount;
     expect(main.getCell(`A${lastRowNum}`).value).toBe("PORTFOLIO TOTAL");
     expect(main.getCell(`B${lastRowNum}`).value).toBeNull();
-    const totalColLetter = columnNumberToLetter(3 + months.length * 4);
+    const totalColLetter = columnNumberToLetter(4 + months.length * 4);
     const portfolioTotalVal = main.getCell(`${totalColLetter}${lastRowNum}`).value as {
       formula: string;
       result: number;
@@ -231,6 +233,44 @@ describe("Master Timeline Excel Export", () => {
       "row-sis-maint",
       "status-live"
     );
+    dataset = mockReportingRepository.saveTimelineRowNotes(dataset, {
+      rowId: "row-sis-maint",
+      plainText: "Scope overview\n• Verify SSL renewals\n• Confirm DNS failover",
+      notesJson: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Scope overview" }],
+          },
+          {
+            type: "bulletList",
+            content: [
+              {
+                type: "listItem",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "Verify SSL renewals" }],
+                  },
+                ],
+              },
+              {
+                type: "listItem",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "Confirm DNS failover" }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      notesHtml:
+        "<p>Scope overview</p><ul><li><p>Verify SSL renewals</p></li><li><p>Confirm DNS failover</p></li></ul>",
+    });
     const months = getMonthsInRange(2026, 12, 2027, 1);
     const filteredProjects = dataset.projects.filter((p) => p.id === "proj-sis");
     const filteredRows = dataset.timelineRows.filter(
@@ -259,24 +299,31 @@ describe("Master Timeline Excel Export", () => {
     const main = workbook.getWorksheet("Master Timeline")!;
     expect(main.getCell("A2").value).toBe("Monthly Timeline Report");
     expect(main.getCell("B6").value).toBe("Status");
+    expect(main.getCell("C6").value).toBe("Notes");
     // Row 6 = header, Row 7 = Alpha Web Portal, Row 8 = Maintenance, Row 9 = Project Total, Row 10 = PORTFOLIO TOTAL
     expect(main.getCell("A7").value).toBe("Alpha Web Portal");
     expect(main.getCell("A8").value).toBe("Maintenance");
     expect(main.getCell("B8").value).toBe("Production Live");
+    expect(main.getCell("C8").value).toBe(
+      "Scope overview\n• Verify SSL renewals\n• Confirm DNS failover"
+    );
+    expect(main.getCell("C8").alignment?.wrapText).toBe(true);
     expect(main.getCell("A9").value).toBe("Project Total");
     expect(main.getCell("B9").value).toBeNull();
+    expect(main.getCell("C9").value).toBeNull();
     expect(main.getCell("A10").value).toBe("PORTFOLIO TOTAL");
     expect(main.getCell("B10").value).toBeNull();
+    expect(main.getCell("C10").value).toBeNull();
 
-    // Monthly Dec 2026 cell (C8) combines weekly notes with W1/W2/W3/W4 labels
-    const decCellNote = String(main.getCell("C8").note ?? "");
+    // Monthly Dec 2026 cell (D8) combines weekly notes with W1/W2/W3/W4 labels
+    const decCellNote = String(main.getCell("D8").note ?? "");
     expect(decCellNote).toContain("W1:");
     expect(decCellNote).toContain("W2:");
 
-    // Grand total (E10) equals Maintenance row total (E8) and has no double counting
-    const rowTotal = main.getCell("E8").value as { formula: string; result: number };
-    const grandTotal = main.getCell("E10").value as { formula: string; result: number };
-    expect(rowTotal.formula).toBe("SUM(C8:D8)");
+    // Grand total (F10) equals Maintenance row total (F8) and has no double counting
+    const rowTotal = main.getCell("F8").value as { formula: string; result: number };
+    const grandTotal = main.getCell("F10").value as { formula: string; result: number };
+    expect(rowTotal.formula).toBe("SUM(D8:E8)");
     expect(grandTotal.result).toBe(rowTotal.result);
     expect(grandTotal.result).toBeGreaterThan(0);
   });

@@ -46,6 +46,14 @@ export interface SaveCommentOverrideInput {
   sourceSnapshot: string;
 }
 
+export interface SaveTimelineRowNotesInput {
+  rowId: string;
+  plainText: string;
+  notesJson: RichTextJson | null;
+  notesHtml: string | null;
+  updatedBy?: string | null;
+}
+
 export interface SaveTimelineCellEditInput {
   projectId: string;
   rowId: string;
@@ -133,6 +141,10 @@ export interface IReportingRepository {
     dataset: ReportingDataset,
     rowId: string,
     statusId: string | null
+  ): ReportingDataset;
+  saveTimelineRowNotes(
+    dataset: ReportingDataset,
+    input: SaveTimelineRowNotesInput
   ): ReportingDataset;
   reorderTimelineRows(
     dataset: ReportingDataset,
