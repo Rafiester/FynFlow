@@ -6,8 +6,8 @@ export const REPORT_NOTE =
 export const REPORT_HEADERS = ["Metric", "Percentage", "Count"] as const;
 export const REPORT_WIDTH = 1920;
 export const REPORT_HEIGHT = 1080;
-export const CREATIVE_BOX = { x: 48, y: 48, w: 762, h: 984 };
-export const STATISTICS_BOX = { x: 850, y: 48, w: 1022, h: 984 };
+export const CREATIVE_BOX = { x: 48, y: 48, w: 788, h: 984 };
+export const STATISTICS_BOX = { x: 872, y: 48, w: 1000, h: 984 };
 export const TABLE_COLUMNS = [0.49, 0.23, 0.28] as const;
 const jakarta = { timeZone: "Asia/Jakarta" };
 const dateFormat = new Intl.DateTimeFormat("id-ID", {
@@ -16,6 +16,26 @@ const dateFormat = new Intl.DateTimeFormat("id-ID", {
   month: "long",
   year: "numeric",
 });
+const retrievedAtFormat = new Intl.DateTimeFormat("en-GB", {
+  ...jakarta,
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+export function formatStatsRetrievedAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const parts = Object.fromEntries(
+    retrievedAtFormat.formatToParts(date).map((part) => [part.type, part.value]),
+  );
+  if (!parts.day || !parts.month || !parts.year || !parts.hour || !parts.minute)
+    return value;
+  return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} WIB`;
+}
 const fileDateFormat = new Intl.DateTimeFormat("sv-SE", {
   ...jakarta,
   dateStyle: "short",
@@ -36,7 +56,7 @@ export function makeCampaignReport(campaign: SavedMailjetCampaign) {
     name,
     sentAt: campaign.sentAt,
     publishDate: `PUBLISH DATE : ${publishDate}`,
-    statsRetrievedAt: campaign.statsRetrievedAt,
+    statsRetrievedAt: formatStatsRetrievedAt(campaign.statsRetrievedAt),
     rows: mailjetReportMetrics(campaign.metrics).map(
       ({ label, count, rate }): [string, string, string] => [
         label,

@@ -24,6 +24,10 @@ type WorkspaceState = {
 export type ManualSyncState =
   | MailjetSyncEvent
   | { type: "starting" | "paused" | "idle" };
+export type SyncToastState =
+  | { kind: "success"; count: number; id: number }
+  | { kind: "error"; message: string; id: number }
+  | null;
 
 async function readResponse<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => null);
@@ -85,13 +89,38 @@ async function streamSync(
             const event = JSON.parse(line.slice(6)) as MailjetSyncEvent;
             publish(event);
             if (event.type === "complete") {
+              const toastId = Date.now();
+              const toastKey = ["mailjet-sync-toast", identity];
+              client.setQueryData<SyncToastState>(toastKey, {
+                kind: "success",
+                count: event.count,
+                id: toastId,
+              });
               window.setTimeout(() => {
-                if (client.getQueryData(key) === event)
+                if (client.getQueryData<SyncToastState>(toastKey)?.id === toastId)
+                  client.setQueryData<SyncToastState>(toastKey, null);
+              }, 4500);
+              window.setTimeout(() => {
+                if (client.getQueryData<ManualSyncState>(key)?.type === "complete")
                   publish({ type: "idle" });
-              }, 5500);
+              }, 750);
               return true;
             }
-            if (event.type === "failure") return false;
+            if (event.type === "failure") {
+              publish({ type: "idle" });
+              const toastId = Date.now();
+              const toastKey = ["mailjet-sync-toast", identity];
+              client.setQueryData<SyncToastState>(toastKey, {
+                kind: "error",
+                message: event.message,
+                id: toastId,
+              });
+              window.setTimeout(() => {
+                if (client.getQueryData<SyncToastState>(toastKey)?.id === toastId)
+                  client.setQueryData<SyncToastState>(toastKey, null);
+              }, 5000);
+              return false;
+            }
           }
           boundary = buffer.indexOf("\n\n");
         }
@@ -102,17 +131,25 @@ async function streamSync(
       void reader.cancel().catch(() => undefined);
     }
   } catch (error) {
-    publish(
-      command
-        ? {
-            type: "failure",
-            message:
-              error instanceof Error
-                ? error.message
-                : "Could not start synchronization.",
-          }
-        : { type: "paused" },
-    );
+    publish({ type: "idle" });
+    if (command) {
+      const toastId = Date.now();
+      const toastKey = ["mailjet-sync-toast", identity];
+      client.setQueryData<SyncToastState>(toastKey, {
+        kind: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not start synchronization.",
+        id: toastId,
+      });
+      window.setTimeout(() => {
+        if (client.getQueryData<SyncToastState>(toastKey)?.id === toastId)
+          client.setQueryData<SyncToastState>(toastKey, null);
+      }, 5000);
+    } else {
+      publish({ type: "paused" });
+    }
     return false;
   } finally {
     await client.invalidateQueries({ queryKey: ["mailjet", identity] });
@@ -145,6 +182,12 @@ export function useMailjet(period?: string, local = false) {
     enabled: false,
     gcTime: Infinity,
   });
+  const toastQuery = useQuery({
+    queryKey: ["mailjet-sync-toast", identity],
+    queryFn: (): SyncToastState => null,
+    enabled: false,
+    gcTime: Infinity,
+  });
   const [busy, setBusy] = useState<Command["action"] | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -153,6 +196,21 @@ export function useMailjet(period?: string, local = false) {
   const current = query.data?.status;
   const startedAt = current?.syncStartedAt;
   const running = active(state);
+  useEffect(() => {
+    if (state?.type !== "complete") return;
+    const timer = window.setTimeout(() => {
+      if (
+        client.getQueryData<ManualSyncState>(["mailjet-sync", identity])?.type ===
+        "complete"
+      ) {
+        client.setQueryData<ManualSyncState>(["mailjet-sync", identity], {
+          type: "idle",
+        });
+      }
+    }, 750);
+    return () => window.clearTimeout(timer);
+  }, [client, identity, state?.type]);
+
   useEffect(() => {
     if (
       !current?.syncing ||
@@ -202,6 +260,19 @@ export function useMailjet(period?: string, local = false) {
     query,
     run,
     sync: state,
+    syncToast: toastQuery.data ?? null,
+    dismissSyncToast: () =>
+      client.setQueryData<SyncToastState>(["mailjet-sync-toast", identity], null),
+    clearCompletedSync: () => {
+      if (
+        client.getQueryData<ManualSyncState>(["mailjet-sync", identity])?.type ===
+        "complete"
+      ) {
+        client.setQueryData<ManualSyncState>(["mailjet-sync", identity], {
+          type: "idle",
+        });
+      }
+    },
     reconnect: () => streamSync(client, identity),
     busy: running ? ("sync" as const) : busy,
     error,

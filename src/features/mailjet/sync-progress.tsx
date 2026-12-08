@@ -43,37 +43,35 @@ export function MailjetSyncProgressView({
     state?.type === "progress" ||
     state?.type === "starting" ||
     Boolean(status?.syncing);
-  const error =
-    state?.type === "failure" ? state.message : status?.lastFailure?.message;
-  if (!complete && !syncing && !error) return null;
-  if (!complete && !syncing)
-    return (
-      <p role="alert" className="text-xs text-error">
-        Last sync failed. {error}
-      </p>
-    );
+  if (!complete && !syncing) return null;
 
   const progress =
     state?.type === "progress" ? state.progress : status?.progress;
   const percent = complete ? 100 : percentage(progress);
   const count =
     progress?.stage === "statistics"
-      ? `${progress.completed} of ${progress.total} campaigns processed`
+      ? `${progress.completed} of ${progress.total} campaigns`
       : progress?.stage === "saving" || progress?.stage === "finalizing"
-        ? `${progress.total} of ${progress.total} campaigns processed`
+        ? `${progress.total} of ${progress.total} campaigns`
         : progress?.stage === "campaigns"
           ? `${progress.scanned} records scanned`
           : "";
   return (
     <div
-      className="space-y-2 rounded-md border border-border bg-surface p-3 text-xs"
+      className="space-y-1.5 rounded-[8px] border border-border bg-surface px-3.5 py-2.5 text-xs transition-opacity duration-150 motion-reduce:transition-none"
       aria-label="Mailjet synchronization"
     >
-      <p role="status" className="font-medium">
-        {complete
-          ? `Synchronized ${state.count} ${state.count === 1 ? "campaign" : "campaigns"}.`
-          : `Synchronizing Mailjet${percent === undefined ? "…" : ` — ${percent}%`}`}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span role="status" className="font-medium text-foreground">
+          {complete ? "Synchronization complete" : operation(progress)}
+        </span>
+        <div className="flex items-center gap-2 text-muted-foreground tabular-nums">
+          {!complete && count ? <span>{count}</span> : null}
+          {percent !== undefined ? (
+            <span className="font-medium text-foreground">{percent}%</span>
+          ) : null}
+        </div>
+      </div>
       <div
         role="progressbar"
         aria-label="Mailjet synchronization progress"
@@ -86,20 +84,16 @@ export function MailjetSyncProgressView({
           <div className="h-full w-1/3 rounded-full bg-primary/70 motion-safe:animate-pulse" />
         ) : (
           <div
-            className="h-full rounded-full bg-primary transition-[width] duration-300 motion-reduce:transition-none"
+            className="h-full rounded-full bg-primary transition-[width] duration-200 motion-reduce:transition-none"
             style={{ width: `${percent}%` }}
           />
         )}
       </div>
-      {!complete ? (
-        <div className="flex flex-wrap items-center justify-between gap-1 text-muted-foreground">
-          <span>{operation(progress)}</span>
-          <span className="tabular-nums">{count}</span>
-          {state?.type === "paused" || state?.type === "failure" ? (
-            <Button variant="ghost" size="xs" onClick={reconnect}>
-              Reconnect progress
-            </Button>
-          ) : null}
+      {!complete && state?.type === "paused" ? (
+        <div className="flex justify-end">
+          <Button variant="ghost" size="xs" onClick={reconnect}>
+            Reconnect progress
+          </Button>
         </div>
       ) : null}
     </div>

@@ -2,6 +2,7 @@ import type { CachedCreative } from "./creative-model";
 import { CREATIVE_BOX, type CapturedCreative } from "./campaign-report-model";
 
 type Box = { top: number; bottom: number };
+type Rgb = { r: number; g: number; b: number; a: number };
 const FOOTER =
   /^(?:unsubscribe\b|manage (?:email )?preferences\b|privacy policy\b|terms (?:and conditions|of use)\b|view (?:in (?:your )?browser|online)\b|all rights reserved\b|copyright\b|©|you (?:are receiving|received) this email\b|this (?:email|message) (?:was|is) sent\b)/i;
 
@@ -15,15 +16,46 @@ export function canvasPng(canvas: HTMLCanvasElement): Promise<Blob> {
   );
 }
 
-function visibleBox(element: Element): Box | null {
-  const { height, width, top, bottom } = element.getBoundingClientRect();
+function visibleRect(element: Element) {
+  const rect = element.getBoundingClientRect();
   const style = element.ownerDocument.defaultView!.getComputedStyle(element);
-  return height > 1 &&
-    width > 1 &&
+  return rect.height > 1 &&
+    rect.width > 1 &&
     style.visibility !== "hidden" &&
     style.opacity !== "0"
-    ? { top, bottom }
+    ? rect
     : null;
+}
+
+function visibleBox(element: Element): Box | null {
+  const rect = visibleRect(element);
+  return rect ? { top: rect.top, bottom: rect.bottom } : null;
+}
+
+function parseRgb(color: string): Rgb | null {
+  const match =
+    /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(
+      color.trim(),
+    );
+  if (!match) return null;
+  return {
+    r: Number(match[1]),
+    g: Number(match[2]),
+    b: Number(match[3]),
+    a: match[4] === undefined ? 1 : Number(match[4]),
+  };
+}
+
+function isVisiblePaint(color: string): boolean {
+  const rgb = parseRgb(color);
+  if (!rgb || rgb.a <= 0.1) return false;
+  return !(rgb.r > 240 && rgb.g > 240 && rgb.b > 240);
+}
+
+function isBlueTone(color: string): boolean {
+  const rgb = parseRgb(color);
+  if (!rgb || rgb.a <= 0.1) return false;
+  return rgb.b >= 90 && rgb.b - rgb.r >= 25 && rgb.b >= rgb.g;
 }
 
 function contentBoxes(doc: Document) {
@@ -52,37 +84,135 @@ function contentBoxes(doc: Document) {
   return boxes;
 }
 
-function ctaBoundary(doc: Document, boxes: ReturnType<typeof contentBoxes>) {
-  const paint = (color: string) =>
-    color !== "transparent" && color !== "rgba(0, 0, 0, 0)";
-  const candidates = [...doc.querySelectorAll("a")].flatMap((anchor) => {
-    const label = anchor.textContent?.trim();
-    const box = visibleBox(anchor);
-    if (!label || !box || FOOTER.test(label) || anchor.querySelector("img"))
-      return [];
-    const style = doc.defaultView!.getComputedStyle(anchor);
-    const cell = anchor.closest("td");
-    const cellStyle = cell && doc.defaultView!.getComputedStyle(cell);
+function ctaBoundary(doc: Document, boxes: Box[], top: number) {
+  const view = doc.defaultView!;
+  type Candidate = {
+    box: Box;
+    containerBottom?: number;
+    priority: number;
+  };
+  const candidates: Candidate[] = [];
+
+  for (const element of doc.querySelectorAll("a, button, [role='button']")) {
+    const rect = visibleRect(element);
+    if (!rect || rect.bottom < top + 100) continue;
+    const box: Box = { top: rect.top, bottom: rect.bottom };
+    const label = element.textContent?.trim() ?? "";
+
+    if (!label && element.querySelector("img")) {
+      if (
+        rect.top >= top + 180 &&
+        rect.height >= 26 &&
+        rect.height <= 72 &&
+        rect.width >= 90 &&
+        rect.width <= 360
+      ) {
+        candidates.push({ box, priority: 3 });
+      }
+      continue;
+    }
+
+    if (!label || label.length > 60 || FOOTER.test(label)) continue;
+
+    const style = view.getComputedStyle(element);
+    const parent = element.parentElement;
+    const parentRect = parent ? visibleRect(parent) : null;
+    const tightParent =
+      parent &&
+      parentRect &&
+      parent.tagName !== "BODY" &&
+      parent.querySelectorAll("a, button").length === 1 &&
+      parentRect.height <= rect.height + 24 &&
+      parentRect.width <= 440
+        ? parent
+        : null;
+    const parentStyle = tightParent ? view.getComputedStyle(tightParent) : null;
+
+    const cell = element.closest("td");
+    const cellRect = cell ? visibleRect(cell) : null;
+    const tightCell =
+      cell &&
+      cellRect &&
+      cell.querySelectorAll("a, button").length <= 1 &&
+      cellRect.height <= rect.height + 40 &&
+      cellRect.width <= 440
+        ? cell
+        : null;
+    const cellStyle = tightCell ? view.getComputedStyle(tightCell) : null;
+
     const hasPadding =
       Number.parseFloat(style.paddingLeft) >= 6 ||
-      Number.parseFloat(cellStyle?.paddingLeft ?? "") >= 8;
-    if (
-      (hasPadding &&
-        (paint(style.backgroundColor) ||
-          (cellStyle && paint(cellStyle.backgroundColor)))) ||
-      (hasPadding && Number.parseFloat(style.borderTopWidth) > 0)
-    )
-      return [box];
-    return [];
-  });
-  const button = candidates.length === 1 ? candidates[0] : null;
-  if (!button) return null;
+      Number.parseFloat(style.paddingRight) >= 6 ||
+      Number.parseFloat(parentStyle?.paddingLeft ?? "") >= 6 ||
+      Number.parseFloat(cellStyle?.paddingLeft ?? "") >= 8 ||
+      rect.height >= 28;
 
-  const bottom = Math.ceil(button.bottom + 10);
-  const following = boxes.filter((box) => box.top >= button.bottom - 1);
-  if (!following.length || following.some((box) => !box.footer)) return null;
-  if (boxes.some((box) => box.top < bottom && box.bottom > bottom)) return null;
-  return bottom;
+    const bgColor = [
+      style.backgroundColor,
+      parentStyle?.backgroundColor ?? "",
+      cellStyle?.backgroundColor ?? "",
+    ].find(isVisiblePaint);
+
+    const hasBorder =
+      (Number.parseFloat(style.borderTopWidth) > 0 &&
+        isVisiblePaint(style.borderTopColor)) ||
+      (cellStyle !== null &&
+        Number.parseFloat(cellStyle.borderTopWidth) > 0 &&
+        isVisiblePaint(cellStyle.borderTopColor));
+
+    if (!hasPadding && !bgColor) continue;
+    if (!bgColor && !hasBorder) continue;
+
+    const priority = bgColor ? (isBlueTone(bgColor) ? 0 : 1) : 2;
+    const containerBottom =
+      cellRect && cellRect.bottom <= rect.bottom + 28
+        ? cellRect.bottom
+        : parentRect && parentRect.bottom <= rect.bottom + 20
+          ? parentRect.bottom
+          : undefined;
+    candidates.push({ box, containerBottom, priority });
+  }
+
+  candidates.sort((a, b) => a.priority - b.priority || a.box.top - b.box.top);
+
+  for (const candidate of candidates) {
+    const anchorBottom = Math.max(
+      candidate.box.bottom,
+      candidate.containerBottom ?? candidate.box.bottom,
+    );
+    const nextTop = boxes
+      .filter((box) => box.top >= candidate.box.bottom - 1)
+      .reduce<number | undefined>(
+        (min, box) => (min === undefined ? box.top : Math.min(min, box.top)),
+        undefined,
+      );
+
+    let end = Math.ceil(anchorBottom + 12);
+    if (nextTop !== undefined && nextTop > candidate.box.bottom + 1) {
+      end = Math.min(end, Math.floor(nextTop - 2));
+    }
+    end = Math.max(end, Math.ceil(candidate.box.bottom + 2));
+
+    if (!boxes.some((box) => box.top < end && box.bottom > end)) {
+      return end;
+    }
+  }
+
+  return null;
+}
+
+function heroSectionEnd(
+  doc: Document,
+  boxes: Box[],
+  top: number,
+  width: number,
+  legibleEnd: number,
+) {
+  const heroCap = Math.min(legibleEnd, top + Math.floor(width * 1.15));
+  return (
+    safeExcerpt(doc, boxes, top, heroCap) ??
+    safeExcerpt(doc, boxes, top, legibleEnd)
+  );
 }
 
 function safeExcerpt(
@@ -205,10 +335,15 @@ export async function captureCreative(
         top + 1,
       ),
     );
-    const throughCta = ctaBoundary(doc, boxes);
-    const preferredEnd = throughCta ?? fullEnd;
+    const throughCta = ctaBoundary(doc, boxes, top);
     const legibleEnd =
       top + Math.floor((width * (CREATIVE_BOX.h / CREATIVE_BOX.w)) / 0.64);
+    const heroCap = top + Math.floor(width * 1.15);
+    const preferredEnd =
+      throughCta ??
+      (fullEnd > heroCap
+        ? (heroSectionEnd(doc, boxes, top, width, legibleEnd) ?? fullEnd)
+        : fullEnd);
     const tooLong = preferredEnd > legibleEnd;
     const excerptEnd = tooLong
       ? safeExcerpt(doc, boxes, top, legibleEnd)
@@ -249,13 +384,14 @@ export async function captureCreative(
         croppedToCta: false,
       };
     }
-    const visible = await capture(excerptEnd ?? preferredEnd);
-    const full =
-      tooLong && (excerptEnd ?? preferredEnd) < fullEnd
-        ? await capture(fullEnd)
-        : tooLong
-          ? visible
-          : null;
+    const finalEnd = excerptEnd ?? preferredEnd;
+    const visible = await capture(finalEnd);
+    const hasMore = finalEnd < fullEnd - 40;
+    const full = hasMore
+      ? await capture(fullEnd)
+      : tooLong
+        ? visible
+        : null;
     return {
       ...visible,
       fullImage: full?.image,

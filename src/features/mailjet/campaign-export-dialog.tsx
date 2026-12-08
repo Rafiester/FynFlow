@@ -11,9 +11,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/controls";
 import { creativeQueryKey, loadCreative } from "./creative-preview";
 import type { CreativeResult } from "./creative-model";
 import {
+  REPORT_HEADERS,
+  REPORT_NOTE,
+  TABLE_COLUMNS,
   reportBatchFilename,
   sortedCampaignReports,
   type PreparedCampaignReport,
@@ -32,6 +40,9 @@ type State = {
   message?: string;
 };
 
+const PREVIEW_WIDTH = 1280;
+const PREVIEW_HEIGHT = 720;
+
 const labels: Record<ExportKind, string> = {
   report: "Full Report PNG",
   creative: "Email Creative PNG",
@@ -39,6 +50,225 @@ const labels: Record<ExportKind, string> = {
   pptx: "PowerPoint Slide",
   zip: "PNG Reports (.zip)",
 };
+
+function PreviewStatisticsBlock({
+  prepared,
+  compact = false,
+}: {
+  prepared: PreparedCampaignReport;
+  compact?: boolean;
+}) {
+  const { report } = prepared;
+  return (
+    <div
+      className={
+        compact
+          ? "flex min-w-0 flex-col gap-3"
+          : "flex min-h-0 min-w-0 flex-col justify-center gap-3.5"
+      }
+    >
+      <h3
+        className={
+          compact
+            ? "text-base font-semibold leading-tight text-[#202638]"
+            : "text-[23px] font-semibold leading-tight text-[#202638]"
+        }
+      >
+        {report.publishDate}
+      </h3>
+      <table
+        className={
+          compact
+            ? "w-full table-fixed border-collapse text-xs text-[#202638]"
+            : "w-full table-fixed border-collapse text-[15px] text-[#202638]"
+        }
+      >
+        <colgroup>
+          {TABLE_COLUMNS.map((ratio, index) => (
+            <col key={index} style={{ width: `${ratio * 100}%` }} />
+          ))}
+        </colgroup>
+        <thead>
+          <tr
+            className={
+              compact
+                ? "bg-[#f4f6f9] text-xs font-semibold"
+                : "bg-[#f4f6f9] text-[16px] font-semibold"
+            }
+          >
+            {REPORT_HEADERS.map((header, column) => (
+              <th
+                key={header}
+                className={`border border-[#dbe0ea] px-3.5 py-2 ${
+                  column ? "text-right" : "text-left"
+                }`}
+              >
+                {header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {report.rows.map((row, rowIndex) => (
+            <tr
+              key={row[0]}
+              className={rowIndex === 0 ? "bg-[#eef0ff] font-semibold" : "font-normal"}
+            >
+              {row.map((value, column) => (
+                <td
+                  key={column}
+                  className={`border border-[#dbe0ea] px-3.5 tabular-nums ${
+                    compact ? "py-1.5" : "py-[7px]"
+                  } ${column ? "text-right" : "text-left"}`}
+                >
+                  {value}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="space-y-1">
+        <p
+          className={
+            compact
+              ? "text-xs leading-snug text-[#566175]"
+              : "text-[12.5px] leading-snug text-[#566175]"
+          }
+        >
+          {REPORT_NOTE}
+        </p>
+        <p
+          className={
+            compact ? "text-[11px] text-[#566175]" : "text-[11.5px] text-[#566175]"
+          }
+        >
+          Statistics retrieved: {report.statsRetrievedAt}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function PreviewCreativeSlot({
+  prepared,
+  creativeUrl,
+}: {
+  prepared: PreparedCampaignReport;
+  creativeUrl?: string;
+}) {
+  if (creativeUrl) {
+    const image = (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={creativeUrl}
+        alt={`Email creative preview for ${prepared.report.name}`}
+        className="max-h-full max-w-full object-contain"
+      />
+    );
+    if (!prepared.creative?.fullImage) return image;
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>{image}</TooltipTrigger>
+        <TooltipContent>
+          Creative excerpt · full email available separately
+        </TooltipContent>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <div className="px-6 text-center">
+      <p className="text-lg font-semibold text-[#202638]">
+        {prepared.creative?.fullImage
+          ? "Creative exceeds slide height"
+          : "Statistics only"}
+      </p>
+      <p className="mt-1 text-sm text-[#566175]">
+        {prepared.creative?.fullImage
+          ? "See the full creative PNG"
+          : "Original email creative unavailable"}
+      </p>
+    </div>
+  );
+}
+
+function ResponsiveReportPreview({
+  prepared,
+  creativeUrl,
+}: {
+  prepared: PreparedCampaignReport;
+  creativeUrl?: string;
+}) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return;
+    const update = () => {
+      const rect = element.getBoundingClientRect();
+      setSize({ width: rect.width, height: rect.height });
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const isCompactMobile = size.width > 0 && size.width < 520;
+  const scale =
+    size.width > 0 && size.height > 0
+      ? Math.min(size.width / PREVIEW_WIDTH, size.height / PREVIEW_HEIGHT, 1)
+      : 0;
+  const scaledWidth = Math.floor(PREVIEW_WIDTH * scale);
+  const scaledHeight = Math.floor(PREVIEW_HEIGHT * scale);
+
+  return (
+    <div
+      ref={viewportRef}
+      className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden"
+    >
+      {isCompactMobile ? (
+        <div className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-md border border-border bg-white p-4 text-[#202638]">
+          <div className="flex min-h-[180px] items-center justify-center">
+            <PreviewCreativeSlot prepared={prepared} creativeUrl={creativeUrl} />
+          </div>
+          <PreviewStatisticsBlock prepared={prepared} compact />
+        </div>
+      ) : (
+        <div
+          className="relative shrink-0 overflow-hidden rounded-md border border-border bg-white shadow-xs"
+          style={
+            scale > 0
+              ? { width: scaledWidth, height: scaledHeight }
+              : { width: "100%", aspectRatio: "16 / 9" }
+          }
+        >
+          {scale > 0 ? (
+            <div
+              className="grid grid-cols-[44fr_56fr] gap-6 bg-white p-8 font-sans text-[#202638]"
+              style={{
+                width: PREVIEW_WIDTH,
+                height: PREVIEW_HEIGHT,
+                transform: `scale(${scale})`,
+                transformOrigin: "top left",
+              }}
+            >
+              <div className="flex min-h-0 min-w-0 items-center justify-center">
+                <PreviewCreativeSlot
+                  prepared={prepared}
+                  creativeUrl={creativeUrl}
+                />
+              </div>
+              <PreviewStatisticsBlock prepared={prepared} />
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function useCampaignReportExport(scope: string, period: string) {
   const client = useQueryClient();
@@ -102,7 +332,7 @@ export function useCampaignReportExport(scope: string, period: string) {
           "The selected campaigns changed. Close this dialog and select them again.",
         );
       const exporter = await import("./campaign-report-export");
-      const prepared =
+      const prepared: PreparedCampaignReport[] =
         mode === "statistics"
           ? snapshot.map((report) => ({ report }))
           : await exporter.prepareReports(
@@ -124,8 +354,8 @@ export function useCampaignReportExport(scope: string, period: string) {
       const filename =
         mode === "batch" ? reportBatchFilename(period) : snapshot[0]!.filename;
       const preview =
-        mode === "preview"
-          ? URL.createObjectURL(await exporter.reportPng(prepared[0]!))
+        mode === "preview" && prepared[0]?.creative?.image
+          ? URL.createObjectURL(prepared[0].creative.image)
           : undefined;
       setState({
         mode,
@@ -207,9 +437,19 @@ export function useCampaignReportExport(scope: string, period: string) {
       }}
     >
       <DialogContent
-        className={state.mode === "preview" ? "max-w-6xl" : "max-w-xl"}
+        className={
+          state.mode === "preview"
+            ? "flex w-[94vw] max-w-[1440px] max-h-[92dvh] flex-col gap-3 overflow-hidden p-4 sm:p-5"
+            : "max-w-xl"
+        }
       >
-        <DialogHeader>
+        <DialogHeader
+          className={
+            state.mode === "preview"
+              ? "mb-0 shrink-0 border-b border-border/60 pb-2 pr-8"
+              : undefined
+          }
+        >
           <DialogTitle>
             {state.mode === "batch"
               ? "Batch Export"
@@ -234,16 +474,13 @@ export function useCampaignReportExport(scope: string, period: string) {
             {error}
           </p>
         ) : null}
-        {state.preview ? (
-          // The preview uses the exact PowerPoint-sized PNG layout.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={state.preview}
-            alt="Campaign report preview with email creative and statistics"
-            className="aspect-video w-full rounded border border-border bg-white"
+        {state.mode === "preview" && prepared?.[0] ? (
+          <ResponsiveReportPreview
+            prepared={prepared[0]}
+            creativeUrl={state.preview}
           />
         ) : null}
-        {prepared ? (
+        {prepared && state.mode !== "preview" ? (
           <div className="space-y-3 text-xs text-muted-foreground">
             {missing.length ? (
               <div className="space-y-2 rounded-md border border-border p-2">
@@ -306,7 +543,18 @@ export function useCampaignReportExport(scope: string, period: string) {
             ) : null}
           </div>
         ) : null}
-        <DialogFooter className="flex-wrap">
+        {state.mode === "preview" && (state.message || generating) ? (
+          <p role="status" className="shrink-0 text-xs text-muted-foreground">
+            {generating ? "Generating download…" : state.message}
+          </p>
+        ) : null}
+        <DialogFooter
+          className={
+            state.mode === "preview"
+              ? "mt-0 shrink-0 flex-wrap pt-2.5"
+              : "flex-wrap"
+          }
+        >
           {prepared && state.mode === "batch" ? (
             <>
               {long.length ? (

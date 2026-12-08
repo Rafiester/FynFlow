@@ -265,6 +265,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [isHydrated, dataset.lastSyncedAt]
   );
 
+  const isToolsRoute = pathname.startsWith("/tools");
+  const isIntegrationRoute = pathname.startsWith("/integration");
+  const hideGlobalSync = isToolsRoute || isIntegrationRoute;
+  const usesRefinedPadding =
+    pathname.startsWith("/tools/email-marketing-report") || isIntegrationRoute;
   const isAdmin = canManageUsers(effectiveRole);
   const canSync = canTriggerSync(effectiveRole);
   const reportingNav = NAV_ITEMS.filter(
@@ -537,87 +542,89 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </nav>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2.5">
-              <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <Database className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                <span>Last Sync:</span>
-                <span
-                  className="tabular-nums-mono text-foreground"
-                  suppressHydrationWarning
-                >
-                  {isHydrated ? formattedLastSync : "07 Dec 2026, 09:00"}
-                </span>
-
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label="Synchronization schedule details"
-                      className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                    >
-                      <Info className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    align="end"
-                    className="space-y-1 text-left"
+            {!hideGlobalSync ? (
+              <div className="flex shrink-0 items-center gap-2.5">
+                <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <Database className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>Last Sync:</span>
+                  <span
+                    className="tabular-nums-mono text-foreground"
+                    suppressHydrationWarning
                   >
-                    {dataset.settings.sync.dailyAutoSyncEnabled ? (
-                      <>
-                        <div className="font-medium">
-                          Automatic synchronization runs daily at 09:00 WIB
-                        </div>
-                        <div
-                          className="text-[11px] opacity-85 tabular-nums-mono"
-                          suppressHydrationWarning
-                        >
-                          Next scheduled:{" "}
-                          {isHydrated
-                            ? `${formattedNextSync} WIB`
-                            : "08 Dec 2026, 09:00 WIB"}
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="font-medium">
-                          Automatic daily synchronization is disabled
-                        </div>
-                        <div className="text-[11px] opacity-85">
-                          Daily 09:00 WIB schedule is paused in Settings. Use
-                          Sync Now to trigger manually.
-                        </div>
-                      </>
-                    )}
-                  </TooltipContent>
-                </Tooltip>
-              </div>
+                    {isHydrated ? formattedLastSync : "07 Dec 2026, 09:00"}
+                  </span>
 
-              {canSync ? (
-                <Button
-                  variant="default"
-                  size="xs"
-                  className="rounded-md"
-                  disabled={isSyncing}
-                  onClick={() => {
-                    void simulateSync();
-                  }}
-                >
-                  <RefreshCw
-                    className={cn(
-                      "h-3.5 w-3.5",
-                      isSyncing && "animate-spin"
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span>{isSyncing ? "Syncing…" : "Sync Now"}</span>
-                </Button>
-              ) : null}
-            </div>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="Synchronization schedule details"
+                        className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                      >
+                        <Info className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent
+                      side="bottom"
+                      align="end"
+                      className="space-y-1 text-left"
+                    >
+                      {dataset.settings.sync.dailyAutoSyncEnabled ? (
+                        <>
+                          <div className="font-medium">
+                            Automatic synchronization runs daily at 09:00 WIB
+                          </div>
+                          <div
+                            className="text-[11px] opacity-85 tabular-nums-mono"
+                            suppressHydrationWarning
+                          >
+                            Next scheduled:{" "}
+                            {isHydrated
+                              ? `${formattedNextSync} WIB`
+                              : "08 Dec 2026, 09:00 WIB"}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="font-medium">
+                            Automatic daily synchronization is disabled
+                          </div>
+                          <div className="text-[11px] opacity-85">
+                            Daily 09:00 WIB schedule is paused in Settings. Use
+                            Sync Now to trigger manually.
+                          </div>
+                        </>
+                      )}
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+
+                {canSync ? (
+                  <Button
+                    variant="default"
+                    size="xs"
+                    className="rounded-md"
+                    disabled={isSyncing}
+                    onClick={() => {
+                      void simulateSync();
+                    }}
+                  >
+                    <RefreshCw
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        isSyncing && "animate-spin"
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span>{isSyncing ? "Syncing…" : "Sync Now"}</span>
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
           </header>
 
           {/* Polite Live Sync / Action Feedback Banner */}
-          {lastSyncBanner ? (
+          {!hideGlobalSync && lastSyncBanner ? (
             <div
               role="status"
               aria-live="polite"
@@ -642,7 +649,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             id="main-content"
             className="flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden"
           >
-            <SmoothScrollProvider className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden p-4 md:p-6 [&>*]:min-w-0">
+            <SmoothScrollProvider
+              className={cn(
+                "flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden [&>*]:min-w-0",
+                usesRefinedPadding ? "px-4 py-4 md:px-7 md:py-5" : "p-4 md:p-6",
+              )}
+            >
               {children}
             </SmoothScrollProvider>
           </main>

@@ -1,6 +1,15 @@
 "use client";
 
-import { Eye, EyeOff, Mail, RefreshCw } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,7 +28,8 @@ import {
   canConfigureIntegrations,
   canTriggerSync,
 } from "@/lib/auth/permissions";
-import { formatTimestampJakarta } from "@/lib/utils/date";
+import { cn } from "@/lib/utils/cn";
+import { formatStatsRetrievedAt } from "./campaign-report-model";
 import { credentialsSchema } from "./model";
 import { MailjetSyncProgressView } from "./sync-progress";
 import { useMailjet } from "./use-mailjet";
@@ -27,25 +37,58 @@ import { useMailjet } from "./use-mailjet";
 const MASK = "••••••••";
 const number = new Intl.NumberFormat("en-US");
 
-export function MailjetIntegrationCard({ local }: { local: boolean }) {
+export type MailjetHookState = ReturnType<typeof useMailjet>;
+
+export function MailjetWorkspace({
+  local,
+  mailjet,
+  onDirtyChange,
+}: {
+  local: boolean;
+  mailjet: MailjetHookState;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const { effectiveRole } = useAuthSession();
   const canConfigure = canConfigureIntegrations(effectiveRole);
   const canSync = canTriggerSync(effectiveRole);
-  const { query, run, busy, error, message, available, sync, reconnect } =
-    useMailjet(undefined, local);
+  const {
+    query,
+    run,
+    busy,
+    error,
+    message,
+    available,
+    sync,
+    syncToast,
+    dismissSyncToast,
+    reconnect,
+  } = mailjet;
   const status = query.data?.status;
   const hasKeys = status?.credentialsConfigured ?? status?.connected;
-  const [editing, setEditing] = useState(false);
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [secretKey, setSecretKey] = useState("");
   const [visible, setVisible] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [inputError, setInputError] = useState("");
 
+  function updateApiKey(value: string) {
+    setInputError("");
+    setApiKey(value);
+    onDirtyChange?.(Boolean(value.trim() || secretKey.trim()));
+  }
+
+  function updateSecretKey(value: string) {
+    setInputError("");
+    setSecretKey(value);
+    onDirtyChange?.(Boolean(apiKey.trim() || value.trim()));
+  }
+
   function clearKeys() {
     setApiKey("");
     setSecretKey("");
     setVisible(false);
+    onDirtyChange?.(false);
   }
 
   async function verify(action: "test" | "save") {
@@ -63,7 +106,7 @@ export function MailjetIntegrationCard({ local }: { local: boolean }) {
     setVisible(false);
     if (success && action === "save") {
       clearKeys();
-      setEditing(false);
+      setUpdateDialogOpen(false);
     }
   }
 
@@ -73,254 +116,428 @@ export function MailjetIntegrationCard({ local }: { local: boolean }) {
   }
 
   const locked = Boolean(busy || status?.syncing);
+  const statusLabel =
+    available && query.isPending
+      ? "Checking…"
+      : status?.connected
+        ? "Connected"
+        : query.isError
+          ? "Unavailable"
+          : hasKeys
+            ? "Ready to test"
+            : "Disconnected";
+
+  const toastText = syncToast
+    ? syncToast.kind === "error"
+      ? `${syncToast.message} Check your credentials and retry.`
+      : syncToast.count > 0
+        ? `Synchronized ${syncToast.count} ${syncToast.count === 1 ? "campaign" : "campaigns"}.`
+        : (status?.campaignCount ?? 0) > 0
+          ? "Campaigns are already up to date."
+          : "Sync completed — no campaigns retrieved."
+    : null;
+
+  const credentialInputs = (idPrefix: string) => (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label className="space-y-1 text-xs font-medium text-foreground">
+        <span>API Key</span>
+        <Input
+          type="text"
+          spellCheck={false}
+          autoCapitalize="none"
+          maxLength={256}
+          disabled={locked}
+          value={apiKey}
+          placeholder="Enter Mailjet API key"
+          className="h-[34px] rounded-[7px] text-[13px]"
+          onChange={(event) => updateApiKey(event.target.value)}
+        />
+      </label>
+      <div className="space-y-1">
+        <label
+          htmlFor={`${idPrefix}-secret`}
+          className="block text-xs font-medium text-foreground"
+        >
+          Secret Key
+        </label>
+        <div className="relative">
+          <Input
+            id={`${idPrefix}-secret`}
+            className="h-[34px] rounded-[7px] pr-9 text-[13px]"
+            type={visible ? "text" : "password"}
+            autoComplete="new-password"
+            disabled={locked}
+            spellCheck={false}
+            autoCapitalize="none"
+            maxLength={256}
+            value={secretKey}
+            placeholder="Enter Mailjet secret key"
+            onChange={(event) => updateSecretKey(event.target.value)}
+          />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="absolute right-1 top-1 h-6 w-6"
+            aria-label={visible ? "Hide Secret Key" : "Show Secret Key"}
+            onClick={() => setVisible(!visible)}
+          >
+            {visible ? (
+              <EyeOff className="size-3.5" aria-hidden="true" />
+            ) : (
+              <Eye className="size-3.5" aria-hidden="true" />
+            )}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
-    <Card id="mailjet" className="scroll-mt-3">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Mail className="size-4 text-primary" aria-hidden="true" />
-          Mailjet
-        </CardTitle>
-        <Badge variant={status?.connected ? "success" : "secondary"}>
-          {available && query.isPending
-            ? "Checking…"
-            : status?.connected
-              ? "Connected"
-              : query.isError
-                ? "Unavailable"
-                : hasKeys
-                  ? "Ready to test"
-                  : "Disconnected"}
-        </Badge>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <dl className="flex flex-wrap gap-x-8 gap-y-2 text-xs">
-            <div>
-              <dt className="text-muted-foreground">Last successful sync</dt>
-              <dd className="mt-0.5 font-medium">
-                {status?.lastSyncAt
-                  ? `${formatTimestampJakarta(status.lastSyncAt)} WIB`
-                  : "—"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Retrieved campaigns</dt>
-              <dd className="mt-0.5 font-medium tabular-nums">
-                {number.format(status?.campaignCount ?? 0)}
-              </dd>
-            </div>
-          </dl>
-          {(local || hasKeys) && canSync ? (
-            <Button
-              variant="outline"
-              disabled={locked || !hasKeys || !status?.encryptionReady}
-              onClick={() => void run({ action: "sync" })}
-            >
-              <RefreshCw className="size-3.5" aria-hidden="true" />
-              {busy === "sync" ? "Syncing…" : "Sync Now"}
-            </Button>
-          ) : null}
-        </div>
-
-        {!available ? (
-          <p className="text-xs text-muted-foreground">
-            Connect your Mailjet account to retrieve campaign statistics.
-          </p>
-        ) : null}
-        {query.isError ? (
-          <p role="alert" className="text-xs text-error">
-            {query.error.message}{" "}
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => void query.refetch()}
-            >
-              Retry
-            </Button>
-          </p>
-        ) : null}
-        {available && canConfigure && status && !status.encryptionReady ? (
-          <p className="text-xs text-muted-foreground">
-            Set the server encryption key before saving or using stored Mailjet
-            credentials.
-          </p>
-        ) : null}
-        <MailjetSyncProgressView
-          state={sync}
-          status={status}
-          reconnect={() => void reconnect()}
-        />
-
-        {status?.connected ? (
-          <div className="space-y-3 border-t border-border pt-4 text-xs">
-            {status.secureStorage ? (
-              <Badge variant="success">Credentials encrypted at rest</Badge>
-            ) : null}
-            {canConfigure ? (
-              <>
-                <dl className="flex flex-wrap gap-x-8 gap-y-2">
-                  <div>
-                    <dt className="text-muted-foreground">Saved API Key</dt>
-                    <dd aria-label="Masked API Key">{MASK}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Saved Secret Key</dt>
-                    <dd aria-label="Masked Secret Key">{MASK}</dd>
-                  </div>
-                </dl>
-                <div className="flex flex-wrap gap-2">
-                  {!editing ? (
-                    <Button
-                      variant="outline"
-                      disabled={locked}
-                      onClick={() => {
-                        clearKeys();
-                        setInputError("");
-                        setEditing(true);
-                      }}
-                    >
-                      Update Credentials
-                    </Button>
-                  ) : null}
-                  <Button
-                    variant="ghost"
-                    className="text-error"
-                    disabled={locked}
-                    onClick={() => setConfirmDisconnect(true)}
-                  >
-                    Disconnect
-                  </Button>
-                </div>
-              </>
-            ) : null}
-          </div>
-        ) : null}
-
-        {available && canConfigure && (!status?.connected || editing) ? (
-          <form
-            onSubmit={save}
-            autoComplete="off"
-            className="space-y-3 border-t border-border pt-4"
+    <div id="mailjet" className="space-y-4 scroll-mt-4">
+      {syncToast && toastText ? (
+        <div
+          role={syncToast.kind === "error" ? "alert" : "status"}
+          className={cn(
+            "fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-[8px] border bg-surface px-3.5 py-2.5 text-xs shadow-md transition-opacity duration-150 motion-reduce:transition-none",
+            syncToast.kind === "error"
+              ? "border-error/40 text-error"
+              : "border-border text-foreground",
+          )}
+        >
+          {syncToast.kind === "error" ? (
+            <AlertCircle className="size-4 shrink-0 text-error" aria-hidden="true" />
+          ) : (
+            <CheckCircle2
+              className="size-4 shrink-0 text-success"
+              aria-hidden="true"
+            />
+          )}
+          <span className="flex-1">{toastText}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={dismissSyncToast}
+            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
           >
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-xs font-medium">
-                <span>API Key</span>
-                <Input
-                  type="text"
-                  spellCheck={false}
-                  autoCapitalize="none"
-                  maxLength={256}
-                  disabled={locked}
-                  value={apiKey}
-                  onChange={(event) => {
-                    setInputError("");
-                    setApiKey(event.target.value);
-                  }}
-                />
-              </label>
-              <div className="space-y-1">
-                <label htmlFor="mailjet-secret" className="text-xs font-medium">
-                  Secret Key
-                </label>
-                <div className="relative">
-                  <Input
-                    id="mailjet-secret"
-                    className="pr-9"
-                    type={visible ? "text" : "password"}
-                    autoComplete="new-password"
-                    disabled={locked}
-                    spellCheck={false}
-                    autoCapitalize="none"
-                    maxLength={256}
-                    value={secretKey}
-                    onChange={(event) => {
-                      setInputError("");
-                      setSecretKey(event.target.value);
-                    }}
-                  />
+            <X className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+
+      {/* Mailjet Workspace Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold text-foreground">
+            Mailjet Configuration
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Manage encrypted API credentials and manually synchronize email campaign reports.
+          </p>
+        </div>
+        {(local || hasKeys) && canSync ? (
+          <Button
+            size="sm"
+            className="h-[34px] shrink-0 gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+            disabled={locked || !hasKeys || !status?.encryptionReady}
+            onClick={() => void run({ action: "sync" })}
+          >
+            <RefreshCw
+              className={cn("size-[15px]", busy === "sync" && "animate-spin")}
+              aria-hidden="true"
+            />
+            <span>{busy === "sync" ? "Syncing…" : "Sync Now"}</span>
+          </Button>
+        ) : null}
+      </div>
+
+      <MailjetSyncProgressView
+        state={sync}
+        status={status}
+        reconnect={() => void reconnect()}
+      />
+
+      {query.isError ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-[8px] border border-error/30 bg-error/5 px-3.5 py-2.5 text-xs text-error"
+        >
+          <span>{query.error.message}</span>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => void query.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+        {/* Section 1: Connection Credentials */}
+        <Card className="min-w-0 lg:col-span-7">
+          <CardHeader className="h-[46px] px-4 py-0">
+            <CardTitle className="text-sm font-semibold">
+              Connection Credentials
+            </CardTitle>
+            <Badge variant={status?.connected ? "success" : "neutral"}>
+              {statusLabel}
+            </Badge>
+          </CardHeader>
+          <CardContent className="space-y-4 p-4">
+            {!available ? (
+              <p className="text-[13px] text-muted-foreground">
+                Sign in with an active workspace account to configure Mailjet credentials.
+              </p>
+            ) : null}
+
+            {available && canConfigure && status && !status.encryptionReady ? (
+              <p className="rounded-[7px] border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                Set the server encryption key before saving or using stored Mailjet credentials.
+              </p>
+            ) : null}
+
+            {status?.connected ? (
+              <div className="space-y-4">
+                {status.secureStorage ? (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <ShieldCheck
+                      className="size-4 shrink-0 text-success"
+                      aria-hidden="true"
+                    />
+                    <span>Credentials stored encrypted at rest on the server.</span>
+                  </div>
+                ) : null}
+
+                {canConfigure ? (
+                  <>
+                    <dl className="grid grid-cols-1 gap-3 rounded-[8px] border border-border bg-muted/25 p-3 text-xs sm:grid-cols-2">
+                      <div>
+                        <dt className="text-[11px] font-medium text-muted-foreground">
+                          Saved API Key
+                        </dt>
+                        <dd
+                          aria-label="Masked API Key"
+                          className="mt-1 font-mono text-[13px] text-foreground"
+                        >
+                          {MASK}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] font-medium text-muted-foreground">
+                          Saved Secret Key
+                        </dt>
+                        <dd
+                          aria-label="Masked Secret Key"
+                          className="mt-1 font-mono text-[13px] text-foreground"
+                        >
+                          {MASK}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+                        disabled={locked}
+                        onClick={() => {
+                          clearKeys();
+                          setInputError("");
+                          setUpdateDialogOpen(true);
+                        }}
+                      >
+                        <KeyRound className="size-3.5" aria-hidden="true" />
+                        <span>Update Credentials</span>
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-[34px] rounded-[7px] px-3 text-[13px] font-medium text-error hover:bg-error/10 hover:text-error"
+                        disabled={locked}
+                        onClick={() => setConfirmDisconnect(true)}
+                      >
+                        Disconnect
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Only administrators and project managers can update Mailjet credentials.
+                  </p>
+                )}
+              </div>
+            ) : available && canConfigure ? (
+              <form onSubmit={save} autoComplete="off" className="space-y-3.5">
+                {credentialInputs("mailjet-connect")}
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="absolute right-0.5 top-0.5"
-                    aria-label={visible ? "Hide Secret Key" : "Show Secret Key"}
-                    onClick={() => setVisible(!visible)}
+                    variant="outline"
+                    size="sm"
+                    className="h-[34px] rounded-[7px] px-3 text-[13px] font-medium"
+                    disabled={locked}
+                    onClick={() => void verify("test")}
                   >
-                    {visible ? (
-                      <EyeOff className="size-3.5" aria-hidden="true" />
-                    ) : (
-                      <Eye className="size-3.5" aria-hidden="true" />
-                    )}
+                    {busy === "test" ? "Testing…" : "Test Connection"}
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className="h-[34px] rounded-[7px] px-3 text-[13px] font-medium"
+                    disabled={locked || !status?.encryptionReady}
+                  >
+                    {busy === "save" ? "Saving…" : "Save Integration"}
                   </Button>
                 </div>
+              </form>
+            ) : null}
+
+            {inputError || error ? (
+              <p role="alert" className="text-xs text-error">
+                {inputError || error}
+              </p>
+            ) : null}
+            {message && !inputError ? (
+              <p role="status" className="text-xs text-foreground">
+                {message}
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+
+        {/* Section 2: Synchronization */}
+        <Card className="min-w-0 lg:col-span-5">
+          <CardHeader className="h-[46px] px-4 py-0">
+            <CardTitle className="text-sm font-semibold">
+              Synchronization
+            </CardTitle>
+            <span className="text-xs font-medium text-muted-foreground">
+              Manual only
+            </span>
+          </CardHeader>
+          <CardContent className="space-y-3.5 p-4">
+            <dl className="grid grid-cols-2 gap-3 text-xs">
+              <div className="rounded-[8px] border border-border bg-muted/25 p-3">
+                <dt className="text-[11px] font-medium text-muted-foreground">
+                  Last Successful Sync
+                </dt>
+                <dd className="mt-1 text-[13px] font-medium text-foreground tabular-nums">
+                  {status?.lastSyncAt
+                    ? formatStatsRetrievedAt(status.lastSyncAt)
+                    : "Never"}
+                </dd>
               </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
+              <div className="rounded-[8px] border border-border bg-muted/25 p-3">
+                <dt className="text-[11px] font-medium text-muted-foreground">
+                  Retrieved Campaigns
+                </dt>
+                <dd className="mt-1 text-[13px] font-medium text-foreground tabular-nums">
+                  {number.format(status?.campaignCount ?? 0)}
+                </dd>
+              </div>
+            </dl>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Mailjet campaign metrics and creatives synchronize manually on demand. Previously synchronized reports stay available even if credentials are rotated.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Update Credentials Dialog */}
+      <Dialog
+        open={updateDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !locked) {
+            clearKeys();
+            setInputError("");
+            setUpdateDialogOpen(false);
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Update Mailjet Credentials</DialogTitle>
+            <DialogDescription>
+              Enter new Mailjet API credentials. Previously stored keys are never displayed.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={save} autoComplete="off" className="space-y-3.5">
+            {credentialInputs("mailjet-update")}
+            {inputError || error ? (
+              <p role="alert" className="text-xs text-error">
+                {inputError || error}
+              </p>
+            ) : null}
+            {message && !inputError ? (
+              <p role="status" className="text-xs text-foreground">
+                {message}
+              </p>
+            ) : null}
+            <DialogFooter className="flex-wrap sm:justify-between">
               <Button
                 variant="outline"
+                size="sm"
+                className="h-[34px] rounded-[7px] px-3 text-[13px]"
                 disabled={locked}
                 onClick={() => void verify("test")}
               >
                 {busy === "test" ? "Testing…" : "Test Connection"}
               </Button>
-              <Button
-                type="submit"
-                disabled={locked || !status?.encryptionReady}
-              >
-                {busy === "save" ? "Saving…" : "Save Integration"}
-              </Button>
-              {editing ? (
+              <div className="flex items-center gap-2">
                 <Button
-                  variant="ghost"
+                  variant="outline"
+                  size="sm"
+                  className="h-[34px] rounded-[7px] px-3 text-[13px]"
                   disabled={locked}
                   onClick={() => {
                     clearKeys();
                     setInputError("");
-                    setEditing(false);
+                    setUpdateDialogOpen(false);
                   }}
                 >
-                  Cancel Update
+                  Cancel
                 </Button>
-              ) : null}
-            </div>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="h-[34px] rounded-[7px] px-3 text-[13px]"
+                  disabled={locked || !status?.encryptionReady}
+                >
+                  {busy === "save" ? "Saving…" : "Save Credentials"}
+                </Button>
+              </div>
+            </DialogFooter>
           </form>
-        ) : null}
-        {inputError || error ? (
-          <p role="alert" className="text-xs text-error">
-            {inputError || error}
-          </p>
-        ) : null}
-        {message && !inputError ? (
-          <p role="status" className="text-xs text-foreground">
-            {message}
-          </p>
-        ) : null}
-      </CardContent>
+        </DialogContent>
+      </Dialog>
 
+      {/* Disconnect Confirmation Dialog */}
       <Dialog open={confirmDisconnect} onOpenChange={setConfirmDisconnect}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>Disconnect Mailjet?</DialogTitle>
             <DialogDescription>
-              PM Cortex will remove the saved credentials. Previously
-              synchronized reports are retained. Reconnect the same Mailjet
-              account to access them.
+              PM Cortex will remove the saved credentials. Previously synchronized reports are retained. Reconnect the same Mailjet account to access them.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
               variant="outline"
+              size="sm"
+              className="h-[34px] rounded-[7px] px-3 text-[13px]"
               onClick={() => setConfirmDisconnect(false)}
             >
               Cancel
             </Button>
             <Button
               variant="destructive"
+              size="sm"
+              className="h-[34px] rounded-[7px] px-3 text-[13px]"
               onClick={() => {
                 setConfirmDisconnect(false);
                 setInputError("");
                 clearKeys();
-                setEditing(false);
+                setUpdateDialogOpen(false);
                 void run({ action: "disconnect" });
               }}
             >
@@ -329,6 +546,11 @@ export function MailjetIntegrationCard({ local }: { local: boolean }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </div>
   );
+}
+
+export function MailjetIntegrationCard({ local }: { local: boolean }) {
+  const mailjet = useMailjet(undefined, local);
+  return <MailjetWorkspace local={local} mailjet={mailjet} />;
 }

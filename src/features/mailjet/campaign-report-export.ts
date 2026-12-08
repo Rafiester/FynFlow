@@ -16,8 +16,11 @@ const DARK = "#202638";
 const SECONDARY = "#566175";
 const BORDER = "#dbe0ea";
 const HIGHLIGHT = "#eef0ff";
-const TABLE_TOP = 126;
-const ROW_HEIGHT = 63;
+const ROW_HEIGHT = 54;
+const STATS_TOP = 154;
+const TABLE_TOP = STATS_TOP + 64;
+const NOTES_TOP = TABLE_TOP + 11 * ROW_HEIGHT + 24;
+const RETRIEVED_TOP = NOTES_TOP + 72;
 const LONG_LABEL = "Creative excerpt · full email available separately";
 export type ExportKind = "report" | "creative" | "statistics" | "pptx" | "zip";
 
@@ -110,8 +113,8 @@ function drawStatistics(
     context,
     report.publishDate,
     x,
-    73,
-    `600 38px ${family}`,
+    STATS_TOP + 20,
+    `600 35px ${family}`,
     DARK,
     "left",
     w,
@@ -129,15 +132,16 @@ function drawStatistics(
       context.strokeStyle = BORDER;
       context.lineWidth = 1;
       context.strokeRect(left + 0.5, y + 0.5, span, ROW_HEIGHT);
+      const fontSize = i === 0 ? 24 : 23;
       drawText(
         context,
         value,
-        column ? left + span - 22 : left + 22,
+        column ? left + span - 21 : left + 21,
         y + ROW_HEIGHT / 2,
-        `${i <= 1 ? 600 : 400} 28px ${family}`,
+        `${i <= 1 ? 600 : 400} ${fontSize}px ${family}`,
         DARK,
         column ? "right" : "left",
-        span - 44,
+        span - 42,
       );
       left += span;
     });
@@ -146,34 +150,34 @@ function drawStatistics(
     context,
     "Notes: Campaign statistics are dynamic and may change as",
     x,
-    869,
-    `400 24px ${family}`,
+    NOTES_TOP + 14,
+    `400 19px ${family}`,
     SECONDARY,
   );
   drawText(
     context,
     "recipients continue to open and interact with sent emails.",
     x,
-    907,
-    `400 24px ${family}`,
+    NOTES_TOP + 42,
+    `400 19px ${family}`,
     SECONDARY,
   );
   drawText(
     context,
     `Statistics retrieved: ${report.statsRetrievedAt}`,
     x,
-    971,
-    `400 19px ${family}`,
+    RETRIEVED_TOP + 10,
+    `400 17px ${family}`,
     SECONDARY,
   );
 }
 
-function imageBounds(width: number, height: number, long: boolean) {
+function imageBounds(width: number, height: number) {
   const { x, y, w, h } = CREATIVE_BOX;
-  const scale = Math.min(w / width, (h - (long ? 49 : 0)) / height);
+  const scale = Math.min(w / width, h / height);
   return {
     x: x + (w - width * scale) / 2,
-    y,
+    y: y + (h - height * scale) / 2,
     w: width * scale,
     h: height * scale,
   };
@@ -196,24 +200,14 @@ export async function reportPng(
   );
   if (!statisticsOnly) {
     if (prepared.creative?.image) {
-      const { image, width, height, fullImage } = prepared.creative;
-      const bounds = imageBounds(width, height, Boolean(fullImage));
+      const { image, width, height } = prepared.creative;
+      const bounds = imageBounds(width, height);
       const bitmap = await createImageBitmap(image!);
       try {
         context.drawImage(bitmap, bounds.x, bounds.y, bounds.w, bounds.h);
       } finally {
         bitmap.close();
       }
-      if (fullImage)
-        drawText(
-          context,
-          LONG_LABEL,
-          CREATIVE_BOX.x + CREATIVE_BOX.w / 2,
-          1010,
-          `400 21px ${family}`,
-          SECONDARY,
-          "center",
-        );
     } else {
       drawText(
         context,
@@ -221,8 +215,8 @@ export async function reportPng(
           ? "Creative exceeds slide height"
           : "Statistics only",
         CREATIVE_BOX.x + 32,
-        120,
-        `600 31px ${family}`,
+        REPORT_HEIGHT / 2 - 20,
+        `600 28px ${family}`,
       );
       drawText(
         context,
@@ -230,8 +224,8 @@ export async function reportPng(
           ? "See the full creative PNG"
           : "Original email creative unavailable",
         CREATIVE_BOX.x + 32,
-        173,
-        `400 24px ${family}`,
+        REPORT_HEIGHT / 2 + 24,
+        `400 22px ${family}`,
         SECONDARY,
       );
     }
@@ -279,11 +273,7 @@ async function presentation(reports: PreparedCampaignReport[]) {
         ...options,
       });
     if (creative?.image) {
-      const box = imageBounds(
-        creative.width,
-        creative.height,
-        Boolean(creative.fullImage),
-      );
+      const box = imageBounds(creative.width, creative.height);
       slide.addImage({
         data: await dataUrl(creative.image),
         x: inch(box.x),
@@ -292,21 +282,16 @@ async function presentation(reports: PreparedCampaignReport[]) {
         h: inch(box.h),
         altText: `Original email creative for ${report.name}`,
       });
-      if (creative.fullImage)
-        text(LONG_LABEL, CREATIVE_BOX.x, 986, CREATIVE_BOX.w, 40, 10, {
-          align: "center",
-          color: "566175",
-        });
     } else {
       text(
         creative?.fullImage
           ? "Creative exceeds slide height"
           : "Statistics only",
         CREATIVE_BOX.x + 32,
-        94,
+        REPORT_HEIGHT / 2 - 40,
         680,
-        46,
-        18,
+        42,
+        16,
         {
           bold: true,
         },
@@ -316,16 +301,16 @@ async function presentation(reports: PreparedCampaignReport[]) {
           ? "See the full creative PNG"
           : "Original email creative unavailable",
         CREATIVE_BOX.x + 32,
-        147,
+        REPORT_HEIGHT / 2 + 6,
         680,
-        46,
-        13,
+        42,
+        12.5,
         { color: "566175" },
       );
     }
 
     const { x, w } = STATISTICS_BOX;
-    text(report.publishDate, x, 49, w, 55, 22, { bold: true });
+    text(report.publishDate, x, STATS_TOP, w, 40, 17.5, { bold: true });
     slide.addTable(
       [REPORT_HEADERS, ...report.rows].map((row, i) =>
         row.map((value, column) => ({
@@ -347,14 +332,23 @@ async function presentation(reports: PreparedCampaignReport[]) {
         rowH: inch(ROW_HEIGHT),
         autoPage: false,
         fontFace: "Arial",
-        fontSize: 15.5,
+        fontSize: 12,
         color: "202638",
-        margin: [5, 9, 5, 9],
+        margin: [4, 9, 4, 9],
         border: { type: "solid", color: "DBE0EA", pt: 0.55 },
         valign: "middle",
       },
     );
-    text(REPORT_NOTE, x, 839, w, 105, 12, { color: "566175" });
+    text(REPORT_NOTE, x, NOTES_TOP, w, 58, 10, { color: "566175" });
+    text(
+      `Statistics retrieved: ${report.statsRetrievedAt}`,
+      x,
+      RETRIEVED_TOP,
+      w,
+      26,
+      9,
+      { color: "566175" },
+    );
     slide.addNotes(
       `${report.name}\nStatistics retrieved: ${report.statsRetrievedAt}\n${reason ?? (creative?.fullImage ? LONG_LABEL : "")}`,
     );

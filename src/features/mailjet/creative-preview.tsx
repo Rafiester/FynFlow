@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils/cn";
 import {
   Dialog,
   DialogContent,
@@ -42,7 +43,15 @@ export async function loadCreative(
   return result as CreativeResult;
 }
 
-function CreativeFrame({ html, width }: { html: string; width: number }) {
+function CreativeFrame({
+  html,
+  width,
+  frameHeight = 960,
+}: {
+  html: string;
+  width: number;
+  frameHeight?: number;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState(0);
   useEffect(() => {
@@ -55,12 +64,12 @@ function CreativeFrame({ html, width }: { html: string; width: number }) {
     return () => observer.disconnect();
   }, []);
 
-  const scale = Math.min(1, available / width);
+  const scale = available > 0 ? Math.min(1, available / width) : 1;
   return (
     <div ref={container} className="flex justify-center">
       <div
-        className="relative shrink-0 overflow-hidden rounded border border-border bg-white"
-        style={{ width: width * scale, height: 750 * scale }}
+        className="relative shrink-0 overflow-hidden rounded-md border border-border bg-white shadow-2xs"
+        style={{ width: width * scale, height: frameHeight * scale }}
       >
         <iframe
           title="Original Mailjet email creative"
@@ -68,7 +77,7 @@ function CreativeFrame({ html, width }: { html: string; width: number }) {
           referrerPolicy="no-referrer"
           srcDoc={html}
           className="absolute left-0 top-0 origin-top-left border-0 bg-white"
-          style={{ width, height: 750, transform: `scale(${scale})` }}
+          style={{ width, height: frameHeight, transform: `scale(${scale})` }}
         />
       </div>
     </div>
@@ -143,47 +152,93 @@ export function CreativePreview({ id, scope }: { id: string; scope: string }) {
   }
 
   return (
-    <Card className="min-w-0">
-      <CardHeader className="flex-wrap">
-        <CardTitle>Email creative</CardTitle>
-        <div className="flex items-center gap-1">
-          <PreviewAction
-            label="Desktop view"
-            pressed={!mobile}
-            onClick={() => setMobile(false)}
+    <Card className="min-w-0 overflow-hidden">
+      <CardHeader className="h-[46px] px-4 py-0">
+        <CardTitle className="text-sm font-semibold">Email Creative</CardTitle>
+        <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label="Preview viewport"
+            className="inline-flex h-[29px] items-center rounded-[7px] border border-border bg-muted/70 p-0.5"
           >
-            <Monitor className="size-4" aria-hidden="true" />
-          </PreviewAction>
-          <PreviewAction
-            label="Mobile view"
-            pressed={mobile}
-            onClick={() => setMobile(true)}
-          >
-            <Smartphone className="size-4" aria-hidden="true" />
-          </PreviewAction>
-          <PreviewAction
-            label="Expand preview"
-            disabled={!creative}
-            onClick={() => setExpanded(true)}
-          >
-            <Maximize2 className="size-4" aria-hidden="true" />
-          </PreviewAction>
-          <PreviewAction
-            label="Refresh creative"
-            disabled={refreshing || query.isPending}
-            onClick={() => void refresh()}
-          >
-            <RefreshCw className="size-4" aria-hidden="true" />
-          </PreviewAction>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Desktop view"
+                  aria-pressed={!mobile}
+                  onClick={() => setMobile(false)}
+                  className={cn(
+                    "inline-flex h-[23px] items-center gap-1 rounded-[5px] px-2 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                    !mobile
+                      ? "bg-surface text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Monitor className="size-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Desktop</span>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>Desktop view</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Mobile view"
+                  aria-pressed={mobile}
+                  onClick={() => setMobile(true)}
+                  className={cn(
+                    "inline-flex h-[23px] items-center gap-1 rounded-[5px] px-2 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                    mobile
+                      ? "bg-surface text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Smartphone className="size-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Mobile</span>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>Mobile view</TooltipContent>
+            </Tooltip>
+          </div>
+          <div className="flex items-center gap-1 border-l border-border pl-2">
+            <PreviewAction
+              label="Expand preview"
+              disabled={!creative}
+              onClick={() => setExpanded(true)}
+            >
+              <Maximize2 className="size-3.5" aria-hidden="true" />
+            </PreviewAction>
+            <PreviewAction
+              label="Refresh creative"
+              disabled={refreshing || query.isPending}
+              onClick={() => void refresh()}
+            >
+              <RefreshCw
+                className={cn("size-3.5", refreshing && "animate-spin")}
+                aria-hidden="true"
+              />
+            </PreviewAction>
+          </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-2 bg-muted/40">
+      <CardContent
+        data-lenis-prevent
+        className="max-h-[480px] space-y-2.5 overflow-y-auto overflow-x-hidden bg-muted/35 p-3.5"
+      >
         {query.isPending || refreshing ? (
-          <p role="status" className="text-xs text-muted-foreground">
-            {refreshing
-              ? "Refreshing sent creative…"
-              : "Loading sent creative…"}
-          </p>
+          <div
+            role="status"
+            aria-label={refreshing ? "Refreshing sent creative" : "Loading sent creative"}
+            className="space-y-3 rounded-md border border-border bg-surface p-4 motion-safe:animate-pulse"
+          >
+            <div className="h-36 w-full rounded bg-muted" />
+            <div className="h-4 w-2/3 rounded bg-muted" />
+            <div className="h-3 w-full rounded bg-muted" />
+            <div className="h-3 w-5/6 rounded bg-muted" />
+            <div className="h-8 w-32 rounded bg-muted" />
+          </div>
         ) : null}
         {error || (!result && query.error) ? (
           <p role="alert" className="text-xs text-error">
@@ -203,20 +258,25 @@ export function CreativePreview({ id, scope }: { id: string; scope: string }) {
             Some images could not be included in this preview.
           </p>
         ) : null}
-        {creative && !expanded ? (
+        {creative && !expanded && !query.isPending && !refreshing ? (
           <CreativeFrame html={creative.html} width={width} />
         ) : null}
       </CardContent>
       <Dialog open={expanded} onOpenChange={setExpanded}>
-        <DialogContent className="max-w-4xl">
-          <DialogHeader>
-            <DialogTitle>Original email creative</DialogTitle>
+        <DialogContent className="flex max-h-[88dvh] max-w-4xl flex-col overflow-hidden p-4 sm:p-5">
+          <DialogHeader className="mb-2 shrink-0 border-b border-border/60 pb-2 pr-8">
+            <DialogTitle>Original Email Creative</DialogTitle>
             <DialogDescription>
               {mobile ? "Mobile preview" : "Desktop preview"}
             </DialogDescription>
           </DialogHeader>
           {creative && expanded ? (
-            <CreativeFrame html={creative.html} width={width} />
+            <div
+              data-lenis-prevent
+              className="min-h-0 flex-1 overflow-y-auto rounded-md bg-muted/35 p-3"
+            >
+              <CreativeFrame html={creative.html} width={width} frameHeight={1200} />
+            </div>
           ) : null}
         </DialogContent>
       </Dialog>
