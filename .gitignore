@@ -56,5 +56,6 @@ dumps/
 exports/
 private-data/
 /PM_Cortex_Excel_Importer_Spec_Sections_6-26.md
+/PM_Cortex_Push_Notification_Report.md
 /.local/
 /supabase/.temp/

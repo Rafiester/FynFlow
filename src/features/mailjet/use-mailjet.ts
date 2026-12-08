@@ -1,0 +1,211 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { useAuthSession } from "@/hooks/use-auth-context";
+import type {
+  MailjetStatus,
+  MailjetSyncEvent,
+  SavedMailjetCampaign,
+  mailjetActionSchema,
+} from "./model";
+import type { z } from "zod";
+
+const ENDPOINT = "/api/workspace/mailjet";
+type Command = z.infer<typeof mailjetActionSchema>;
+type WorkspaceState = {
+  status: MailjetStatus;
+  campaigns: SavedMailjetCampaign[];
+};
+export type ManualSyncState =
+  | MailjetSyncEvent
+  | { type: "starting" | "paused" | "idle" };
+
+async function readResponse<T>(response: Response): Promise<T> {
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body) {
+    throw new Error(
+      typeof body?.error === "string"
+        ? body.error
+        : "Could not contact the Mailjet integration. Try again.",
+    );
+  }
+  return body as T;
+}
+
+function active(state?: ManualSyncState) {
+  return state?.type === "progress" || state?.type === "starting";
+}
+
+async function streamSync(
+  client: QueryClient,
+  identity: string | undefined,
+  command?: Extract<Command, { action: "sync" }>,
+) {
+  const key = ["mailjet-sync", identity];
+  if (active(client.getQueryData<ManualSyncState>(key))) return false;
+  const publish = (state: ManualSyncState) =>
+    client.setQueryData<ManualSyncState>(key, state);
+  publish({ type: "starting" });
+  try {
+    const response = command
+      ? await fetch(ENDPOINT, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+          },
+          body: JSON.stringify(command),
+        })
+      : await fetch(`${ENDPOINT}?stream=1`, { cache: "no-store" });
+    if (response.status === 204) {
+      publish({ type: "paused" });
+      return false;
+    }
+    if (!response.ok) await readResponse(response);
+    if (!response.body)
+      throw new Error("The synchronization stream is unavailable.");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary !== -1) {
+          const line = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          if (line.startsWith("data: ")) {
+            const event = JSON.parse(line.slice(6)) as MailjetSyncEvent;
+            publish(event);
+            if (event.type === "complete") {
+              window.setTimeout(() => {
+                if (client.getQueryData(key) === event)
+                  publish({ type: "idle" });
+              }, 5500);
+              return true;
+            }
+            if (event.type === "failure") return false;
+          }
+          boundary = buffer.indexOf("\n\n");
+        }
+      }
+      publish({ type: "paused" });
+      return false;
+    } finally {
+      void reader.cancel().catch(() => undefined);
+    }
+  } catch (error) {
+    publish(
+      command
+        ? {
+            type: "failure",
+            message:
+              error instanceof Error
+                ? error.message
+                : "Could not start synchronization.",
+          }
+        : { type: "paused" },
+    );
+    return false;
+  } finally {
+    await client.invalidateQueries({ queryKey: ["mailjet", identity] });
+  }
+}
+
+export function useMailjet(period?: string, local = false) {
+  const { supabaseConfigured, user } = useAuthSession();
+  const client = useQueryClient();
+  const available = local || (supabaseConfigured && Boolean(user));
+  const identity = local ? "local" : user?.id;
+  const workspaceKey = ["mailjet", identity];
+  const query = useQuery({
+    queryKey: [...workspaceKey, period ?? null],
+    enabled: available,
+    retry: false,
+    queryFn: async ({ signal }) =>
+      readResponse<WorkspaceState>(
+        await fetch(
+          period
+            ? `${ENDPOINT}?period=${encodeURIComponent(period)}`
+            : ENDPOINT,
+          { signal, cache: "no-store" },
+        ),
+      ),
+  });
+  const shared = useQuery({
+    queryKey: ["mailjet-sync", identity],
+    queryFn: (): ManualSyncState => ({ type: "idle" }),
+    enabled: false,
+    gcTime: Infinity,
+  });
+  const [busy, setBusy] = useState<Command["action"] | null>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const attached = useRef<string | undefined>(undefined);
+  const state = shared.data;
+  const current = query.data?.status;
+  const startedAt = current?.syncStartedAt;
+  const running = active(state);
+  useEffect(() => {
+    if (
+      !current?.syncing ||
+      running ||
+      state?.type === "complete" ||
+      state?.type === "failure" ||
+      !startedAt ||
+      attached.current === startedAt
+    )
+      return;
+    attached.current = startedAt;
+    void streamSync(client, identity);
+  }, [client, current?.syncing, identity, running, startedAt, state?.type]);
+
+  async function run(command: Command) {
+    setMessage("");
+    setError("");
+    if (command.action === "sync") return streamSync(client, identity, command);
+
+    setBusy(command.action);
+    try {
+      const result = await readResponse<{ message: string }>(
+        await fetch(ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        }),
+      );
+      setMessage(result.message);
+      return true;
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Could not complete the Mailjet request.",
+      );
+      return false;
+    } finally {
+      if (local || command.action !== "test") {
+        await client.invalidateQueries({ queryKey: workspaceKey });
+      }
+      setBusy(null);
+    }
+  }
+
+  return {
+    query,
+    run,
+    sync: state,
+    reconnect: () => streamSync(client, identity),
+    busy: running ? ("sync" as const) : busy,
+    error,
+    message,
+    available,
+  };
+}

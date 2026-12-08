@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Bell,
   CalendarRange,
   ChevronLeft,
   ChevronRight,
@@ -13,6 +14,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Mail,
   PanelLeft,
   Plug,
   RefreshCw,
@@ -62,7 +64,7 @@ interface NavItem {
   href: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  section: "REPORTING" | "SYSTEM";
+  section: "REPORTING" | "TOOLS" | "SYSTEM";
   adminOnly?: boolean;
 }
 
@@ -70,6 +72,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/overview", label: "Dashboard", icon: LayoutDashboard, section: "REPORTING" },
   { href: "/timeline", label: "Master Timeline", icon: CalendarRange, section: "REPORTING" },
   { href: "/workload", label: "Team Workload", icon: Users, section: "REPORTING" },
+  { href: "/tools/push-notification-report", label: "Push Notification Report", icon: Bell, section: "TOOLS" },
+  { href: "/tools/email-marketing-report", label: "Email Marketing Report", icon: Mail, section: "TOOLS" },
   { href: "/integration", label: "Integration", icon: Plug, section: "SYSTEM" },
   {
     href: "/users",
@@ -93,6 +97,14 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
   "/workload": {
     title: "Team Workload",
     description: "Resource allocation and individual workload.",
+  },
+  "/tools/push-notification-report": {
+    title: "Push Notification Report",
+    description: "Track notification performance and identify your best and lowest-performing campaigns.",
+  },
+  "/tools/email-marketing-report": {
+    title: "Email Marketing Report",
+    description: "Browse synchronized Mailjet campaigns and their statistics.",
   },
   "/integration": {
     title: "Integration",
@@ -258,6 +270,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const reportingNav = NAV_ITEMS.filter(
     (item) => item.section === "REPORTING" && (!item.adminOnly || isAdmin)
   );
+  const toolsNav = NAV_ITEMS.filter((item) => item.section === "TOOLS");
   const systemNav = NAV_ITEMS.filter(
     (item) => item.section === "SYSTEM" && (!item.adminOnly || isAdmin)
   );
@@ -331,6 +344,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             {[
               { title: "REPORTING", items: reportingNav },
+              { title: "TOOLS", items: toolsNav },
               { title: "SYSTEM", items: systemNav },
             ].map((group) => (
               <div key={group.title} className="space-y-1.5">
