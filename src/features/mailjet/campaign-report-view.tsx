@@ -752,7 +752,7 @@ export function CampaignReportView({
                         className={cn(
                           "group h-10 cursor-pointer transition-colors duration-150",
                           isChecked
-                            ? "bg-primary/5 hover:bg-primary/8"
+                            ? "bg-primary-subtle hover:bg-primary-pastel/60"
                             : "hover:bg-muted/40",
                         )}
                       >
@@ -1011,7 +1011,7 @@ function CampaignDetails({ campaign }: { campaign: SavedMailjetCampaign }) {
                   key={label}
                   className={cn(
                     "h-9 transition-colors duration-150 hover:bg-muted/35",
-                    index === 0 && "bg-primary/5 font-medium",
+                    index === 0 && "bg-primary-subtle font-medium",
                   )}
                 >
                   <th

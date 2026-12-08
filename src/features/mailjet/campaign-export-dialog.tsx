@@ -112,7 +112,7 @@ function PreviewStatisticsBlock({
           {report.rows.map((row, rowIndex) => (
             <tr
               key={row[0]}
-              className={rowIndex === 0 ? "bg-[#fef2f2] font-semibold" : "font-normal"}
+              className={rowIndex === 0 ? "bg-primary-subtle font-semibold dark:bg-primary-pastel" : "font-normal"}
             >
               {row.map((value, column) => (
                 <td

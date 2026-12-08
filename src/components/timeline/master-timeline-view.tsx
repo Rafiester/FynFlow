@@ -1105,7 +1105,7 @@ export function MasterTimelineView() {
             ))}
           </div>
 
-          {canEdit && <Button variant="outline" size="sm" className="border-primary/35 text-primary dark:text-accent-foreground" onClick={()=>setImportOpen(true)}><Upload size={14}/>Import Excel</Button>}
+          {canEdit && <Button variant="outline" size="sm" onClick={()=>setImportOpen(true)}><Upload size={14} aria-hidden="true"/>Import Excel</Button>}
           <DropdownMenu><DropdownMenuTrigger asChild><Button
             variant="default"
             size="sm"
@@ -1239,10 +1239,10 @@ export function MasterTimelineView() {
                         variant="outline"
                         size="xs"
                         onClick={enterReorderMode}
-                        className="h-[26px] shrink-0 rounded-[6px] border-primary/25 bg-surface/90 px-2 text-[11px] font-medium normal-case tracking-normal text-accent-foreground hover:border-primary/45 hover:bg-accent hover:text-accent-foreground dark:border-primary/35 dark:bg-accent/55 dark:hover:bg-accent"
+                        className="h-[26px] shrink-0 rounded-[6px] px-2 text-[11px] font-medium normal-case tracking-normal"
                       >
                         <ArrowUpDown
-                          className="h-3 w-3 text-primary dark:text-accent-foreground"
+                          className="h-3 w-3 text-muted-foreground"
                           aria-hidden="true"
                         />
                         <span>Reorder</span>
@@ -1250,7 +1250,7 @@ export function MasterTimelineView() {
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button aria-label="Delete Activities" variant="outline" size="icon-sm"
-                              className="h-[26px] w-[26px] rounded-[6px] border-error/25 text-error hover:border-error/45 hover:bg-error/10"
+                              className="h-[26px] w-[26px] rounded-[6px] text-destructive/80 hover:border-destructive/40 hover:bg-primary-subtle hover:text-destructive dark:text-primary-deep/85 dark:hover:bg-primary-pastel dark:hover:text-primary-deep"
                               onClick={() => { setDeletionError(""); setDeletionStage("caution"); }}>
                               <Trash2 size={13} aria-hidden="true" />
                             </Button>
@@ -1363,14 +1363,21 @@ export function MasterTimelineView() {
                   {/* Project Header Row */}
                   <tr
                     className={cn(
-                      "h-[40px] bg-primary text-primary-foreground transition-colors",
+                      "h-[40px] bg-primary-pastel text-primary-deep transition-colors",
                       projectCb.checked &&
-                        "[&>td]:bg-rose-700 dark:[&>td]:bg-rose-900",
+                        "[&>td]:bg-primary-soft dark:[&>td]:bg-primary-soft",
                       projectCb.indeterminate &&
-                        "[&>td]:shadow-[inset_0_-2px_0_rgba(254,205,211,0.7)]"
+                        "[&>td]:shadow-[inset_0_-2px_0_var(--primary)]"
                     )}
                   >
-                    <td className="sticky left-0 z-10 h-[40px] border-b border-r border-primary-hover/60 bg-primary px-2.5 py-2 text-primary-foreground">
+                    <td
+                      className={cn(
+                        "sticky left-0 z-10 h-[40px] border-b border-r border-primary-soft/80 bg-primary-pastel px-2.5 py-2 text-primary-deep",
+                        projectCb.indeterminate
+                          ? "shadow-[inset_3px_0_0_var(--primary),inset_0_-2px_0_var(--primary)]"
+                          : "shadow-[inset_3px_0_0_var(--primary)]"
+                      )}
+                    >
                       <div className="flex items-center justify-between gap-1.5 min-w-0">
                         {isDeletingActivities ? (
                           <TriStateCheckbox
@@ -1388,27 +1395,26 @@ export function MasterTimelineView() {
                                   : prev
                               )
                             }
-                            className="ring-1 ring-white/55"
                           />
                         ) : null}
                         <button
                           type="button"
                           onClick={() => toggleProject(project.id)}
                           aria-expanded={!isCollapsed}
-                          className="group/proj flex min-w-0 flex-1 items-center gap-2 rounded text-left font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
+                          className="group/proj flex min-w-0 flex-1 items-center gap-2 rounded text-left font-semibold text-primary-deep hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 cursor-pointer"
                         >
                           {isCollapsed ? (
                             <ChevronRight
-                              className="h-4 w-4 shrink-0 text-primary-foreground/90 transition-colors group-hover/proj:text-primary-foreground"
+                              className="h-4 w-4 shrink-0 text-primary-deep/75 transition-colors group-hover/proj:text-primary-deep"
                               aria-hidden="true"
                             />
                           ) : (
                             <ChevronDown
-                              className="h-4 w-4 shrink-0 text-primary-foreground/90 transition-colors group-hover/proj:text-primary-foreground"
+                              className="h-4 w-4 shrink-0 text-primary-deep/75 transition-colors group-hover/proj:text-primary-deep"
                               aria-hidden="true"
                             />
                           )}
-                          <span className="truncate text-[14.5px] font-semibold leading-tight text-primary-foreground">
+                          <span className="truncate text-[14.5px] font-semibold leading-tight text-primary-deep">
                             {getDisplayProjectName(project)}
                           </span>
                         </button>
@@ -1419,7 +1425,7 @@ export function MasterTimelineView() {
                               <Button
                                 variant="ghost"
                                 size="icon-sm"
-                                className="h-6 w-6 shrink-0 rounded-[6px] text-primary-foreground hover:bg-white/15 hover:text-primary-foreground"
+                                className="h-6 w-6 shrink-0 rounded-[6px] text-primary-deep/75 hover:bg-primary-soft/50 hover:text-primary-deep"
                                 aria-label={`Add activity row to ${getDisplayProjectName(project)}`}
                                 onClick={() => setAddRowProject(project)}
                               >
@@ -1441,7 +1447,7 @@ export function MasterTimelineView() {
                         minWidth: STATUS_COL_WIDTH,
                         maxWidth: STATUS_COL_WIDTH,
                       }}
-                      className="sticky left-[280px] z-10 h-[40px] border-b border-r border-primary-hover/60 bg-primary px-2 py-2"
+                      className="sticky left-[280px] z-10 h-[40px] border-b border-r border-primary-soft/80 bg-primary-pastel px-2 py-2"
                     />
 
                     <td
@@ -1450,10 +1456,10 @@ export function MasterTimelineView() {
                         minWidth: NOTES_COL_WIDTH,
                         maxWidth: NOTES_COL_WIDTH,
                       }}
-                      className="sticky left-[416px] z-10 h-[40px] border-b border-r border-primary-hover/60 bg-primary px-1.5 py-2"
+                      className="sticky left-[416px] z-10 h-[40px] border-b border-r border-primary-soft/80 bg-primary-pastel px-1.5 py-2"
                     />
 
-                    {/* Collapsed summary values OR full-width primary bar */}
+                    {/* Collapsed summary values OR full-width pastel project bar */}
                     {viewMode === "weekly"
                       ? months.map((m) =>
                           WEEKS.map((w) => {
@@ -1464,7 +1470,7 @@ export function MasterTimelineView() {
                             return (
                               <td
                                 key={`${project.id}-hdr-${m.key}-W${w}`}
-                                className="h-[40px] border-b border-r border-white/15 bg-primary px-1 py-2 text-center tabular-nums-mono text-[11px] font-medium text-primary-foreground/90 last:border-r-0"
+                                className="h-[40px] border-b border-r border-primary-soft/65 bg-primary-pastel px-1 py-2 text-center tabular-nums-mono text-[11px] font-medium text-primary-deep/85 last:border-r-0"
                               >
                                 {isCollapsed ? (val > 0 ? val : "–") : ""}
                               </td>
@@ -1479,7 +1485,7 @@ export function MasterTimelineView() {
                           return (
                             <td
                               key={`${project.id}-hdr-${m.key}`}
-                              className="h-[40px] border-b border-r border-white/15 bg-primary px-2 py-2 text-center tabular-nums-mono text-[11px] font-medium text-primary-foreground/90 last:border-r-0"
+                              className="h-[40px] border-b border-r border-primary-soft/65 bg-primary-pastel px-2 py-2 text-center tabular-nums-mono text-[11px] font-medium text-primary-deep/85 last:border-r-0"
                             >
                               {isCollapsed ? (val > 0 ? val : "–") : ""}
                             </td>
@@ -1504,12 +1510,12 @@ export function MasterTimelineView() {
                             <tr
                               key={item.id}
                               className={cn(
-                                "h-[30px] bg-[#f5f5f5] dark:bg-[#222222] transition-colors",
+                                "h-[30px] bg-muted transition-colors",
                                 groupCb.checked &&
                                   "[&>td]:bg-error/12 dark:[&>td]:bg-error/15"
                               )}
                             >
-                              <td className="sticky left-0 z-10 h-[30px] border-b border-r border-border bg-[#f5f5f5] pl-5 pr-2 py-1 dark:bg-[#222222]">
+                              <td className="sticky left-0 z-10 h-[30px] border-b border-r border-border bg-muted pl-5 pr-2 py-1">
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   {isDeletingActivities ? (
                                     <TriStateCheckbox
@@ -1532,7 +1538,7 @@ export function MasterTimelineView() {
                                   <button
                                     type="button"
                                     aria-expanded={!folded}
-                                    className="group/grp flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[12.5px] font-medium text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                                    className="group/grp flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[12.5px] font-medium text-foreground hover:text-primary-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                                     onClick={() =>
                                       setCollapsedGroups((prev) => {
                                         const next = new Set(prev);
@@ -1544,12 +1550,12 @@ export function MasterTimelineView() {
                                   >
                                     {folded ? (
                                       <ChevronRight
-                                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary"
+                                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary-deep"
                                         aria-hidden="true"
                                       />
                                     ) : (
                                       <ChevronDown
-                                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary"
+                                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary-deep"
                                         aria-hidden="true"
                                       />
                                     )}
@@ -1563,7 +1569,7 @@ export function MasterTimelineView() {
                                   minWidth: STATUS_COL_WIDTH,
                                   maxWidth: STATUS_COL_WIDTH,
                                 }}
-                                className="sticky left-[280px] z-10 h-[30px] border-b border-r border-border bg-[#f5f5f5] px-2 py-1 dark:bg-[#222222]"
+                                className="sticky left-[280px] z-10 h-[30px] border-b border-r border-border bg-muted px-2 py-1"
                               />
                               <td
                                 style={{
@@ -1571,11 +1577,11 @@ export function MasterTimelineView() {
                                   minWidth: NOTES_COL_WIDTH,
                                   maxWidth: NOTES_COL_WIDTH,
                                 }}
-                                className="sticky left-[416px] z-10 h-[30px] border-b border-r border-border bg-[#f5f5f5] px-1.5 py-1 dark:bg-[#222222]"
+                                className="sticky left-[416px] z-10 h-[30px] border-b border-r border-border bg-muted px-1.5 py-1"
                               />
                               <td
                                 colSpan={months.length * (viewMode === "weekly" ? 4 : 1)}
-                                className="h-[30px] border-b border-border bg-[#f5f5f5] dark:bg-[#222222]"
+                                className="h-[30px] border-b border-border bg-muted"
                               />
                             </tr>
                           );
