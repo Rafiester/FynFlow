@@ -322,6 +322,7 @@ export type AuditActionType =
   | "project_renamed"
   | "project_archived"
   | "project_restored"
+  | "project_deleted"
   | "timeline_project_added"
   | "timeline_project_removed"
   | "row_added"

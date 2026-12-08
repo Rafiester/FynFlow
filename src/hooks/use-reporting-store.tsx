@@ -138,6 +138,7 @@ interface ReportingStoreValue {
   renameProject: (projectId: string, newName: string) => void;
   archiveProject: (projectId: string) => void;
   restoreProject: (projectId: string) => void;
+  deleteProject: (projectId: string) => void;
   addProjectToTimeline: (projectId: string) => void;
   removeProjectFromTimeline: (projectId: string) => void;
   addTimelineRow: (input: {
@@ -354,6 +355,12 @@ export function ReportingStoreProvider({
   const restoreProject = useCallback(
     (projectId: string) =>
       mutate((curr) => mockReportingRepository.restoreProject(curr, projectId)),
+    [mutate]
+  );
+
+  const deleteProject = useCallback(
+    (projectId: string) =>
+      mutate((curr) => mockReportingRepository.deleteProject(curr, projectId)),
     [mutate]
   );
 
@@ -704,6 +711,7 @@ export function ReportingStoreProvider({
       renameProject,
       archiveProject,
       restoreProject,
+      deleteProject,
       addProjectToTimeline,
       removeProjectFromTimeline,
       addTimelineRow,
@@ -750,6 +758,7 @@ export function ReportingStoreProvider({
       renameProject,
       archiveProject,
       restoreProject,
+      deleteProject,
       addProjectToTimeline,
       removeProjectFromTimeline,
       addTimelineRow,

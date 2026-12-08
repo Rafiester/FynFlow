@@ -6,10 +6,11 @@ import {
   AlertCircle,
   Archive,
   ArchiveRestore,
-  Check,
   CheckCircle2,
   ChevronDown,
   Download,
+  Eye,
+  EyeOff,
   GripVertical,
   MoreHorizontal,
   Pencil,
@@ -46,6 +47,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Switch,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@/components/ui/controls";
 import {
   Dialog,
@@ -60,7 +64,7 @@ import {
   SettingsSectionHeader,
   ThemePreviewSelector,
 } from "./settings-row";
-import { ProjectAliasesDialog } from "./project-alias-editor";
+import { EditProjectDialog } from "./project-alias-editor";
 
 type SettingsTab =
   | "general"
@@ -103,9 +107,9 @@ export function SettingsView() {
   const {
     dataset,
     createProject,
-    renameProject,
     archiveProject,
     restoreProject,
+    deleteProject,
     addProjectToTimeline,
     removeProjectFromTimeline,
     createStatus,
@@ -159,19 +163,16 @@ export function SettingsView() {
   // Projects tab filters & dialogs
   const [projectSearch, setProjectSearch] = useState("");
   const [projectStatusFilter, setProjectStatusFilter] = useState<
-    "active" | "all" | "archived"
-  >("active");
+    "all" | "visible" | "hidden" | "archived"
+  >("all");
   const [addProjectOpen, setAddProjectOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [addProjectError, setAddProjectError] = useState<string | null>(null);
 
-  const [renameTarget, setRenameTarget] = useState<Project | null>(null);
-  const [renameValue, setRenameValue] = useState("");
-  const [renameError, setRenameError] = useState<string | null>(null);
-
-  const [aliasTarget, setAliasTarget] = useState<Project | null>(null);
-  const [archiveTarget, setArchiveTarget] = useState<Project | null>(null);
-  const [removeTimelineTarget, setRemoveTimelineTarget] =
+  const [editProjectTarget, setEditProjectTarget] = useState<Project | null>(
+    null,
+  );
+  const [deleteProjectTarget, setDeleteProjectTarget] =
     useState<Project | null>(null);
 
   // Statuses tab state
@@ -194,7 +195,10 @@ export function SettingsView() {
     const q = projectSearch.trim().toLowerCase();
     return dataset.projects.filter((p) => {
       const archived = Boolean(p.isArchived);
-      if (projectStatusFilter === "active" && archived) return false;
+      const visible = !archived && p.inMasterTimeline !== false;
+      const hidden = !archived && p.inMasterTimeline === false;
+      if (projectStatusFilter === "visible" && !visible) return false;
+      if (projectStatusFilter === "hidden" && !hidden) return false;
       if (projectStatusFilter === "archived" && !archived) return false;
       if (!q) return true;
       return (
@@ -204,6 +208,95 @@ export function SettingsView() {
       );
     });
   }, [dataset.projects, projectSearch, projectStatusFilter]);
+
+  const projectSummaryCounts = useMemo(() => {
+    let visible = 0;
+    let hidden = 0;
+    let archived = 0;
+    for (const p of dataset.projects) {
+      if (p.isArchived) archived += 1;
+      else if (p.inMasterTimeline === false) hidden += 1;
+      else visible += 1;
+    }
+    return {
+      total: dataset.projects.length,
+      visible,
+      hidden,
+      archived,
+    };
+  }, [dataset.projects]);
+
+  const deleteProjectSafeguard = useMemo(() => {
+    if (!deleteProjectTarget) return null;
+    const pid = deleteProjectTarget.id;
+    const rowsCount = dataset.timelineRows.filter(
+      (r) => r.projectId === pid,
+    ).length;
+    const groupsCount = (dataset.activityGroups ?? []).filter(
+      (g) => g.projectId === pid,
+    ).length;
+    const entriesCount = dataset.timelineEntries.filter(
+      (e) => e.projectId === pid,
+    ).length;
+    const klaarinTasksCount = dataset.klaarinTasks.filter(
+      (t) => t.projectId === pid,
+    ).length;
+    const mappingsCount = dataset.taskMappings.filter(
+      (m) => m.projectId === pid,
+    ).length;
+    const overridesCount = dataset.manualOverrides.filter(
+      (o) => o.projectId === pid,
+    ).length;
+    const timeEntriesCount = dataset.timeEntries.filter(
+      (te) => te.projectId === pid,
+    ).length;
+    const hasKlaarinLink =
+      deleteProjectTarget.klaarinProjectId !== null ||
+      dataset.integrations.some(
+        (i) => i.projectId === pid && i.klaarinProjectId !== null,
+      );
+    const hasImportBatches = dataset.importBatches.some((b) =>
+      b.details?.projectIds?.includes(pid),
+    );
+
+    const reasons: string[] = [];
+    if (rowsCount > 0 || groupsCount > 0) {
+      reasons.push(
+        `${rowsCount} timeline ${rowsCount === 1 ? "activity" : "activities"}${groupsCount > 0 ? ` across ${groupsCount} groups` : ""}`,
+      );
+    }
+    if (entriesCount > 0 || hasImportBatches) {
+      reasons.push(
+        entriesCount > 0
+          ? `${entriesCount} historical or synced timeline ${entriesCount === 1 ? "record" : "records"}`
+          : "Excel import batch references",
+      );
+    }
+    if (klaarinTasksCount > 0 || mappingsCount > 0 || hasKlaarinLink) {
+      reasons.push("Klaarin project links or activity mapping rules");
+    }
+    if (overridesCount > 0) {
+      reasons.push(
+        `${overridesCount} protected manual ${overridesCount === 1 ? "override" : "overrides"}`,
+      );
+    }
+    if (timeEntriesCount > 0) {
+      reasons.push(
+        `${timeEntriesCount} recorded time ${timeEntriesCount === 1 ? "entry" : "entries"}`,
+      );
+    }
+
+    const hasDependencies = reasons.length > 0;
+    const canDeletePermanently =
+      !hasDependencies && !supabaseStatus.configured;
+
+    return {
+      hasDependencies,
+      canDeletePermanently,
+      reasons,
+      requiresSupabaseArchive: !hasDependencies && supabaseStatus.configured,
+    };
+  }, [dataset, deleteProjectTarget, supabaseStatus.configured]);
 
   const previewPalette = useMemo(
     () => deriveStatusPalette(statusColorInput),
@@ -362,29 +455,6 @@ export function SettingsView() {
     setAddProjectError(null);
     setAddProjectOpen(false);
     showToast("success", `Added project "${trimmed}".`);
-  };
-
-  const handleRenameProject = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!renameTarget) return;
-    const trimmed = renameValue.trim();
-    if (!trimmed) {
-      setRenameError("Project name is required.");
-      return;
-    }
-    const duplicate = dataset.projects.some(
-      (p) =>
-        p.id !== renameTarget.id &&
-        p.name.trim().toLowerCase() === trimmed.toLowerCase(),
-    );
-    if (duplicate) {
-      setRenameError("A project with this name already exists.");
-      return;
-    }
-    renameProject(renameTarget.id, trimmed);
-    setRenameTarget(null);
-    setRenameError(null);
-    showToast("success", `Renamed project to "${trimmed}".`);
   };
 
   const toggleWorkingDay = (day: number) => {
@@ -687,73 +757,81 @@ export function SettingsView() {
         {activeTab === "projects" ? (
           <div className="space-y-4">
             {readOnlyNotice}
+            <SettingsSectionHeader
+              title="Projects"
+              description="Manage workspace projects and timeline visibility."
+              action={
+                isAdmin ? (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setNewProjectName("");
+                      setAddProjectError(null);
+                      setAddProjectOpen(true);
+                    }}
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>Add Project</span>
+                  </Button>
+                ) : null
+              }
+            />
+
             <Card className="min-w-0 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <div className="relative w-full sm:w-[240px]">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border px-5 py-3">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+                  <div className="relative w-full sm:w-[260px]">
                     <Search
-                      className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                      className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
                       aria-hidden="true"
                     />
                     <Input
                       type="search"
-                      aria-label="Search projects"
+                      aria-label="Search projects or aliases"
                       placeholder="Search projects or aliases…"
                       value={projectSearch}
                       onChange={(e) => setProjectSearch(e.target.value)}
-                      className="h-[32px] rounded-[7px] pl-8 text-xs"
+                      className="pl-9"
                     />
                   </div>
                   <NativeSelect
-                    aria-label="Filter projects by status"
+                    aria-label="Filter projects"
                     value={projectStatusFilter}
                     onChange={(e) =>
                       setProjectStatusFilter(
-                        e.target.value as "active" | "all" | "archived",
+                        e.target.value as
+                          | "all"
+                          | "visible"
+                          | "hidden"
+                          | "archived",
                       )
                     }
-                    className="h-[32px] rounded-[7px] text-xs"
                   >
-                    <option value="active">Active projects</option>
                     <option value="all">All projects</option>
-                    <option value="archived">Archived</option>
+                    <option value="visible">Visible projects</option>
+                    <option value="hidden">Hidden projects</option>
+                    <option value="archived">Archived projects</option>
                   </NativeSelect>
                 </div>
-                <div className="flex items-center gap-2.5">
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {filteredProjects.length}{" "}
-                    {filteredProjects.length === 1 ? "project" : "projects"}
-                  </span>
-                  {isAdmin ? (
-                    <Button
-                      size="sm"
-                      className="h-[32px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
-                      onClick={() => {
-                        setNewProjectName("");
-                        setAddProjectError(null);
-                        setAddProjectOpen(true);
-                      }}
-                    >
-                      <Plus className="size-3.5" aria-hidden="true" />
-                      <span>Add Project</span>
-                    </Button>
-                  ) : null}
-                </div>
+                <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                  {filteredProjects.length}{" "}
+                  {filteredProjects.length === 1 ? "project" : "projects"}
+                </span>
               </div>
 
               <div data-lenis-prevent-horizontal className="overflow-x-auto">
-                <table className="w-full min-w-[36rem] border-collapse text-[13px]">
+                <table className="w-full min-w-[40rem] border-collapse text-[13.5px]">
                   <thead>
-                    <tr className="h-[34px] border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
-                      <th className="px-4 text-left font-medium">
+                    <tr className="h-[38px] border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
+                      <th className="min-w-[240px] px-5 text-left font-medium">
                         Project Name
                       </th>
                       <th className="px-4 text-left font-medium">Aliases</th>
                       <th className="px-4 text-left font-medium">
-                        Timeline Status
+                        Timeline Visibility
                       </th>
-                      <th className="w-12 px-4 text-right font-medium">
-                        <span className="sr-only">Actions</span>
+                      <th className="w-[168px] px-5 text-right font-medium">
+                        Actions
                       </th>
                     </tr>
                   </thead>
@@ -769,145 +847,172 @@ export function SettingsView() {
                           <tr
                             key={project.id}
                             className={cn(
-                              "h-[42px] transition-colors duration-150 hover:bg-muted/35",
-                              archived && "opacity-65",
+                              "h-[44px] transition-colors duration-150 hover:bg-muted/35",
+                              archived && "opacity-70",
                             )}
                           >
-                            <td className="px-4 py-2 font-medium text-foreground">
-                              <span className={cn(archived && "line-through")}>
+                            <td className="px-5 py-2.5 font-medium text-foreground">
+                              <span className={cn(archived && "line-through text-muted-foreground")}>
                                 {project.name}
                               </span>
                             </td>
-                            <td className="px-4 py-2 text-xs text-muted-foreground tabular-nums">
-                              {aliasCount === 0
-                                ? "None"
-                                : `${aliasCount} ${aliasCount === 1 ? "alias" : "aliases"}`}
-                            </td>
-                            <td className="px-4 py-2">
-                              {archived ? (
-                                <span className="text-xs text-muted-foreground">
-                                  Archived
-                                </span>
-                              ) : inTimeline ? (
-                                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
-                                  <Check
-                                    className="size-3.5 text-success"
-                                    aria-hidden="true"
-                                  />
-                                  <span>In Timeline</span>
-                                </span>
+                            <td className="px-4 py-2.5 text-[13px] text-muted-foreground tabular-nums">
+                              {aliasCount === 0 ? (
+                                <span className="text-muted-foreground/60">—</span>
                               ) : (
-                                <span className="text-xs text-muted-foreground">
-                                  Not in Timeline
+                                <span title={project.aliases?.join(", ")}>
+                                  {aliasCount}{" "}
+                                  {aliasCount === 1 ? "alias" : "aliases"}
                                 </span>
                               )}
                             </td>
-                            <td className="px-4 py-2 text-right">
+                            <td className="px-4 py-2.5">
+                              {archived ? (
+                                <span className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground">
+                                  <Archive
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                  />
+                                  <span>Archived</span>
+                                </span>
+                              ) : inTimeline ? (
+                                <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+                                  <Eye
+                                    className="size-4 text-success"
+                                    aria-hidden="true"
+                                  />
+                                  <span>Visible</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground">
+                                  <EyeOff
+                                    className="size-4"
+                                    aria-hidden="true"
+                                  />
+                                  <span>Hidden</span>
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-5 py-2 text-right">
                               {isAdmin ? (
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger asChild>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon-sm"
-                                      className="h-7 w-7"
-                                      aria-label={`Actions for ${project.name}`}
-                                    >
-                                      <MoreHorizontal
-                                        className="size-4 text-muted-foreground"
-                                        aria-hidden="true"
-                                      />
-                                    </Button>
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent
-                                    align="end"
-                                    className="w-48"
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  {archived ? (
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <Button
+                                          variant="ghost"
+                                          size="icon-sm"
+                                          aria-label={`Restore ${project.name}`}
+                                          className="text-muted-foreground hover:text-foreground"
+                                          onClick={() => {
+                                            restoreProject(project.id);
+                                            showToast(
+                                              "success",
+                                              `Restored "${project.name}".`,
+                                            );
+                                          }}
+                                        >
+                                          <ArchiveRestore
+                                            className="size-4"
+                                            aria-hidden="true"
+                                          />
+                                        </Button>
+                                      </TooltipTrigger>
+                                      <TooltipContent>
+                                        Restore project
+                                      </TooltipContent>
+                                    </Tooltip>
+                                  ) : (
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <Button
+                                          variant="ghost"
+                                          size="icon-sm"
+                                          aria-label={
+                                            inTimeline
+                                              ? `Hide ${project.name} from Master Timeline`
+                                              : `Show ${project.name} in Master Timeline`
+                                          }
+                                          className="text-muted-foreground hover:text-foreground"
+                                          onClick={() => {
+                                            if (inTimeline) {
+                                              removeProjectFromTimeline(
+                                                project.id,
+                                              );
+                                              showToast(
+                                                "success",
+                                                `Hidden "${project.name}" from Master Timeline.`,
+                                              );
+                                            } else {
+                                              addProjectToTimeline(project.id);
+                                              showToast(
+                                                "success",
+                                                `Visible "${project.name}" in Master Timeline.`,
+                                              );
+                                            }
+                                          }}
+                                        >
+                                          {inTimeline ? (
+                                            <Eye
+                                              className="size-4 transition-transform duration-150"
+                                              aria-hidden="true"
+                                            />
+                                          ) : (
+                                            <EyeOff
+                                              className="size-4 transition-transform duration-150"
+                                              aria-hidden="true"
+                                            />
+                                          )}
+                                        </Button>
+                                      </TooltipTrigger>
+                                      <TooltipContent>
+                                        {inTimeline
+                                          ? "Hide from Master Timeline"
+                                          : "Show in Master Timeline"}
+                                      </TooltipContent>
+                                    </Tooltip>
+                                  )}
+
+                                  <Button
+                                    variant="outline"
+                                    size="xs"
+                                    aria-label={`Edit ${project.name}`}
+                                    onClick={() => setEditProjectTarget(project)}
                                   >
-                                    <DropdownMenuItem
-                                      onSelect={() => {
-                                        setRenameTarget(project);
-                                        setRenameValue(project.name);
-                                        setRenameError(null);
-                                      }}
-                                    >
-                                      <Pencil
-                                        className="size-3.5"
-                                        aria-hidden="true"
-                                      />
-                                      <span>Rename project</span>
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                      onSelect={() => setAliasTarget(project)}
-                                    >
-                                      <Plus
-                                        className="size-3.5"
-                                        aria-hidden="true"
-                                      />
-                                      <span>Manage aliases</span>
-                                    </DropdownMenuItem>
-                                    {!archived && !inTimeline ? (
-                                      <DropdownMenuItem
-                                        onSelect={() => {
-                                          addProjectToTimeline(project.id);
-                                          showToast(
-                                            "success",
-                                            `Added "${project.name}" to Master Timeline.`,
-                                          );
-                                        }}
-                                      >
-                                        <Check
-                                          className="size-3.5"
-                                          aria-hidden="true"
-                                        />
-                                        <span>Add to timeline</span>
-                                      </DropdownMenuItem>
-                                    ) : null}
-                                    {!archived && inTimeline ? (
-                                      <DropdownMenuItem
-                                        onSelect={() =>
-                                          setRemoveTimelineTarget(project)
+                                    <Pencil
+                                      className="size-3.5 text-muted-foreground"
+                                      aria-hidden="true"
+                                    />
+                                    <span>Edit</span>
+                                  </Button>
+
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        aria-label={`Delete ${project.name}`}
+                                        className="text-muted-foreground hover:bg-primary-subtle hover:text-destructive dark:hover:bg-primary-pastel dark:hover:text-primary-deep"
+                                        onClick={() =>
+                                          setDeleteProjectTarget(project)
                                         }
                                       >
-                                        <X
-                                          className="size-3.5"
+                                        <Trash2
+                                          className="size-4"
                                           aria-hidden="true"
                                         />
-                                        <span>Remove from timeline</span>
-                                      </DropdownMenuItem>
-                                    ) : null}
-                                    <DropdownMenuSeparator />
-                                    {archived ? (
-                                      <DropdownMenuItem
-                                        onSelect={() => {
-                                          restoreProject(project.id);
-                                          showToast(
-                                            "success",
-                                            `Restored "${project.name}".`,
-                                          );
-                                        }}
-                                      >
-                                        <ArchiveRestore
-                                          className="size-3.5"
-                                          aria-hidden="true"
-                                        />
-                                        <span>Restore project</span>
-                                      </DropdownMenuItem>
-                                    ) : (
-                                      <DropdownMenuItem
-                                        className="text-error focus:text-error"
-                                        onSelect={() =>
-                                          setArchiveTarget(project)
-                                        }
-                                      >
-                                        <Archive
-                                          className="size-3.5"
-                                          aria-hidden="true"
-                                        />
-                                        <span>Archive project</span>
-                                      </DropdownMenuItem>
-                                    )}
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              ) : null}
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      Delete or archive project
+                                    </TooltipContent>
+                                  </Tooltip>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-muted-foreground/60">
+                                  —
+                                </span>
+                              )}
                             </td>
                           </tr>
                         );
@@ -916,7 +1021,7 @@ export function SettingsView() {
                       <tr>
                         <td
                           colSpan={4}
-                          className="px-4 py-6 text-center text-xs text-muted-foreground"
+                          className="px-5 py-8 text-center text-[13px] text-muted-foreground"
                         >
                           No projects match the current filter.
                         </td>
@@ -924,6 +1029,21 @@ export function SettingsView() {
                     )}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 py-2.5 text-xs text-muted-foreground tabular-nums">
+                <span>
+                  {projectSummaryCounts.total}{" "}
+                  {projectSummaryCounts.total === 1 ? "project" : "projects"}{" "}
+                  total
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>{projectSummaryCounts.visible} visible</span>
+                  <span>{projectSummaryCounts.hidden} hidden</span>
+                  {projectSummaryCounts.archived > 0 ? (
+                    <span>{projectSummaryCounts.archived} archived</span>
+                  ) : null}
+                </div>
               </div>
             </Card>
           </div>
@@ -1666,154 +1786,122 @@ export function SettingsView() {
         </DialogContent>
       </Dialog>
 
-      {/* Rename Project Dialog */}
-      <Dialog
-        open={renameTarget !== null}
-        onOpenChange={(open) => !open && setRenameTarget(null)}
-      >
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Rename Project</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleRenameProject} className="space-y-3">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="settings-rename-project-name"
-                className="block text-xs font-medium text-foreground"
-              >
-                Project Name
-              </label>
-              <Input
-                id="settings-rename-project-name"
-                className="h-[34px] rounded-[7px]"
-                value={renameValue}
-                onChange={(e) => {
-                  setRenameValue(e.target.value);
-                  setRenameError(null);
-                }}
-              />
-            </div>
-            {renameError ? (
-              <p role="alert" className="text-xs text-error">
-                {renameError}
-              </p>
-            ) : null}
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-[34px] rounded-[7px]"
-                onClick={() => setRenameTarget(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                className="h-[34px] rounded-[7px]"
-              >
-                Save Name
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Manage Aliases Dialog */}
-      {aliasTarget ? (
-        <ProjectAliasesDialog
-          key={`${aliasTarget.id}:${(aliasTarget.aliases ?? []).join("|")}`}
-          project={aliasTarget}
+      {/* Edit Project Dialog */}
+      {editProjectTarget ? (
+        <EditProjectDialog
+          key={`${editProjectTarget.id}:${editProjectTarget.name}:${(editProjectTarget.aliases ?? []).join("|")}`}
+          project={editProjectTarget}
           open
           onOpenChange={(open) => {
-            if (!open) setAliasTarget(null);
+            if (!open) setEditProjectTarget(null);
           }}
           onSaved={(msg) => showToast("success", msg)}
         />
       ) : null}
 
-      {/* Remove Project from Master Timeline Confirmation */}
+      {/* Delete / Archive Project Safeguard Dialog */}
       <Dialog
-        open={removeTimelineTarget !== null}
-        onOpenChange={(open) => !open && setRemoveTimelineTarget(null)}
+        open={deleteProjectTarget !== null}
+        onOpenChange={(open) => !open && setDeleteProjectTarget(null)}
       >
-        <DialogContent className="max-w-sm">
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Remove from Master Timeline?</DialogTitle>
+            <DialogTitle>
+              {deleteProjectSafeguard?.canDeletePermanently
+                ? `Delete “${deleteProjectTarget?.name}”?`
+                : `Manage “${deleteProjectTarget?.name}”`}
+            </DialogTitle>
             <DialogDescription>
-              Remove “{removeTimelineTarget?.name}” from the Master Timeline? The
-              project, historical records, comments, and overrides remain
-              preserved, and you can add it back anytime.
+              {deleteProjectSafeguard?.canDeletePermanently
+                ? "This standalone FynFlow workspace project has no linked timeline records, imports, or Klaarin mappings. Deleting removes it from your local workspace only."
+                : deleteProjectSafeguard?.requiresSupabaseArchive
+                  ? "Permanent deletion is blocked in shared workspace mode to protect multi-user integrity. You can hide or archive this workspace project instead. Original Klaarin projects are never deleted."
+                  : "Permanent deletion is blocked because this project has existing workspace data. Choose Hide or Archive to preserve reporting history. Original Klaarin projects are never deleted."}
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
+
+          {deleteProjectSafeguard?.hasDependencies ? (
+            <div className="rounded-[8px] border border-border bg-muted/40 p-3 text-xs text-foreground space-y-1.5">
+              <div className="font-medium text-foreground">
+                Protected dependencies found:
+              </div>
+              <ul className="list-disc pl-4 space-y-0.5 text-muted-foreground">
+                {deleteProjectSafeguard.reasons.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <DialogFooter className="flex-wrap">
             <Button
               variant="outline"
               size="sm"
-              className="h-[34px] rounded-[7px]"
-              onClick={() => setRemoveTimelineTarget(null)}
+              onClick={() => setDeleteProjectTarget(null)}
             >
               Cancel
             </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              className="h-[34px] rounded-[7px]"
-              onClick={() => {
-                if (removeTimelineTarget) {
-                  removeProjectFromTimeline(removeTimelineTarget.id);
+
+            {deleteProjectTarget &&
+            !deleteProjectTarget.isArchived &&
+            deleteProjectTarget.inMasterTimeline !== false ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  removeProjectFromTimeline(deleteProjectTarget.id);
                   showToast(
                     "success",
-                    `Removed "${removeTimelineTarget.name}" from timeline.`,
+                    `Hidden "${deleteProjectTarget.name}" from Master Timeline.`,
                   );
-                }
-                setRemoveTimelineTarget(null);
-              }}
-            >
-              Remove from Timeline
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+                  setDeleteProjectTarget(null);
+                }}
+              >
+                <EyeOff className="size-3.5" aria-hidden="true" />
+                <span>Hide from Timeline</span>
+              </Button>
+            ) : null}
 
-      {/* Archive Project Confirmation */}
-      <Dialog
-        open={archiveTarget !== null}
-        onOpenChange={(open) => !open && setArchiveTarget(null)}
-      >
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Archive Project?</DialogTitle>
-            <DialogDescription>
-              Archive “{archiveTarget?.name}”? Historical records, comments, and
-              overrides remain preserved, and automatic synchronization will be
-              paused until restored.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-[34px] rounded-[7px]"
-              onClick={() => setArchiveTarget(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              className="h-[34px] rounded-[7px]"
-              onClick={() => {
-                if (archiveTarget) {
-                  archiveProject(archiveTarget.id);
-                  showToast("success", `Archived "${archiveTarget.name}".`);
+            {deleteProjectTarget && !deleteProjectTarget.isArchived ? (
+              <Button
+                variant={
+                  deleteProjectSafeguard?.canDeletePermanently
+                    ? "outline"
+                    : "default"
                 }
-                setArchiveTarget(null);
-              }}
-            >
-              Archive Project
-            </Button>
+                size="sm"
+                onClick={() => {
+                  archiveProject(deleteProjectTarget.id);
+                  showToast(
+                    "success",
+                    `Archived "${deleteProjectTarget.name}".`,
+                  );
+                  setDeleteProjectTarget(null);
+                }}
+              >
+                <Archive className="size-3.5" aria-hidden="true" />
+                <span>Archive Project</span>
+              </Button>
+            ) : null}
+
+            {deleteProjectTarget &&
+            deleteProjectSafeguard?.canDeletePermanently ? (
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => {
+                  deleteProject(deleteProjectTarget.id);
+                  showToast(
+                    "success",
+                    `Deleted project "${deleteProjectTarget.name}".`,
+                  );
+                  setDeleteProjectTarget(null);
+                }}
+              >
+                <Trash2 className="size-3.5" aria-hidden="true" />
+                <span>Delete Permanently</span>
+              </Button>
+            ) : null}
           </DialogFooter>
         </DialogContent>
       </Dialog>

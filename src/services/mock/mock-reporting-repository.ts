@@ -429,6 +429,47 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
     };
   }
 
+  deleteProject(
+    dataset: ReportingDataset,
+    projectId: string
+  ): ReportingDataset {
+    const target = dataset.projects.find((p) => p.id === projectId);
+    if (!target) return dataset;
+
+    const hasDependencies =
+      dataset.timelineRows.some((r) => r.projectId === projectId) ||
+      (dataset.activityGroups ?? []).some((g) => g.projectId === projectId) ||
+      dataset.timelineEntries.some((e) => e.projectId === projectId) ||
+      dataset.klaarinTasks.some((t) => t.projectId === projectId) ||
+      dataset.taskMappings.some((m) => m.projectId === projectId) ||
+      dataset.manualOverrides.some((o) => o.projectId === projectId) ||
+      dataset.timeEntries.some((te) => te.projectId === projectId) ||
+      dataset.integrations.some(
+        (i) => i.projectId === projectId && i.klaarinProjectId !== null
+      ) ||
+      target.klaarinProjectId !== null ||
+      dataset.importBatches.some((b) =>
+        b.details?.projectIds?.includes(projectId)
+      );
+
+    if (hasDependencies) {
+      return dataset;
+    }
+
+    return {
+      ...dataset,
+      projects: dataset.projects.filter((p) => p.id !== projectId),
+      integrations: dataset.integrations.filter((i) => i.projectId !== projectId),
+      auditLogs: appendAudit(dataset.auditLogs, {
+        action: "project_deleted",
+        entityType: "project",
+        entityId: projectId,
+        projectId,
+        summary: `Deleted standalone workspace project “${target.name}”.`,
+      }),
+    };
+  }
+
   addTimelineRow(
     dataset: ReportingDataset,
     input: { projectId: string; name: string; isAdditionalRequest: boolean }
