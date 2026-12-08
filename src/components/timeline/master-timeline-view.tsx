@@ -69,7 +69,17 @@ import {
   TooltipTrigger,
 } from "@/components/ui/controls";
 import { ActivityDeletionDialog } from "./activity-deletion-dialog";
-import { activityDeletionImpact } from "@/features/timeline/activity-deletion";
+import {
+  createEmptyDeletionSelection,
+  getGroupCheckboxState,
+  getProjectCheckboxState,
+  hierarchicalDeletionImpact,
+  type TimelineDeletionSelectionSets,
+  toggleActivityDeletion,
+  toggleGroupDeletion,
+  toggleProjectDeletion,
+  toSelectionPayload,
+} from "@/features/timeline/activity-deletion";
 import { AddRowDialog } from "@/components/timeline/timeline-dialogs";
 
 const ExcelImportDialog = dynamic(() => import("./excel-import-dialog"), { ssr:false });
@@ -186,6 +196,41 @@ interface TimelineCellButtonProps {
   compact: boolean;
   onSelect: (cell: TimelineCell) => void;
   onContextMenu: (e: React.MouseEvent, cell: TimelineCell) => void;
+}
+
+function TriStateCheckbox({
+  checked,
+  indeterminate,
+  ariaLabel,
+  onChange,
+  className,
+}: {
+  checked: boolean;
+  indeterminate?: boolean;
+  ariaLabel: string;
+  onChange: () => void;
+  className?: string;
+}) {
+  const ref = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (ref.current) {
+      ref.current.indeterminate = Boolean(indeterminate) && !checked;
+    }
+  }, [indeterminate, checked]);
+
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={checked}
+      aria-label={ariaLabel}
+      onChange={onChange}
+      className={cn(
+        "size-3.5 shrink-0 rounded cursor-pointer accent-error",
+        className
+      )}
+    />
+  );
 }
 
 function getDisplayProjectName(project: Project): string {
@@ -451,7 +496,7 @@ export function MasterTimelineView() {
     addTimelineRow,
     updateTimelineRowStatus,
     reorderTimelineRows,
-    deleteActivities,
+    deleteTimelineHierarchy,
     upsertManualOverride,
     resetManualOverride,
   } = useReportingStore();
@@ -526,30 +571,78 @@ export function MasterTimelineView() {
     type: "success" | "error";
     message: string;
   } | null>(null);
-  const [selectedForDeletion, setSelectedForDeletion] = useState<Set<string> | null>(null);
-  const [deletionStage, setDeletionStage] = useState<"caution" | "confirm" | null>(null);
+  const [deletionSelection, setDeletionSelection] =
+    useState<TimelineDeletionSelectionSets | null>(null);
+  const [deletionStage, setDeletionStage] = useState<
+    "caution" | "confirm" | null
+  >(null);
   const [deletionError, setDeletionError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const deletionPending = useRef(false);
-  const isDeletingActivities = canEdit && selectedForDeletion !== null;
+  const isDeletingActivities = canEdit && deletionSelection !== null;
+
   const deletionImpact = useMemo(
-    () => selectedForDeletion ? activityDeletionImpact(dataset, [...selectedForDeletion]) : [],
-    [dataset, selectedForDeletion],
+    () =>
+      deletionSelection
+        ? hierarchicalDeletionImpact(
+            dataset,
+            toSelectionPayload(deletionSelection)
+          )
+        : hierarchicalDeletionImpact(dataset, {
+            projectIds: [],
+            groupIds: [],
+            activityIds: [],
+          }),
+    [dataset, deletionSelection]
   );
 
+  const totalSelectedCount = deletionSelection
+    ? deletionSelection.projectIds.size +
+      deletionSelection.groupIds.size +
+      deletionSelection.activityIds.size
+    : 0;
+
   async function confirmActivityDeletion() {
-    if (!canEdit || !isDeletingActivities || !deletionImpact.length ||
-      deletionImpact.some(activity => activity.blockers.length) || deletionPending.current) return;
+    if (
+      !canEdit ||
+      !isDeletingActivities ||
+      !deletionSelection ||
+      deletionImpact.isEmpty ||
+      deletionImpact.hasBlockers ||
+      deletionPending.current
+    ) {
+      return;
+    }
     deletionPending.current = true;
     setDeleting(true);
     setDeletionError("");
     try {
-      await deleteActivities(deletionImpact.map(activity => activity.id), JSON.stringify(deletionImpact));
+      await deleteTimelineHierarchy(
+        toSelectionPayload(deletionSelection),
+        JSON.stringify(deletionImpact)
+      );
+      const { projects, groups, activities } = deletionImpact.totals;
+      const parts: string[] = [];
+      if (projects > 0) {
+        parts.push(`${projects} ${projects === 1 ? "project" : "projects"}`);
+      }
+      if (groups > 0) {
+        parts.push(`${groups} ${groups === 1 ? "group" : "groups"}`);
+      }
+      if (activities > 0) {
+        parts.push(
+          `${activities} ${activities === 1 ? "activity" : "activities"}`
+        );
+      }
       setDeletionStage(null);
-      setSelectedForDeletion(null);
-      setStatusToast(deletionImpact.length === 1 ? "1 activity deleted successfully." : `${deletionImpact.length} activities deleted successfully.`);
+      setDeletionSelection(null);
+      setStatusToast(`Deleted ${parts.join(", ")} from Master Timeline.`);
     } catch (error) {
-      setDeletionError(error instanceof Error ? error.message : "Could not delete activities.");
+      setDeletionError(
+        error instanceof Error
+          ? error.message
+          : "Could not delete selected timeline items."
+      );
     } finally {
       deletionPending.current = false;
       setDeleting(false);
@@ -1065,6 +1158,29 @@ export function MasterTimelineView() {
         </div>
       ) : null}
 
+      {/* Deletion Mode Selection Bar */}
+      {isDeletingActivities && deletionSelection ? (
+        <div
+          role="region"
+          aria-label="Delete mode selection summary"
+          className="flex min-h-[36px] flex-wrap items-center gap-x-2 gap-y-1 rounded-[10px] border border-error/30 bg-error/5 px-3 py-1.5 text-xs"
+        >
+          <span className="font-semibold text-error">Delete Mode Active</span>
+          <span className="text-muted-foreground">·</span>
+          <span className="font-medium text-foreground tabular-nums-mono">
+            {deletionSelection.projectIds.size}{" "}
+            {deletionSelection.projectIds.size === 1 ? "project" : "projects"},{" "}
+            {deletionSelection.groupIds.size}{" "}
+            {deletionSelection.groupIds.size === 1 ? "group" : "groups"},{" "}
+            {deletionSelection.activityIds.size}{" "}
+            {deletionSelection.activityIds.size === 1
+              ? "activity"
+              : "activities"}{" "}
+            selected
+          </span>
+        </div>
+      ) : null}
+
       {/* Spreadsheet Grid Container (Bounded Horizontal & Vertical Scroll) */}
       <div className="relative overflow-hidden rounded-[10px] border border-border bg-surface">
         <div
@@ -1086,15 +1202,34 @@ export function MasterTimelineView() {
               <tr>
                 <th
                   rowSpan={viewMode === "weekly" ? 2 : 1}
-                  className="sticky left-0 top-0 z-30 w-[280px] min-w-[280px] max-w-[280px] border-b border-r border-b-[#cfd5e8] border-r-border bg-[#eceffb] px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground dark:border-b-[#323a55] dark:border-r-border dark:bg-[#191d32]"
+                  className={cn(
+                    "sticky left-0 top-0 z-30 w-[280px] min-w-[280px] max-w-[280px] border-b border-r border-b-[#cfd5e8] border-r-border bg-[#eceffb] py-1.5 text-left text-[11px] font-semibold uppercase text-foreground dark:border-b-[#323a55] dark:border-r-border dark:bg-[#191d32]",
+                    isDeletingActivities ? "px-2.5 tracking-[0.02em]" : "px-3 tracking-wider",
+                  )}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate">Project / Activity</span>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="whitespace-nowrap">Project / Activity</span>
                     {isDeletingActivities ? (
                       <div className="flex shrink-0 gap-1 normal-case tracking-normal">
-                        <Button size="xs" variant="outline" className="h-[26px]" onClick={() => setSelectedForDeletion(null)}>Cancel</Button>
-                        <Button size="xs" variant="destructive" className="h-[26px]" disabled={!selectedForDeletion.size} onClick={() => { setDeletionError(""); setDeletionStage("confirm"); }}>
-                          Delete ({selectedForDeletion.size})
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          className="h-[26px] px-2"
+                          onClick={() => setDeletionSelection(null)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="destructive"
+                          className="h-[26px] px-2"
+                          disabled={totalSelectedCount === 0}
+                          onClick={() => {
+                            setDeletionError("");
+                            setDeletionStage("confirm");
+                          }}
+                        >
+                          Delete ({totalSelectedCount})
                         </Button>
                       </div>
                     ) : canEdit && !isReorderMode ? (
@@ -1218,13 +1353,44 @@ export function MasterTimelineView() {
               });
               const isCollapsed =
                 !isReorderMode && collapsedProjects.has(project.id);
+              const projectCb =
+                isDeletingActivities && deletionSelection
+                  ? getProjectCheckboxState(dataset, deletionSelection, project.id)
+                  : { checked: false, indeterminate: false };
 
               return (
                 <tbody key={project.id} style={{contentVisibility:"auto"}}>
                   {/* Project Header Row */}
-                  <tr className="h-[40px] bg-primary text-primary-foreground">
+                  <tr
+                    className={cn(
+                      "h-[40px] bg-primary text-primary-foreground transition-colors",
+                      projectCb.checked &&
+                        "[&>td]:bg-rose-700 dark:[&>td]:bg-rose-900",
+                      projectCb.indeterminate &&
+                        "[&>td]:shadow-[inset_0_-2px_0_rgba(254,205,211,0.7)]"
+                    )}
+                  >
                     <td className="sticky left-0 z-10 h-[40px] border-b border-r border-primary-hover/60 bg-primary px-2.5 py-2 text-primary-foreground">
                       <div className="flex items-center justify-between gap-1.5 min-w-0">
+                        {isDeletingActivities ? (
+                          <TriStateCheckbox
+                            checked={projectCb.checked}
+                            indeterminate={projectCb.indeterminate}
+                            ariaLabel={`Select project ${getDisplayProjectName(project)} for deletion`}
+                            onChange={() =>
+                              setDeletionSelection((prev) =>
+                                prev
+                                  ? toggleProjectDeletion(
+                                      dataset,
+                                      prev,
+                                      project.id
+                                    )
+                                  : prev
+                              )
+                            }
+                            className="ring-1 ring-white/55"
+                          />
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => toggleProject(project.id)}
@@ -1326,38 +1492,70 @@ export function MasterTimelineView() {
                     ? items.map(item => {
                         if (!("source" in item)) {
                           const folded=collapsedGroups.has(item.id) && !isReorderMode;
+                          const groupCb =
+                            isDeletingActivities && deletionSelection
+                              ? getGroupCheckboxState(
+                                  dataset,
+                                  deletionSelection,
+                                  item.id
+                                )
+                              : { checked: false, indeterminate: false };
                           return (
                             <tr
                               key={item.id}
-                              className="h-[30px] bg-[#f1f3f9] dark:bg-[#191d2d]"
+                              className={cn(
+                                "h-[30px] bg-[#f1f3f9] dark:bg-[#191d2d] transition-colors",
+                                groupCb.checked &&
+                                  "[&>td]:bg-error/12 dark:[&>td]:bg-error/15"
+                              )}
                             >
                               <td className="sticky left-0 z-10 h-[30px] border-b border-r border-border bg-[#f1f3f9] pl-5 pr-2 py-1 dark:bg-[#191d2d]">
-                                <button
-                                  type="button"
-                                  aria-expanded={!folded}
-                                  className="group/grp flex w-full min-w-0 items-center gap-1.5 rounded text-left text-[12.5px] font-medium text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                                  onClick={() =>
-                                    setCollapsedGroups((prev) => {
-                                      const next = new Set(prev);
-                                      if (next.has(item.id)) next.delete(item.id);
-                                      else next.add(item.id);
-                                      return next;
-                                    })
-                                  }
-                                >
-                                  {folded ? (
-                                    <ChevronRight
-                                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary"
-                                      aria-hidden="true"
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  {isDeletingActivities ? (
+                                    <TriStateCheckbox
+                                      checked={groupCb.checked}
+                                      indeterminate={groupCb.indeterminate}
+                                      ariaLabel={`Select group ${item.name} for deletion`}
+                                      onChange={() =>
+                                        setDeletionSelection((prev) =>
+                                          prev
+                                            ? toggleGroupDeletion(
+                                                dataset,
+                                                prev,
+                                                item.id
+                                              )
+                                            : prev
+                                        )
+                                      }
                                     />
-                                  ) : (
-                                    <ChevronDown
-                                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary"
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                  <span className="truncate">{item.name}</span>
-                                </button>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    aria-expanded={!folded}
+                                    className="group/grp flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[12.5px] font-medium text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                                    onClick={() =>
+                                      setCollapsedGroups((prev) => {
+                                        const next = new Set(prev);
+                                        if (next.has(item.id)) next.delete(item.id);
+                                        else next.add(item.id);
+                                        return next;
+                                      })
+                                    }
+                                  >
+                                    {folded ? (
+                                      <ChevronRight
+                                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <ChevronDown
+                                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <span className="truncate">{item.name}</span>
+                                  </button>
+                                </div>
                               </td>
                               <td
                                 style={{
@@ -1383,7 +1581,9 @@ export function MasterTimelineView() {
                           );
                         }
                         const row=item;
-                        const selected = isDeletingActivities && selectedForDeletion.has(row.id);
+                        const selected =
+                          isDeletingActivities &&
+                          Boolean(deletionSelection?.activityIds.has(row.id));
                         const isDragging =
                           isReorderMode && draggedRow?.rowId === row.id;
                         const isDropAbove =
@@ -1488,17 +1688,17 @@ export function MasterTimelineView() {
                             >
                               <div className="flex items-center gap-1.5 min-w-0">
                                 {isDeletingActivities && (
-                                  <input type="checkbox" className="size-3.5 shrink-0 accent-error"
-                                    aria-label={`Select ${row.name} for deletion`} checked={selected}
-                                    onChange={event => {
-                                      const checked = event.target.checked;
-                                      setSelectedForDeletion(previous => {
-                                        if (!previous) return previous;
-                                        const next = new Set(previous);
-                                        if (checked) next.add(row.id);
-                                        else next.delete(row.id);
-                                        return next;
-                                      });
+                                  <input
+                                    type="checkbox"
+                                    className="size-3.5 shrink-0 rounded cursor-pointer accent-error"
+                                    aria-label={`Select ${row.name} for deletion`}
+                                    checked={selected}
+                                    onChange={() => {
+                                      setDeletionSelection((previous) =>
+                                        previous
+                                          ? toggleActivityDeletion(previous, row)
+                                          : previous
+                                      );
                                     }}
                                   />
                                 )}
@@ -1985,7 +2185,7 @@ export function MasterTimelineView() {
         onClose={() => setDeletionStage(null)}
         onContinue={() => {
           if (!canEdit || isReorderMode) return;
-          setSelectedForDeletion(new Set());
+          setDeletionSelection(createEmptyDeletionSelection());
           setDeletionStage(null);
           setEditDialogCellKey(null);
           setNotesDialogRowId(null);

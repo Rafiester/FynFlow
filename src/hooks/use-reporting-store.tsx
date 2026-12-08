@@ -11,7 +11,13 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { activityDeletionImpact, withoutActivities } from "@/features/timeline/activity-deletion";
+import {
+  activityDeletionImpact,
+  hierarchicalDeletionImpact,
+  type TimelineDeletionSelection,
+  withoutActivities,
+  withoutTimelineHierarchy,
+} from "@/features/timeline/activity-deletion";
 import { createInitialMockDataset } from "@/data/mock-dataset";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
 import { mockReportingRepository } from "@/services/mock/mock-reporting-repository";
@@ -152,6 +158,10 @@ interface ReportingStoreValue {
   archiveStatus: (statusId: string) => void;
   restoreStatus: (statusId: string) => void;
   deleteActivities: (ids: string[], reviewedImpact: string) => Promise<void>;
+  deleteTimelineHierarchy: (
+    selection: TimelineDeletionSelection,
+    reviewedImpact: string
+  ) => Promise<void>;
   upsertManualOverride: (input: UpsertCellOverrideInput) => void;
   saveCommentOverride: (input: SaveCommentOverrideInput) => void;
   saveTimelineCellEdit: (input: SaveTimelineCellEditInput) => void;
@@ -433,6 +443,49 @@ export function ReportingStoreProvider({
     [mutate]
   );
 
+  const deleteTimelineHierarchy = useCallback(
+    async (selection: TimelineDeletionSelection, reviewedImpact: string) => {
+      if (getSupabaseBoundaryStatus().configured) {
+        const response = await fetch("/api/workspace/activities", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...selection, reviewedImpact }),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          if (response.status === 409) await reloadWorkspace();
+          throw Error(result.error ?? "Could not complete deletion.");
+        }
+        const latest = getClientDatasetSnapshot();
+        setClientDataset({
+          ...withoutTimelineHierarchy(latest, selection),
+          workspaceUpdatedAt:
+            result.workspaceUpdatedAt ?? latest.workspaceUpdatedAt,
+        });
+        await reloadWorkspace();
+        return;
+      }
+      const { base, revision } = reviewLocalWorkspace();
+      const impact = hierarchicalDeletionImpact(base, selection);
+      if (impact.hasBlockers) {
+        const blocked =
+          impact.projects.find((p) => p.blockers.length)?.blockers[0] ??
+          impact.groups.find((g) => g.blockers.length)?.blockers[0] ??
+          impact.activities.find((a) => a.blockers.length)?.blockers[0] ??
+          "Selection contains protected records.";
+        throw Error(blocked);
+      }
+      if (impact.isEmpty || JSON.stringify(impact) !== reviewedImpact)
+        throw Error("The deletion impact changed. Review the updated selection.");
+      await commitLocalImport(
+        base,
+        withoutTimelineHierarchy(base, selection),
+        revision
+      );
+    },
+    [reloadWorkspace]
+  );
+
   const deleteActivities = useCallback(async (ids: string[], reviewedImpact: string) => {
     if (getSupabaseBoundaryStatus().configured) {
       const response = await fetch("/api/workspace/activities", {
@@ -664,6 +717,7 @@ export function ReportingStoreProvider({
       archiveStatus,
       restoreStatus,
       deleteActivities,
+      deleteTimelineHierarchy,
       upsertManualOverride,
       saveCommentOverride,
       saveTimelineCellEdit,
@@ -709,6 +763,7 @@ export function ReportingStoreProvider({
       archiveStatus,
       restoreStatus,
       deleteActivities,
+      deleteTimelineHierarchy,
       upsertManualOverride,
       saveCommentOverride,
       saveTimelineCellEdit,

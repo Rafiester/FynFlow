@@ -10,7 +10,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { activityDeletionImpact } from "@/features/timeline/activity-deletion";
+import type { HierarchicalDeletionImpact } from "@/features/timeline/activity-deletion";
+
+function formatSummaryLine(impact: HierarchicalDeletionImpact): string {
+  const { projects, groups, activities, entries, notes, comments } =
+    impact.totals;
+  const parts: string[] = [];
+  if (projects > 0) {
+    parts.push(`${projects} ${projects === 1 ? "project" : "projects"}`);
+  }
+  if (groups > 0) {
+    parts.push(`${groups} ${groups === 1 ? "group" : "groups"}`);
+  }
+  if (activities > 0 || parts.length === 0) {
+    parts.push(
+      `${activities} ${activities === 1 ? "activity" : "activities"}`
+    );
+  }
+  return `${parts.join(", ")} · ${entries} timeline entries · ${notes} activity notes · ${comments} weekly comments`;
+}
 
 export function ActivityDeletionDialog({
   stage,
@@ -22,7 +40,7 @@ export function ActivityDeletionDialog({
   onDelete,
 }: {
   stage: "caution" | "confirm" | null;
-  impact: ReturnType<typeof activityDeletionImpact>;
+  impact: HierarchicalDeletionImpact;
   busy: boolean;
   error: string;
   onClose: () => void;
@@ -30,14 +48,6 @@ export function ActivityDeletionDialog({
   onDelete: () => void;
 }) {
   const caution = stage === "caution";
-  const totals = impact.reduce(
-    (sum, activity) => ({
-      entries: sum.entries + activity.entries,
-      notes: sum.notes + activity.notes,
-      comments: sum.comments + activity.comments,
-    }),
-    { entries: 0, notes: 0, comments: 0 },
-  );
 
   return (
     <Dialog
@@ -46,7 +56,7 @@ export function ActivityDeletionDialog({
         if (!open && !busy) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className="max-w-lg rounded-[10px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <TriangleAlert
@@ -54,57 +64,154 @@ export function ActivityDeletionDialog({
               size={16}
               className={caution ? "text-warning" : "text-error"}
             />
-            {caution ? "Delete Activities" : "Are you sure?"}
+            {caution ? "Delete Timeline Items" : "Are you sure?"}
           </DialogTitle>
           <DialogDescription>
             {caution
-              ? "You are about to enter activity deletion mode. Deleting an activity may permanently remove its associated timeline entries, notes, and comments."
-              : `${impact.length} selected ${impact.length === 1 ? "activity" : "activities"} · ${totals.entries} timeline entries · ${totals.notes} activity notes · ${totals.comments} weekly comments`}
+              ? "Select individual activities, activity groups, or entire projects to remove from Master Timeline. Deleting items removes their eligible timeline entries, notes, and comments while keeping project master data, aliases, and integrations intact in Settings."
+              : formatSummaryLine(impact)}
           </DialogDescription>
         </DialogHeader>
+
         {caution ? (
-          <p className="rounded-md bg-warning/10 p-2 text-xs">
-            No data will be deleted until you select activities and confirm your
-            selection.
+          <p className="rounded-md bg-warning/10 p-2.5 text-xs text-foreground">
+            No data will be deleted until you review your selection and confirm
+            in the final step.
           </p>
         ) : (
           <>
-            <ul
-              className="max-h-[40vh] space-y-2 overflow-y-auto rounded-md border border-border p-2 text-xs"
-              aria-label="Selected activities"
+            {impact.hasBlockers ? (
+              <div
+                role="alert"
+                className="rounded-md border border-error/30 bg-error/10 p-2.5 text-xs text-error"
+              >
+                Protected records prevent deleting part of this selection. Close
+                this dialog to uncheck blocked items, or keep protected items in
+                your timeline.
+              </div>
+            ) : null}
+
+            <div
+              className="max-h-[42vh] space-y-3 overflow-y-auto rounded-md border border-border p-2.5 text-xs"
+              data-lenis-prevent
             >
-              {impact.map((activity) => (
-                <li
-                  key={activity.id}
-                  className="border-b border-border pb-2 last:border-0 last:pb-0"
-                >
-                  <p className="font-medium">{activity.name}</p>
-                  <p className="text-muted-foreground">
-                    {[activity.project, activity.group]
-                      .filter(Boolean)
-                      .join(" / ")}
-                  </p>
-                  {activity.blockers.map((reason) => (
-                    <p key={reason} className="text-error">
-                      {reason}
-                    </p>
-                  ))}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-2 text-xs font-medium text-error">
-              This action cannot be undone.
+              {impact.projects.length > 0 ? (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Selected Projects ({impact.projects.length}) — Removed from
+                    Master Timeline
+                  </div>
+                  <ul
+                    className="space-y-1.5"
+                    aria-label="Selected projects for removal"
+                  >
+                    {impact.projects.map((proj) => (
+                      <li
+                        key={proj.id}
+                        className="rounded border border-border/80 bg-muted/30 p-2"
+                      >
+                        <p className="font-medium text-foreground">{proj.name}</p>
+                        <p className="text-muted-foreground">
+                          {proj.groupCount} groups · {proj.activityCount}{" "}
+                          activities · {proj.entries} entries (Settings &amp;
+                          aliases preserved)
+                        </p>
+                        {proj.blockers.map((reason) => (
+                          <p key={reason} className="mt-0.5 text-error">
+                            {reason}
+                          </p>
+                        ))}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {impact.groups.length > 0 ? (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Selected Activity Groups ({impact.groups.length})
+                  </div>
+                  <ul
+                    className="space-y-1.5"
+                    aria-label="Selected activity groups for deletion"
+                  >
+                    {impact.groups.map((grp) => (
+                      <li
+                        key={grp.id}
+                        className="rounded border border-border/80 bg-muted/20 p-2"
+                      >
+                        <p className="font-medium text-foreground">{grp.name}</p>
+                        <p className="text-muted-foreground">
+                          {grp.projectName} · {grp.activityCount} activities ·{" "}
+                          {grp.entries} entries
+                        </p>
+                        {grp.blockers.map((reason) => (
+                          <p key={reason} className="mt-0.5 text-error">
+                            {reason}
+                          </p>
+                        ))}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {impact.activities.length > 0 ? (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Selected Activities ({impact.activities.length})
+                  </div>
+                  <ul
+                    className="space-y-1.5"
+                    aria-label="Selected activities"
+                  >
+                    {impact.activities.map((activity) => (
+                      <li
+                        key={activity.id}
+                        className="border-b border-border pb-1.5 last:border-0 last:pb-0"
+                      >
+                        <p className="font-medium text-foreground">
+                          {activity.name}
+                        </p>
+                        <p className="text-muted-foreground">
+                          {[activity.project, activity.group]
+                            .filter(Boolean)
+                            .join(" / ")}
+                          {activity.entries > 0 ||
+                          activity.notes > 0 ||
+                          activity.comments > 0
+                            ? ` · ${activity.entries} entries · ${activity.notes} notes · ${activity.comments} comments`
+                            : ""}
+                        </p>
+                        {activity.blockers.map((reason) => (
+                          <p key={reason} className="text-error">
+                            {reason}
+                          </p>
+                        ))}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+
+            <p className="text-xs font-medium text-error">
+              This action permanently deletes the selected timeline records and
+              cannot be undone.
             </p>
           </>
         )}
+
         {error && (
-          <p role="alert" className="mt-2 text-xs text-error">
+          <p role="alert" className="text-xs text-error">
             {error}
           </p>
         )}
+
         <DialogFooter>
           <Button size="sm" variant="outline" disabled={busy} onClick={onClose}>
-            Cancel
+            {caution ? "Cancel" : "Adjust Selection"}
           </Button>
           {caution ? (
             <Button size="sm" onClick={onContinue}>
@@ -114,11 +221,7 @@ export function ActivityDeletionDialog({
             <Button
               size="sm"
               variant="destructive"
-              disabled={
-                busy ||
-                !impact.length ||
-                impact.some((activity) => activity.blockers.length)
-              }
+              disabled={busy || impact.isEmpty || impact.hasBlockers}
               onClick={onDelete}
             >
               {busy ? "Deleting…" : "Delete Permanently"}
