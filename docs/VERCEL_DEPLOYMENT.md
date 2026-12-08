@@ -19,7 +19,7 @@ Panduan ini dirancang untuk developer maupun pengguna Vercel pertama kali agar d
 Pastikan seluruh prasyarat berikut terpenuhi sebelum mengimpor repository ke Vercel:
 
 - [ ] Kode sumber sudah di-push ke repository **GitHub** (direkomendasikan repository **Private**).
-- [ ] Project **Supabase** sudah dibuat dan seluruh **11 migrasi SQL** di `supabase/migrations/` sudah diterapkan ([docs/SUPABASE_SETUP.md](SUPABASE_SETUP.md)).
+- [ ] Project **Supabase** sudah dibuat dan seluruh **12 migrasi SQL** di `supabase/migrations/` sudah diterapkan ([docs/SUPABASE_SETUP.md](SUPABASE_SETUP.md)).
 - [ ] Akun **Administrator pertama** sudah dibuat di Supabase Auth dan didaftarkan di `public.user_profiles` dengan `role = 'administrator'` dan `status = 'active'`.
 - [ ] Kunci enkripsi Mailjet 32-byte (`MAILJET_CREDENTIAL_ENCRYPTION_KEY`) sudah dibuat menggunakan `openssl rand -base64 32` dan disimpan di Password Manager.
 - [ ] Build lokal lolos tanpa error:

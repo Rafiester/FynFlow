@@ -1,6 +1,12 @@
+import {
+  allowsLocalWorkspace,
+  loadLocalWorkspaceDataset,
+  updateLocalWorkspace,
+} from "@/services/local/local-workspace-dataset";
 import { z } from "zod";
 import {
   hierarchicalDeletionImpact,
+  withoutTimelineHierarchy,
   type TimelineDeletionSelection,
 } from "@/features/timeline/activity-deletion";
 import {
@@ -25,8 +31,10 @@ const payloadSchema = z.union([
 ]);
 
 export async function DELETE(request: Request) {
-  const auth = await requireActiveUser(["administrator", "project_manager"]);
-  if (!auth.ok)
+  const auth = allowsLocalWorkspace(request.headers)
+    ? null
+    : await requireActiveUser(["administrator", "project_manager"]);
+  if (auth && !auth.ok)
     return Response.json({ error: auth.error }, { status: auth.status });
 
   const input = payloadSchema.safeParse(await request.json().catch(() => null));
@@ -57,10 +65,13 @@ export async function DELETE(request: Request) {
   }
 
   try {
-    const admin = createSupabaseAdminClient();
-    const revision = await admin.rpc("timeline_import_revision");
-    if (revision.error) throw Error("Could not verify the workspace.");
-    const dataset = await loadSharedWorkspaceDataset(auth.supabase);
+    const admin = auth ? createSupabaseAdminClient() : null;
+    const revision = await admin?.rpc("timeline_import_revision");
+    if (revision?.error) throw Error("Could not verify the workspace.");
+    const dataset = auth
+      ? await loadSharedWorkspaceDataset(auth.supabase)
+      : await loadLocalWorkspaceDataset();
+    if (!dataset) throw Error("Workspace unavailable.");
     const impact = hierarchicalDeletionImpact(dataset, selection);
 
     if (impact.hasBlockers) {
@@ -85,9 +96,17 @@ export async function DELETE(request: Request) {
         { status: 409 }
       );
 
+    if (!admin || !auth) {
+      const saved = await updateLocalWorkspace(
+        dataset.workspaceUpdatedAt ?? null,
+        (base) => withoutTimelineHierarchy(base, selection),
+        "delete"
+      );
+      return Response.json({ workspaceUpdatedAt: saved.workspaceUpdatedAt });
+    }
     const result = await admin.rpc("delete_timeline_hierarchy", {
       actor: auth.user.id,
-      expected: revision.data,
+      expected: revision!.data,
       project_ids: impact.projects.map((p) => p.id),
       group_ids: impact.groups.map((g) => g.id),
       activity_ids: impact.activities.map((a) => a.id),

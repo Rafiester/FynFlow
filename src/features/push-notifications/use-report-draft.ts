@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReportRow } from "./model";
 import {
   discardPendingReport,
-  loadLocalReport,
   loadSharedReport,
-  saveLocalReport,
   saveSharedReport,
 } from "./report-repository";
 
@@ -16,7 +14,6 @@ type Status = {
 
 export function useReportDraft(
   period: string,
-  shared: boolean,
   userId: string,
 ) {
   const key = `${userId}:${period}`;
@@ -30,9 +27,7 @@ export function useReportDraft(
     let active = true;
     async function load() {
       try {
-        const draft = shared
-          ? await loadSharedReport(key, period)
-          : loadLocalReport(period);
+        const draft = await loadSharedReport(key, period);
         if (!active) return;
         revision.current = draft.revision;
         setRows(draft.rows);
@@ -40,7 +35,7 @@ export function useReportDraft(
         setStatus(
           result?.error
             ? { ...result, phase: "save-error" }
-            : { phase: "ready" },
+            : { phase: "ready" }
         );
       } catch {
         if (active)
@@ -54,22 +49,10 @@ export function useReportDraft(
     return () => {
       active = false;
     };
-  }, [key, period, shared, loadAttempt]);
+  }, [key, period, loadAttempt]);
 
   function write(next: ReportRow[]) {
     setRows(next);
-    if (!shared) {
-      try {
-        saveLocalReport(period, next);
-        setStatus({ phase: "saved" });
-      } catch {
-        setStatus({
-          phase: "save-error",
-          error: "Could not save to browser storage.",
-        });
-      }
-      return;
-    }
     const save = saveSharedReport(key, period, next, revision.current);
     latestSave.current = save;
     setStatus({ phase: "saving" });
@@ -84,7 +67,7 @@ export function useReportDraft(
 
   function reload() {
     latestSave.current = null;
-    if (shared) discardPendingReport(key);
+    discardPendingReport(key);
     setStatus({ phase: "loading" });
     setLoadAttempt((attempt) => attempt + 1);
   }

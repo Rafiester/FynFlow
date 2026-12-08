@@ -1,7 +1,4 @@
-import {
-  DEMO_DATASET_VERSION,
-  createInitialMockDataset,
-} from "@/data/mock-dataset";
+import { LEGACY_BROWSER_KEY } from "@/lib/persistence/workspace";
 import { makeCellKey } from "@/lib/calculations/timeline";
 import { getWeekBucketBounds } from "@/lib/utils/date";
 import { sanitizeRichTextHtml } from "@/lib/utils/sanitize-html";
@@ -34,7 +31,6 @@ import type {
   UpsertCellOverrideInput,
 } from "@/services/repositories/reporting-repository";
 
-const STORAGE_KEY = `pm-cortex:dataset:v${DEMO_DATASET_VERSION}`;
 const DEFAULT_ACTOR = "Morgan Lee (PM)";
 
 function nowIso(): string {
@@ -153,57 +149,8 @@ export function migrateDatasetStatuses(
 }
 
 export class LocalStorageMockReportingRepository implements IReportingRepository {
-  loadDataset(strict = false): ReportingDataset {
-    if (typeof window === "undefined") {
-      return createInitialMockDataset();
-    }
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return createInitialMockDataset();
-      const parsed = JSON.parse(raw) as ReportingDataset;
-      if (
-        !parsed ||
-        typeof parsed !== "object" ||
-        parsed.version !== DEMO_DATASET_VERSION ||
-        !Array.isArray(parsed.projects)
-      ) {
-        throw Error("Unrecognized local reporting dataset.");
-      }
-      return migrateDatasetStatuses(parsed);
-    } catch {
-      if (strict) throw Error("Cannot read the saved workspace. Restore a valid backup before importing.");
-      return createInitialMockDataset();
-    }
-  }
-
   getStorageRevision(): string | null {
-    return window.localStorage.getItem(STORAGE_KEY);
-  }
-
-  saveReviewedDataset(dataset: ReportingDataset, expected: string | null): void {
-    if (this.getStorageRevision() !== expected) throw Error("Local workspace changed. Review again.");
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(dataset));
-  }
-
-  saveDataset(dataset: ReportingDataset): void {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(dataset));
-    } catch {
-      // Ignore storage quota errors in demo mode
-    }
-  }
-
-  resetDataset(): ReportingDataset {
-    const fresh = createInitialMockDataset();
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.removeItem(STORAGE_KEY);
-      } catch {
-        // Ignore storage errors
-      }
-    }
-    return fresh;
+    return window.localStorage.getItem(LEGACY_BROWSER_KEY);
   }
 
   createProject(

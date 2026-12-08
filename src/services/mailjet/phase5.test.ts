@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
@@ -122,6 +122,7 @@ it("returns a sanitized terminal failure instead of completion", async () => {
 it("leaves the committed connection and snapshot unchanged after invalid replacement or a failed sync", async () => {
   const root = await mkdtemp(join(tmpdir(), "pm-cortex-mailjet-workspace-"));
   const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+  await mkdir(join(root, ".local", "workspace"), { recursive: true });
   const { localMailjet } = await import("./local-workspace");
   let failStatistics = false;
   vi.stubGlobal(

@@ -2,24 +2,7 @@ import { draftSchema, type ReportDraft, type ReportRow } from "./model";
 
 const endpoint = (period: string) =>
   `/api/workspace/push-notification-report?period=${period}`;
-const localKey = (period: string) =>
-  `pm-cortex:push-notifications:v1:${period}`;
-
 type LoadedDraft = ReportDraft & { result?: SaveResult };
-
-export function loadLocalReport(period: string): LoadedDraft {
-  const raw = localStorage.getItem(localKey(period));
-  return raw
-    ? draftSchema.parse(JSON.parse(raw))
-    : { rows: [], revision: null };
-}
-
-export function saveLocalReport(period: string, rows: ReportRow[]) {
-  localStorage.setItem(
-    localKey(period),
-    JSON.stringify({ rows, revision: null }),
-  );
-}
 
 type SaveResult = {
   revision: string | null;

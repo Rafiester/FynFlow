@@ -117,6 +117,8 @@ export async function getAuthenticatedUserContext(): Promise<AuthSessionContext>
   assertServerOnly();
   const status = getSupabaseBoundaryStatus();
   if (!status.configured) {
+    if (process.env.NODE_ENV === "production")
+      throw Error("Production workspace requires Supabase configuration.");
     return {
       authenticated: false,
       supabaseConfigured: false,

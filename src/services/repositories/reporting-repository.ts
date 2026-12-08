@@ -102,16 +102,8 @@ export interface MockConnectionTestResult {
   message: string;
 }
 
-/**
- * Persistence boundary for PM Cortex.
- * Phase 01 uses LocalStorageMockReportingRepository.
- * Phase 02+ implements SupabaseReportingRepository against Postgres + RLS
- * without rewriting UI components or domain calculation functions.
- */
+/** Workspace editing operations shared by local and Supabase persistence. */
 export interface IReportingRepository {
-  loadDataset(): ReportingDataset;
-  saveDataset(dataset: ReportingDataset): void;
-  resetDataset(): ReportingDataset;
   createProject(dataset: ReportingDataset, input: CreateProjectInput): ReportingDataset;
   renameProject(
     dataset: ReportingDataset,

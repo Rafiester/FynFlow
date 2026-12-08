@@ -1,3 +1,4 @@
+import { ReportingStoreProvider } from "@/hooks/use-reporting-store";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { AuthProvider } from "@/hooks/use-auth-context";
@@ -21,7 +22,9 @@ export default async function DashboardLayout({
 
   return (
     <AuthProvider session={session}>
-      <AppShell>{children}</AppShell>
+      <ReportingStoreProvider>
+        <AppShell>{children}</AppShell>
+      </ReportingStoreProvider>
     </AuthProvider>
   );
 }

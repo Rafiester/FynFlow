@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  commitLocalImport,
+  saveReviewedLocalEdit,
   reviewLocalWorkspace,
   useReportingStore,
 } from "@/hooks/use-reporting-store";
@@ -101,17 +101,17 @@ export function EditProjectDialog({
             throw Error("Aliases changed. Reopen this dialog.");
           }
           validateAliases(base.projects, project.id, nextAliases);
-          await commitLocalImport(
+          await saveReviewedLocalEdit(
             base,
             {
               ...base,
               projects: base.projects.map((p) =>
                 p.id === project.id
                   ? { ...p, name: trimmedName, aliases: nextAliases }
-                  : p,
+                  : p
               ),
             },
-            revision,
+            revision
           );
         }
       }
@@ -268,15 +268,15 @@ export function ProjectAliasesDialog({
           throw Error("Aliases changed. Reopen this dialog.");
         }
         validateAliases(base.projects, project.id, aliases);
-        await commitLocalImport(
+        await saveReviewedLocalEdit(
           base,
           {
             ...base,
             projects: base.projects.map((p) =>
-              p.id === project.id ? { ...p, aliases } : p,
+              p.id === project.id ? { ...p, aliases } : p
             ),
           },
-          revision,
+          revision
         );
       }
       onOpenChange(false);

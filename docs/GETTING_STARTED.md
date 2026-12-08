@@ -116,11 +116,7 @@ Untuk mencoba seluruh antarmuka FynFlow dengan cepat tanpa membuat project Supab
    ```
 3. Jalankan `npm run dev`.
 
-**Perilaku Local Demo / Mock Mode:**
-- Login otomatis dilewati oleh `src/proxy.ts`; Anda masuk langsung sebagai workspace demo lokal dengan hak akses penuh untuk pengujian UI.
-- Data Dashboard, Master Timeline, Team Workload, dan Settings disimpan di `localStorage` browser.
-- Laporan Push Notification juga disimpan di `localStorage` browser.
-- Untuk **Mailjet** pada loopback (`127.0.0.1` / `localhost`, hanya saat `NODE_ENV=development`), FynFlow menyediakan penyimpanan lokal terenkripsi di folder `.local/` (lihat Bagian 6).
+Server loopback menyimpan workspace, laporan push, dan statistik Mailjet dalam direktori data privat. Instalasi baru meminta konfirmasi untuk membuat workspace kosong. Dataset demo tidak diinisialisasi otomatis. Jika server gagal membaca data, periksa direktori dan backup sebelum mengedit.
 
 ### 5.2 Local Development dengan Supabase
 
@@ -143,16 +139,7 @@ Untuk menguji autentikasi nyata, multi-user RBAC, RLS, dan penyimpanan database 
 
 ### 5.3 Berpindah dari Data Lokal ke Supabase
 
-Jika Anda sebelumnya sudah mencatat data di LocalStorage dan ingin memindahkannya ke Supabase tanpa kehilangan riwayat:
-
-1. Aktifkan konfigurasi Supabase di `.env.local` dan masuk sebagai **Administrator**.
-2. Buka **Settings → Workspace Backup & Migration**.
-3. Klik **Export Local Backup (.json)** untuk menyimpan salinan offline (`FynFlow_Backup_YYYY-MM-DD.json`).
-4. Klik **Migrate Local Data to Supabase** (memanggil `POST /api/workspace/migrate`).
-   - Proses ini mempertahankan ID proyek, baris timeline, entri, komentar, dan manual override secara aman (`ignoreDuplicates: true`) tanpa menimpa data yang sudah ada di Supabase.
-   - FynFlow **tidak pernah** mengunggah data demo lokal secara otomatis saat startup.
-
----
+Ekspor backup lokal **sebelum** mengaktifkan Supabase. Di Supabase, administrator memilih file tersebut melalui **Settings → Data & Backup → Migrate Local Data to Supabase**. Prosedur verifikasi dan batasan migrasi ada pada [panduan pemeliharaan](MAINTENANCE.md).
 
 ## 6. Persistensi Lokal & Enkripsi Kredensial Lokal
 
@@ -164,19 +151,19 @@ FynFlow mempertahankan beberapa kunci `localStorage` legacy berawalan `pm-cortex
 |---|---|
 | `pm-cortex-ui-prefs-v1` | Preferensi tema (Light/Dark/System) dan kepadatan sidebar. |
 | `pm-cortex-remember-email` | Menyimpan alamat email login jika opsi *Remember me* aktif. |
-| `pm-cortex:dataset:v*` | Snapshot dataset demo lokal (proyek, timeline, workload, pengaturan). |
-| `pm-cortex:push-notifications:v1:<period>` | Draf laporan Push Notification lokal per periode. |
+| `pm-cortex:dataset:v*` | Salinan lama per origin; dipertahankan untuk pemulihan manual. |
+| `pm-cortex:push-notifications:v1:<period>` | Draf lama per origin; penyimpanan draf baru menggunakan server. |
 | `pm-cortex:push-notifications:period:v1:<user>` | Periode aktif terakhir pada modul Push Notification Report. |
 
 > **Penting:** Kredensial API Mailjet **tidak pernah** disimpan di `localStorage` browser.
 
 ### Penyimpanan Kredensial Mailjet Lokal Terenkripsi (`.local/`)
 
-Saat menjalankan `npm run dev` di alamat loopback (`127.0.0.1` / `localhost`) **tanpa** Supabase, modul `src/services/mailjet/local-credentials.ts` menyimpan kredensial Mailjet secara server-side di dalam folder `.local/` (diabaikan oleh Git):
+Saat menjalankan `npm run dev` di alamat loopback (`127.0.0.1` / `localhost`) **tanpa** Supabase, modul `src/services/mailjet/local-credentials.ts` menyimpan kredensial Mailjet secara server-side dalam direktori data persisten (instalasi lama memakai `.local/`):
 
-- `.local/mailjet-keys/v1.key` — Kunci acak 32-byte (`mode 0o600`, folder `0o700`) dibuat otomatis saat pertama kali menyimpan kredensial.
-- `.local/mailjet-credentials/connection.json` — Envelope ciphertext **AES-256-GCM** beserta SHA-256 scope akun.
-- `.local/mailjet-workspace/` — Snapshot kampanye dan cache kreatif lokal.
+- `mailjet-keys/v1.key` — Kunci acak 32-byte (`mode 0o600`, folder `0o700`) dibuat otomatis saat pertama kali menyimpan kredensial.
+- `mailjet-credentials/connection.json` — Envelope ciphertext **AES-256-GCM** beserta SHA-256 scope akun.
+- `mailjet/` — Snapshot kampanye dan cache kreatif lokal.
 
 Alternatifnya, untuk pengujian cepat lokal tanpa menyimpan via UI, Anda dapat mengisi `MAILJET_API_KEY` dan `MAILJET_SECRET_KEY` langsung di `.env.local` (hanya dibaca pada mode loopback lokal).
 

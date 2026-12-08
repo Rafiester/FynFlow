@@ -1,9 +1,14 @@
+import { assertWorkspace } from "@/lib/persistence/workspace";
+import { snapshotWorkspace } from "@/services/local/private-file";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   createSupabaseAdminClient,
   requireActiveUser,
 } from "@/lib/supabase/server";
-import { migrateLocalDatasetToSupabase } from "@/services/supabase/workspace-service";
+import {
+  loadSharedWorkspaceDataset,
+  migrateLocalDatasetToSupabase,
+} from "@/services/supabase/workspace-service";
 import type { ReportingDataset } from "@/types/domain";
 
 export async function POST(request: NextRequest) {
@@ -12,18 +17,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  let body: { dataset?: ReportingDataset };
+  let body: { dataset?: ReportingDataset; confirmed?: boolean };
   try {
     body = (await request.json()) as { dataset?: ReportingDataset };
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
   }
 
-  if (
-    !body.dataset ||
-    !Array.isArray(body.dataset.projects) ||
-    !Array.isArray(body.dataset.timelineRows)
-  ) {
+  try {
+    if (body.confirmed !== true) throw Error();
+    assertWorkspace(body.dataset);
+  } catch {
     return NextResponse.json(
       { error: "Valid local dataset backup JSON is required." },
       { status: 400 }
@@ -31,6 +35,11 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    await snapshotWorkspace(body.dataset, "migration-source");
+    await snapshotWorkspace(
+      await loadSharedWorkspaceDataset(auth.supabase),
+      "migration-target"
+    );
     const admin = createSupabaseAdminClient();
     const result = await migrateLocalDatasetToSupabase({
       admin,

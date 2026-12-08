@@ -86,7 +86,7 @@ export function PushNotificationReportView({
 }: {
   initialPeriod: string;
 }) {
-  const { effectiveRole, supabaseConfigured, user } = useAuthSession();
+  const { effectiveRole, user } = useAuthSession();
   const search = useSearchParams();
   const urlPeriod = periodSchema.safeParse(search.get("period")).data;
   const [showSentAt, setShowSentAt] = useState(false);
@@ -131,7 +131,6 @@ export function PushNotificationReportView({
       showStatus={showStatus}
       onToggleSentAt={() => setShowSentAt((prev) => !prev)}
       onToggleStatus={() => setShowStatus((prev) => !prev)}
-      shared={supabaseConfigured}
       userId={user?.id ?? "local"}
       editable={!isReadOnlyViewer(effectiveRole)}
     />
@@ -145,7 +144,6 @@ function PeriodReport({
   showStatus,
   onToggleSentAt,
   onToggleStatus,
-  shared,
   userId,
   editable,
 }: {
@@ -155,15 +153,10 @@ function PeriodReport({
   showStatus: boolean;
   onToggleSentAt: () => void;
   onToggleStatus: () => void;
-  shared: boolean;
   userId: string;
   editable: boolean;
 }) {
-  const { rows, status, write, reload } = useReportDraft(
-    period,
-    shared,
-    userId,
-  );
+  const { rows, status, write, reload } = useReportDraft(period, userId);
   const [paste, setPaste] = useState<PasteDialogState | null>(null);
   const [undo, setUndo] = useState<ReportRow[] | null>(null);
   const [remove, setRemove] = useState<ReportRow | null>(null);

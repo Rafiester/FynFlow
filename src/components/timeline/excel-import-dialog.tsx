@@ -23,11 +23,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/controls";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { useAuthSession } from "@/hooks/use-auth-context";
-import {
-  commitLocalImport,
-  reviewLocalWorkspace,
-  useReportingStore,
-} from "@/hooks/use-reporting-store";
+import { useReportingStore } from "@/hooks/use-reporting-store";
 import {
   defaultProjectSelection,
   importOptions,
@@ -120,6 +116,7 @@ export default function ExcelImportDialog({
   const [busy, setBusy] = useState("");
   const running = useRef(false);
   const [confirmReplacement, setConfirmReplacement] = useState(false);
+  const [undoRevision, setUndoRevision] = useState<string>();
   const [confirmUndo, setConfirmUndo] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{
@@ -187,14 +184,13 @@ export default function ExcelImportDialog({
     setBusy("Analyzing workbook…");
     setError("");
     try {
-      const local = supabaseConfigured ? null : reviewLocalWorkspace();
       const form = new FormData();
       form.set("file", selected);
       form.set("action", "review");
       const data = await submit(form);
-      setRevision(supabaseConfigured ? data.revision : local!.revision);
+      setRevision(data.revision);
       setBook(data.book);
-      const snapshot = data.base ?? local!.base;
+      const snapshot = data.base;
       setBase(snapshot);
       setOptions(
         importOptions.parse(
@@ -220,30 +216,25 @@ export default function ExcelImportDialog({
       !file ||
       !book ||
       plan.issues.length ||
-      (options.replace && !confirmReplacement)
+      (plan?.replacesSavedData && !confirmReplacement)
     )
       return;
     running.current = true;
     setBusy("Importing timeline…");
     setError("");
     try {
-      if (supabaseConfigured) {
-        const form = new FormData();
-        form.set("file", file);
-        form.set("action", "confirm");
-        form.set("revision", revision ?? "");
-        form.set("options", JSON.stringify(options));
-        form.set("fingerprint", book.fingerprint);
-        form.set("replaceConfirmed", confirmReplacement ? "yes" : "no");
-        const data = await submit(form);
-        setResult(data);
-        setStep("done");
-        await reloadWorkspace(true);
-      } else {
-        await commitLocalImport(base, plan.next, revision);
-        setResult({ batch: plan.batch, skipped: plan.skipped });
-        setStep("done");
-      }
+      const form = new FormData();
+      form.set("file", file);
+      form.set("action", "confirm");
+      form.set("revision", revision ?? "");
+      form.set("options", JSON.stringify(options));
+      form.set("fingerprint", book.fingerprint);
+      form.set("replaceConfirmed", confirmReplacement ? "yes" : "no");
+      const data = await submit(form);
+      setResult(data);
+      setUndoRevision(data.workspaceUpdatedAt);
+      setStep("done");
+      await reloadWorkspace(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save import.");
     } finally {
@@ -263,7 +254,7 @@ export default function ExcelImportDialog({
       : step === "review"
         ? "Review Import"
         : step === "confirm"
-          ? options.replace
+          ? plan?.replacesSavedData
             ? "Confirm Replacement"
             : "Confirm Import"
           : "Import Timeline";
@@ -285,7 +276,7 @@ export default function ExcelImportDialog({
       <DialogContent
         className={cn(
           "flex flex-col gap-4 overflow-hidden p-5 text-[13px] sm:p-6 [&_select]:min-w-0 [&_select]:max-w-full [&_input[type=checkbox]]:accent-primary",
-          step === "upload" ? "max-w-[500px]" : "max-h-[86dvh] max-w-2xl",
+          step === "upload" ? "max-w-[500px]" : "max-h-[86dvh] max-w-2xl"
         )}
       >
         <DialogHeader className="mb-0 shrink-0 pr-7">
@@ -356,7 +347,7 @@ export default function ExcelImportDialog({
                     ? "border-primary bg-accent/60"
                     : error
                       ? "border-error/60 bg-error/5 hover:border-error"
-                      : "border-border-strong bg-muted/30 hover:border-foreground/30 hover:bg-muted/50",
+                      : "border-border-strong bg-muted/30 hover:border-foreground/30 hover:bg-muted/50"
                 )}
               >
                 <span
@@ -364,7 +355,7 @@ export default function ExcelImportDialog({
                     "inline-flex h-9 w-9 items-center justify-center rounded-[8px] border transition-colors duration-150",
                     isDragging
                       ? "border-primary/30 bg-primary/10 text-primary"
-                      : "border-border bg-surface text-muted-foreground",
+                      : "border-border bg-surface text-muted-foreground"
                   )}
                   aria-hidden="true"
                 >
@@ -594,7 +585,7 @@ export default function ExcelImportDialog({
               <div className="divide-y divide-border/70 rounded-[8px] border border-border">
                 {[
                   ...new Set(
-                    book.activities.map((a) => a.status.trim()).filter(Boolean),
+                    book.activities.map((a) => a.status.trim()).filter(Boolean)
                   ),
                 ].map((s) => (
                   <label
@@ -862,7 +853,7 @@ export default function ExcelImportDialog({
                 : "Confirm the reviewed changes to the Excel baseline."}
             </p>
             <Counts values={plan.counts} />
-            {options.replace && (
+            {plan.replacesSavedData && (
               <label className="flex items-center gap-2 rounded-[8px] border border-error/30 bg-error/5 px-3 py-2.5 font-medium text-foreground">
                 <input
                   type="checkbox"
@@ -966,8 +957,30 @@ export default function ExcelImportDialog({
                 size="sm"
                 className="h-[34px] rounded-[7px] px-3.5 text-[13px] font-medium"
                 disabled={Boolean(plan?.issues.length) || Boolean(busy)}
-                onClick={() => {
+                onClick={async () => {
+                  if (running.current || !file || !book) return;
                   setConfirmReplacement(false);
+                  if (plan?.replacesSavedData) {
+                    running.current = true;
+                    setBusy("Saving pre-import snapshot…");
+                    try {
+                      const form = new FormData();
+                      form.set("action", "snapshot");
+                      form.set("file", file);
+                      form.set("revision", revision ?? "");
+                      form.set("fingerprint", book.fingerprint);
+                      form.set("options", JSON.stringify(options));
+                      await submit(form);
+                    } catch {
+                      setError(
+                        "Could not snapshot the reviewed workspace. Reload the preview."
+                      );
+                      return;
+                    } finally {
+                      running.current = false;
+                      setBusy("");
+                    }
+                  }
                   setStep("confirm");
                 }}
               >
@@ -988,12 +1001,14 @@ export default function ExcelImportDialog({
               </Button>
               <Button
                 size="sm"
-                variant={options.replace ? "destructive" : "default"}
+                variant={plan?.replacesSavedData ? "destructive" : "default"}
                 className="h-[34px] rounded-[7px] px-3.5 text-[13px] font-medium"
-                disabled={Boolean(busy) || (options.replace && !confirmReplacement)}
+                disabled={
+                  Boolean(busy) || (plan?.replacesSavedData && !confirmReplacement)
+                }
                 onClick={() => void confirm()}
               >
-                {options.replace ? "Confirm replacement" : "Confirm import"}
+                {plan?.replacesSavedData ? "Confirm replacement" : "Confirm import"}
               </Button>
             </>
           )}
@@ -1028,15 +1043,20 @@ export default function ExcelImportDialog({
                   running.current = true;
                   setBusy("Restoring workspace…");
                   try {
-                    await commitLocalImport(
-                      plan.next,
-                      base,
-                      JSON.stringify(plan.next),
+                    const response = await fetch(
+                      "/api/workspace/excel-import",
+                      {
+                        method: "DELETE",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ revision: undoRevision }),
+                      }
                     );
+                    if (!response.ok) throw Error("Cannot undo import.");
+                    await reloadWorkspace(true);
                     onClose();
                   } catch {
                     setError(
-                      "Workspace changed after import. Undo is unavailable.",
+                      "Workspace changed after import. Undo is unavailable."
                     );
                     setConfirmUndo(false);
                   } finally {
@@ -1059,7 +1079,7 @@ export default function ExcelImportDialog({
                   if (error && supabaseConfigured) await reloadWorkspace(true);
                   onView(
                     result.batch.details!.start,
-                    result.batch.details!.end,
+                    result.batch.details!.end
                   );
                 } catch {
                   setError("Import saved. Workspace reload failed. Retry.");

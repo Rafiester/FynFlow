@@ -19,7 +19,7 @@ Gunakan checklist berikut setiap kali menyiapkan lingkungan produksi baru atau r
 
 ### Database & Supabase
 - [ ] Project Supabase produksi dibuat di region optimal (disarankan `ap-southeast-1` / Singapore).
-- [ ] Seluruh **11 migrasi SQL** di `supabase/migrations/` telah diterapkan secara berurutan (`npx supabase db push`).
+- [ ] Seluruh **migrasi SQL** di `supabase/migrations/` telah diterapkan secara berurutan (`npx supabase db push`).
 - [ ] Verifikasi query `pg_tables` mengonfirmasi `rowsecurity = true` pada **seluruh tabel** di skema `public`.
 - [ ] Akun Administrator awal telah dibuat di Supabase Auth dan didaftarkan di `public.user_profiles` (`role = 'administrator'`, `status = 'active'`).
 - [ ] Pendaftaran publik (**Allow new users to sign up**) telah dimatikan (`OFF`) di **Authentication → Providers → Email**.
@@ -46,21 +46,29 @@ Gunakan checklist berikut setiap kali menyiapkan lingkungan produksi baru atau r
 
 ## 2. Prosedur Backup & Recovery
 
-### Backup Database Supabase (Produksi)
-1. **Backup Otomatis Supabase:** Pastikan fitur *Daily Backups* (atau *Point-in-Time Recovery* pada paket Pro/Team) aktif di **Supabase Dashboard → Database → Backups**.
-2. **Backup Manual Sebelum Migrasi Besar:**
-   ```bash
-   # Menggunakan Supabase CLI (simpan di luar repository Git!)
-   npx supabase db dump --linked -f ../fynflow_backup_$(date +%Y%m%d).sql
-   ```
-   > File `*.dump` dan `*.bak` diblokir oleh `.gitignore`, namun tetap simpan file dump di lokasi penyimpanan terenkripsi di luar folder repo.
+### Lokasi dan kepemilikan data
 
-### Backup Workspace JSON (Dari UI)
-- Administrator dapat membuka **Settings → Workspace Backup & Migration → Export Local Backup (.json)** untuk mengunduh arsip JSON (`FynFlow_Backup_YYYY-MM-DD.json`) proyek, timeline, entri, override, dan pengaturan.
+Di lokal, server Node membaca `workspace/dataset.json` (skema 2). ID proyek menghubungkan grup, aktivitas, sel Excel, pemetaan, dan override. Isi sel asli, warna, utas komentar, periode, dan identitas sumber tersimpan bersama entri. Impor Excel yang telah dikonfirmasi memiliki baseline. Edit pengguna, catatan, tautan tugas, pengurutan, visibilitas dan override tetap dapat disimpan. Sinkronisasi integrasi tidak memiliki hak mengganti baseline.
 
-### Recovery
-- **Pemulihan Database:** Pulihkan dari snapshot harian Supabase melalui **Database → Backups → Restore**.
-- **Pemulihan Kredensial Mailjet:** Jika kunci enkripsi berubah, pasang kunci baru yang valid di Vercel lalu masukkan kembali API Key & Secret Key Mailjet melalui **Integration Center → Mailjet → Update Credentials** (seluruh data kampanye lama tetap tersimpan).
+`WORKSPACE_DATA_DIR` memilih direktori persisten absolut yang sudah ada. Untuk instalasi lama, tanpa variabel ini server tetap memakai `.local/` jika ada penyimpanan lama. Instalasi lokal baru menggunakan `~/.local/share/reporting-workspace/v1/`. Laporan push baru memakai `push-notifications/v1/YYYY-MM.json`. Statistik kampanye dan cache kreatif memakai `mailjet/`. Identitas teknis dan AAD enkripsi lama tetap berlaku setelah perubahan merek.
+
+### Backup, pemulihan dan pemindahan direktori
+
+1. Hentikan pengeditan dan sinkronisasi selama pengambilan salinan. Di **Settings → Data & Backup → Export Workspace Backup**, unduh JSON ke lokasi privat di luar Git. Periksa `createdAt`, `schemaVersion`, `counts`, hubungan proyek–grup–aktivitas, `pushReports` dan `mailjet`. Ekspor memuat pengaturan workspace, statistik serta periode laporan. Preferensi tampilan perangkat, kredensial, cache HTML kreatif, akun Auth dan kunci enkripsi berada di luar cakupan ekspor ini.
+2. Untuk salinan fisik lengkap, hentikan server lokal lalu salin direktori yang ada berikut dengan izin aslinya: `workspace/`, `push-notifications/`, `backups/`, `mailjet/` dan `mailjet-credentials/`. Simpan `mailjet-keys/v1.key` terpisah di penyimpanan rahasia. Direktori privat menggunakan izin 0700, berkas privat 0600. Catat dan bandingkan SHA-256 setiap berkas sumber dan salinannya. Jangan menaruh seluruh checkout atau `.env.local` di dalam backup JSON.
+3. Untuk menguji pemulihan JSON, jalankan `node scripts/restore-workspace.mjs /path/backup.json /path/direktori-baru`. Direktori induk harus sudah ada. Perintah membuat tujuan baru, memverifikasi hitungan dan membaca ulang berkas. Tujuan yang sudah ada ditolak. Snapshot pra-impor hanya memulihkan dataset timeline. Untuk membuka kampanye terenkripsi dari salinan fisik, pasang kembali pasangan record dan kunci asli dengan izin privat. Simpan sumber lama sampai verifikasi selesai.
+4. Uji salinan melalui checkout terpisah dengan `WORKSPACE_DATA_DIR` menunjuk ke salinan. Jalankan `npm run dev`, periksa proyek, ID, periode, warna, komentar, pemetaan, pengaturan dan jumlah laporan. Ulangi setelah restart. Ganti konfigurasi aktif hanya setelah pemilik menyetujui hasil. Jika direktori lama masih berisi data, pemilihan lokasi yang kehilangan komponen lama ditolak.
+5. Untuk penggantian Excel, unggah dan periksa pratinjau, pilihan proyek/alias, periode dan dampak. Server menyimpan snapshot di `backups/` sebelum konfirmasi penggantian, membaca ulang workbook saat konfirmasi, lalu memeriksa revisi. Penyimpanan lokal memakai berkas sementara dan rename atomik; Supabase memakai RPC transaksional. Jika snapshot gagal atau revisi berubah, ulangi pratinjau. Setelah proses terputus, periksa salinan terakhir; hapus direktori kunci `*.lock` yang tertinggal hanya setelah memastikan seluruh penulis berhenti.
+
+### Supabase dan VPS Altare.gg
+
+Produksi memerlukan `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, serta `SUPABASE_SECRET_KEY` (atau `SUPABASE_SERVICE_ROLE_KEY` server-only untuk operasi administratif). Atur `NEXT_PUBLIC_APP_URL` dan URL callback Auth sesuai domain. Mailjet memerlukan `MAILJET_CREDENTIAL_ENCRYPTION_KEY` base64 32 byte. Pertahankan kunci dan versi lama dalam pengelola rahasia saat rotasi. Kunci baru tidak dapat mendekripsi ciphertext lama.
+
+Sediakan volume persisten terpisah dari direktori rilis dan `.next`; pasang volume tersebut ke `WORKSPACE_DATA_DIR` untuk snapshot pra-impor dan pra-migrasi. Gunakan akun layanan dengan akses terbatas. Saat memakai kontainer, mount volume ke lokasi yang sama setiap kali kontainer diganti. Berkas lokal pengembangan tidak menjadi sumber data produksi. Setelah rebuild atau restart, produksi membaca Supabase; tanpa konfigurasi valid akses workspace ditutup.
+
+Sebelum berpindah lingkungan, ekspor pada server lokal. Uji seluruh migrasi SQL pada staging. Sebagai administrator aktif pilih backup JSON lewat **Migrate Local Data to Supabase**, periksa hitungan lalu konfirmasi. Snapshot sumber dan tujuan dibuat di volume persisten. RPC mempertahankan ID, membandingkan kolom yang dipetakan, melewati baris identik, dan membatalkan transaksi jika ID atau data bertentangan. Verifikasi ekspor tujuan dan hubungan antar-record sebelum beralih. Workspace kosong memerlukan tindakan eksplisit. Statistik Mailjet, cache kreatif, kredensial, dan laporan push mempunyai penyimpanan tersendiri; migrasi timeline tidak memindahkannya ke tabel produksi.
+
+Satu proyek Supabase melayani satu workspace organisasi (`default`). Lakukan uji login, peran, RLS, pemulihan database dan konfigurasi volume pada staging sebelum go-live. Backup database lengkap juga diperlukan untuk akun, histori integrasi dan cache kreatif. Salinan pada satu disk melindungi dari salah impor, tetapi kerusakan disk memerlukan salinan independen.
 
 ---
 

@@ -15,10 +15,8 @@ import {
   activityDeletionImpact,
   hierarchicalDeletionImpact,
   type TimelineDeletionSelection,
-  withoutActivities,
-  withoutTimelineHierarchy,
 } from "@/features/timeline/activity-deletion";
-import { createInitialMockDataset } from "@/data/mock-dataset";
+import { assertWorkspace, emptyWorkspace } from "@/lib/persistence/workspace";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
 import { mockReportingRepository } from "@/services/mock/mock-reporting-repository";
 import type {
@@ -38,7 +36,7 @@ import type {
   TaskMapping,
 } from "@/types/domain";
 
-const SERVER_SNAPSHOT: ReportingDataset = createInitialMockDataset();
+const SERVER_SNAPSHOT: ReportingDataset = emptyWorkspace();
 let clientSnapshot: ReportingDataset | null = null;
 const storeListeners = new Set<() => void>();
 
@@ -75,20 +73,7 @@ function savePersonalUiPrefs(appearance: AppSettings["appearance"]): void {
 }
 
 function getClientDatasetSnapshot(): ReportingDataset {
-  if (clientSnapshot === null) {
-    const base = mockReportingRepository.loadDataset();
-    const prefs = loadPersonalUiPrefs();
-    clientSnapshot = prefs
-      ? {
-          ...base,
-          settings: {
-            ...base.settings,
-            appearance: { ...base.settings.appearance, ...prefs },
-          },
-        }
-      : base;
-  }
-  return clientSnapshot;
+  return clientSnapshot ?? SERVER_SNAPSHOT;
 }
 
 function getServerDatasetSnapshot(): ReportingDataset {
@@ -102,58 +87,54 @@ function setClientDataset(next: ReportingDataset): void {
   }
 }
 
+let writable = false;
+let pendingWrites = 0;
+let writes: Promise<void> = Promise.resolve();
+let revision: string | null = null;
+let storedAppearance: AppSettings["appearance"] | undefined;
+
 export function reviewLocalWorkspace() {
-  if (getSupabaseBoundaryStatus().configured) throw Error("Shared workspace requires server review.");
-  const revision = mockReportingRepository.getStorageRevision();
-  if (revision === null) return {base:getClientDatasetSnapshot(),revision};
-  const latest = mockReportingRepository.loadDataset(true);
-  const prefs=loadPersonalUiPrefs();
-  const base=prefs ? {...latest,settings:{...latest.settings,appearance:{...latest.settings.appearance,...prefs}}} : latest;
-  setClientDataset(base);
-  return {base,revision};
+  if (getSupabaseBoundaryStatus().configured || !writable || pendingWrites)
+    throw Error("Wait for the local workspace to finish loading or saving.");
+  return { base: getClientDatasetSnapshot(), revision };
 }
 
-const LOCAL_BACKUP_KEY = "pm-cortex:dataset:v2:backup-pre-restore";
-
-function backupBrowserDatasetOnce(): void {
-  if (typeof window === "undefined") return;
-  try {
-    if (window.localStorage.getItem(LOCAL_BACKUP_KEY)) return;
-    const existing = mockReportingRepository.getStorageRevision();
-    if (existing) {
-      window.localStorage.setItem(LOCAL_BACKUP_KEY, existing);
-    }
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-async function persistLocalWorkspaceFile(dataset: ReportingDataset): Promise<void> {
-  if (getSupabaseBoundaryStatus().configured) return;
-  try {
-    await fetch("/api/workspace/dataset", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dataset }),
-    });
-  } catch {
-    // Keep browser localStorage authoritative if local server sync is unavailable
-  }
-}
-
-export async function commitLocalImport(base: ReportingDataset, next: ReportingDataset, expected: string | null) {
-  if (getSupabaseBoundaryStatus().configured) throw Error("Shared workspace requires server confirmation.");
-  await navigator.locks.request("pm-cortex-workspace-import", async () => {
-    if (getClientDatasetSnapshot() !== base) throw Error("Local workspace changed. Review again.");
-    mockReportingRepository.saveReviewedDataset(next, expected);
-    setClientDataset(next);
-    await persistLocalWorkspaceFile(next);
+async function saveWorkspace(next: ReportingDataset, expected: string | null) {
+  const response = await fetch("/api/workspace/dataset", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      dataset: {
+        ...next,
+        settings: { ...next.settings, appearance: storedAppearance ?? next.settings.appearance },
+      },
+      expectedWorkspaceUpdatedAt: expected,
+    }),
   });
+  const result = await response.json();
+  if (!response.ok || !(result.revision ?? result.workspaceUpdatedAt))
+    throw Error(result.error ?? "Workspace save failed.");
+  return (result.revision ?? result.workspaceUpdatedAt) as string;
 }
 
-const subscribeNoop = () => () => {};
-const getHydratedClient = () => true;
-const getHydratedServer = () => false;
+export async function saveReviewedLocalEdit(
+  base: ReportingDataset,
+  next: ReportingDataset,
+  expected: string | null
+) {
+  const current = reviewLocalWorkspace();
+  if (current.base !== base || current.revision !== expected)
+    throw Error("Workspace changed. Review again.");
+  writable = false;
+  pendingWrites++;
+  try {
+    revision = await saveWorkspace(next, expected);
+    setClientDataset({ ...next, workspaceUpdatedAt: revision });
+  } finally {
+    pendingWrites--;
+    writable = true;
+  }
+}
 
 interface ReportingStoreValue {
   dataset: ReportingDataset;
@@ -207,10 +188,8 @@ interface ReportingStoreValue {
   toggleTaskMapping: (mappingId: string) => void;
   simulateSync: (projectId?: string) => Promise<SyncLog>;
   updateSettings: (updater: (prev: AppSettings) => AppSettings) => void;
-  resetDemoData: () => void;
   testMockConnection: (klaarinProjectId: number) => MockConnectionTestResult;
   reloadWorkspace: (strict?: boolean) => Promise<void>;
-  getLocalBackupDataset: () => ReportingDataset;
 }
 
 const ReportingStoreContext = createContext<ReportingStoreValue | null>(null);
@@ -238,57 +217,98 @@ export function ReportingStoreProvider({
     getClientDatasetSnapshot,
     getServerDatasetSnapshot
   );
-  const isHydrated = useSyncExternalStore(
-    subscribeNoop,
-    getHydratedClient,
-    getHydratedServer
-  );
+  const [state, setState] = useState<
+    "loading" | "ready" | "empty-shared" | "new-local" | "error"
+  >("loading");
+  const [storageError, setStorageError] = useState("");
+  const isHydrated = state === "ready";
   const [isGlobalSyncing, setIsGlobalSyncing] = useState(false);
   const [syncingProjectIds, setSyncingProjectIds] = useState<string[]>([]);
   const isSyncing = isGlobalSyncing || syncingProjectIds.length > 0;
   const [lastSyncBanner, setLastSyncBanner] = useState<string | null>(null);
   const remoteActiveRef = useRef(false);
 
-  const reloadWorkspace = useCallback(async (strict = false) => {
-    const supabaseConfigured = getSupabaseBoundaryStatus().configured;
+  const acceptedEmpty = useRef(false);
+  const loadSequence = useRef(0);
+  const reloadWorkspace = useCallback(async (strict = false, signal?: AbortSignal) => {
+    if (pendingWrites) throw Error("Wait for pending saves before reloading.");
+    const attempt = ++loadSequence.current;
+    writable = false;
     try {
-      const res = await fetch("/api/workspace/dataset", { cache: "no-store" });
-      if (!res.ok) {
-        if (supabaseConfigured) throw Error("Workspace reload failed.");
+      const response = await fetch("/api/workspace/dataset", {
+        cache: "no-store", signal,
+      });
+      if (!response.ok)
+        throw Error(
+          "Workspace storage unavailable. Check the server and retry."
+        );
+      const payload = await response.json();
+      if (signal?.aborted || attempt !== loadSequence.current) return;
+      const base = payload.dataset;
+      if (base === null && payload.source === "local_file") {
+        if (mockReportingRepository.getStorageRevision())
+          throw Error(
+            "A browser workspace exists but the server file is missing. Recover the saved workspace before editing."
+          );
+        setState("new-local");
         return;
       }
-      const payload = (await res.json()) as {
-        dataset?: ReportingDataset | null;
-      };
-      if (!payload.dataset) {
-        if (supabaseConfigured) throw Error("Workspace data missing.");
-        return;
-      }
+      assertWorkspace(base);
+      revision = payload.revision ?? base.workspaceUpdatedAt ?? null;
+      storedAppearance = base.settings.appearance;
+      remoteActiveRef.current = getSupabaseBoundaryStatus().configured;
       const prefs = loadPersonalUiPrefs();
-      const merged: ReportingDataset = prefs
-        ? {
-            ...payload.dataset,
-            settings: {
-              ...payload.dataset.settings,
-              appearance: { ...payload.dataset.settings.appearance, ...prefs },
-            },
-          }
-        : payload.dataset;
-      if (supabaseConfigured) {
-        remoteActiveRef.current = true;
+      setClientDataset(
+        prefs
+          ? {
+              ...base,
+              settings: {
+                ...base.settings,
+                appearance: { ...base.settings.appearance, ...prefs },
+              },
+            }
+          : base
+      );
+      if (
+        remoteActiveRef.current &&
+        !base.projects.length &&
+        !base.timelineEntries.length &&
+        !acceptedEmpty.current
+      ) {
+        setState("empty-shared");
       } else {
-        backupBrowserDatasetOnce();
-        mockReportingRepository.saveDataset(merged);
+        writable = true;
+        setState("ready");
       }
-      setClientDataset(merged);
     } catch (error) {
+      if (signal?.aborted || attempt !== loadSequence.current) return;
+      setStorageError(
+        error instanceof Error ? error.message : "Workspace load failed."
+      );
+      setState("error");
       if (strict) throw error;
-      // Preserve existing state on transient network failure
     }
   }, []);
 
   useEffect(() => {
-    void reloadWorkspace();
+    const warn = (event: BeforeUnloadEvent) => {
+      if (pendingWrites) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void Promise.resolve().then(() => {
+      if (!controller.signal.aborted) return reloadWorkspace(false, controller.signal);
+    });
+    return () => {
+      controller.abort();
+      writable = false;
+    };
   }, [reloadWorkspace]);
 
   // Sync theme class on <html>
@@ -315,62 +335,31 @@ export function ReportingStoreProvider({
 
   const mutate = useCallback(
     (updater: (current: ReportingDataset) => ReportingDataset) => {
+      if (!writable) throw Error("Workspace is unavailable for edits.");
       const current = getClientDatasetSnapshot();
       const next = updater(current);
-      savePersonalUiPrefs(next.settings.appearance);
-
-      if (remoteActiveRef.current && getSupabaseBoundaryStatus().configured) {
-        setClientDataset(next);
-        void (async () => {
-          try {
-            const res = await fetch("/api/workspace/dataset", {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                dataset: next,
-                expectedWorkspaceUpdatedAt: current.workspaceUpdatedAt,
-              }),
-            });
-            if (res.status === 409) {
-              setLastSyncBanner(
-                "Another user modified shared workspace data. Reloading latest data."
-              );
-              await reloadWorkspace();
-              return;
-            }
-            if (!res.ok) {
-              const errData = (await res.json().catch(() => ({}))) as {
-                error?: string;
-              };
-              setLastSyncBanner(
-                errData.error ?? "Unable to save shared workspace changes."
-              );
-              await reloadWorkspace();
-              return;
-            }
-            const okData = (await res.json()) as {
-              workspaceUpdatedAt?: string;
-            };
-            if (okData.workspaceUpdatedAt) {
-              setClientDataset({
-                ...getClientDatasetSnapshot(),
-                workspaceUpdatedAt: okData.workspaceUpdatedAt,
-              });
-            }
-          } catch {
-            setLastSyncBanner(
-              "Network error while saving workspace changes. Please retry."
-            );
-          }
-        })();
-        return;
-      }
-
-      mockReportingRepository.saveDataset(next);
+      if (next === current) return;
       setClientDataset(next);
-      void persistLocalWorkspaceFile(next);
+      pendingWrites++;
+      writes = writes
+        .then(async () => {
+          if (!writable) return;
+          revision = await saveWorkspace(next, revision);
+          if (!remoteActiveRef.current && getClientDatasetSnapshot() === next)
+            setClientDataset({ ...next, workspaceUpdatedAt: revision });
+        })
+        .catch((error) => {
+          writable = false;
+          setStorageError(
+            error instanceof Error ? error.message : "Workspace save failed."
+          );
+          setState("error");
+        })
+        .finally(() => {
+          pendingWrites--;
+        });
     },
-    [reloadWorkspace]
+    []
   );
 
   const createProject = useCallback(
@@ -493,7 +482,7 @@ export function ReportingStoreProvider({
 
   const deleteTimelineHierarchy = useCallback(
     async (selection: TimelineDeletionSelection, reviewedImpact: string) => {
-      if (getSupabaseBoundaryStatus().configured) {
+      if (!writable || pendingWrites) throw Error("Wait for workspace saves.");
         const response = await fetch("/api/workspace/activities", {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
@@ -504,64 +493,32 @@ export function ReportingStoreProvider({
           if (response.status === 409) await reloadWorkspace();
           throw Error(result.error ?? "Could not complete deletion.");
         }
-        const latest = getClientDatasetSnapshot();
-        setClientDataset({
-          ...withoutTimelineHierarchy(latest, selection),
-          workspaceUpdatedAt:
-            result.workspaceUpdatedAt ?? latest.workspaceUpdatedAt,
-        });
         await reloadWorkspace();
-        return;
-      }
-      const { base, revision } = reviewLocalWorkspace();
-      const impact = hierarchicalDeletionImpact(base, selection);
-      if (impact.hasBlockers) {
-        const blocked =
-          impact.projects.find((p) => p.blockers.length)?.blockers[0] ??
-          impact.groups.find((g) => g.blockers.length)?.blockers[0] ??
-          impact.activities.find((a) => a.blockers.length)?.blockers[0] ??
-          "Selection contains protected records.";
-        throw Error(blocked);
-      }
-      if (impact.isEmpty || JSON.stringify(impact) !== reviewedImpact)
-        throw Error("The deletion impact changed. Review the updated selection.");
-      await commitLocalImport(
-        base,
-        withoutTimelineHierarchy(base, selection),
-        revision
-      );
     },
     [reloadWorkspace]
   );
 
-  const deleteActivities = useCallback(async (ids: string[], reviewedImpact: string) => {
-    if (getSupabaseBoundaryStatus().configured) {
-      const response = await fetch("/api/workspace/activities", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids, reviewedImpact }),
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        if (response.status === 409) await reloadWorkspace();
-        throw Error(result.error ?? "Could not delete activities.");
-      }
-      const latest = getClientDatasetSnapshot();
-      setClientDataset({
-        ...withoutActivities(latest, ids),
-        workspaceUpdatedAt: result.workspaceUpdatedAt ?? latest.workspaceUpdatedAt,
-      });
-      await reloadWorkspace();
-      return;
-    }
-    const { base, revision } = reviewLocalWorkspace();
-    const impact = activityDeletionImpact(base, ids);
-    const blocked = impact.find(activity => activity.blockers.length);
-    if (blocked) throw Error(blocked.blockers.join(" "));
-    if (!impact.length || JSON.stringify(impact) !== reviewedImpact)
-      throw Error("The deletion impact changed. Review the updated selection.");
-    await commitLocalImport(base, withoutActivities(base, ids), revision);
-  }, [reloadWorkspace]);
+  const deleteActivities = useCallback(
+    async (ids: string[], reviewedImpact: string) => {
+      if (
+        JSON.stringify(
+          activityDeletionImpact(getClientDatasetSnapshot(), ids)
+        ) !== reviewedImpact
+      )
+        throw Error("Deletion impact changed. Review again.");
+      await deleteTimelineHierarchy(
+        { projectIds: [], groupIds: [], activityIds: ids },
+        JSON.stringify(
+          hierarchicalDeletionImpact(getClientDatasetSnapshot(), {
+            projectIds: [],
+            groupIds: [],
+            activityIds: ids,
+          })
+        )
+      );
+    },
+    [deleteTimelineHierarchy]
+  );
 
   const upsertManualOverride = useCallback(
     (input: UpsertCellOverrideInput) =>
@@ -681,8 +638,12 @@ export function ReportingStoreProvider({
         await new Promise((resolve) => setTimeout(resolve, 420));
         const current = getClientDatasetSnapshot();
         const result = mockReportingRepository.simulateSync(current, projectId);
-        mockReportingRepository.saveDataset(result.dataset);
-        setClientDataset(result.dataset);
+        if (remoteActiveRef.current) {
+          // Existing shared simulation is a preview. Its result never replaces database records.
+          setLastSyncBanner(result.log.message);
+          return result.log;
+        }
+        mutate(() => result.dataset);
         setLastSyncBanner(result.log.message);
         return result.log;
       } finally {
@@ -693,7 +654,7 @@ export function ReportingStoreProvider({
         }
       }
     },
-    [isGlobalSyncing, syncingProjectIds]
+    [isGlobalSyncing, syncingProjectIds, mutate]
   );
 
   const updateSettings = useCallback(
@@ -701,6 +662,7 @@ export function ReportingStoreProvider({
       const current = getClientDatasetSnapshot();
       const nextSettings = updater(current.settings);
       savePersonalUiPrefs(nextSettings.appearance);
+      if (!remoteActiveRef.current && current.settings.appearance !== nextSettings.appearance) storedAppearance = nextSettings.appearance;
 
       // Personal appearance preferences remain local per user/device without requiring Admin DB write
       const appearanceOnlyChanged =
@@ -719,17 +681,6 @@ export function ReportingStoreProvider({
     },
     [mutate]
   );
-
-  const getLocalBackupDataset = useCallback(
-    () => mockReportingRepository.loadDataset(),
-    []
-  );
-
-  const resetDemoData = useCallback(() => {
-    const fresh = mockReportingRepository.resetDataset();
-    setClientDataset(fresh);
-    setLastSyncBanner("Demo data restored to initial baseline.");
-  }, []);
 
   const testMockConnection = useCallback(
     (klaarinProjectId: number) =>
@@ -782,10 +733,8 @@ export function ReportingStoreProvider({
       toggleTaskMapping,
       simulateSync,
       updateSettings,
-      resetDemoData,
       testMockConnection,
       reloadWorkspace,
-      getLocalBackupDataset,
     }),
     [
       dataset,
@@ -829,17 +778,68 @@ export function ReportingStoreProvider({
       toggleTaskMapping,
       simulateSync,
       updateSettings,
-      resetDemoData,
       testMockConnection,
       reloadWorkspace,
-      getLocalBackupDataset,
     ]
   );
 
   return (
     <QueryClientProvider client={queryClient}>
       <ReportingStoreContext.Provider value={value}>
-        {children}
+        {state === "ready" ? (
+          children
+        ) : (
+          <main className="p-6" role="status">
+            {state === "loading" ? (
+              "Loading saved workspace…"
+            ) : state === "new-local" ? (
+              <>
+                This storage directory contains no workspace. Restore a backup
+                or{" "}
+                <button
+                  onClick={async () => {
+                    try {
+                      const res = await fetch("/api/workspace/dataset", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ initialize: true }),
+                      });
+                      if (!res.ok) throw Error();
+                      await reloadWorkspace();
+                    } catch {
+                      setStorageError(
+                        "Could not initialize workspace. Check storage and reload."
+                      );
+                      setState("error");
+                    }
+                  }}
+                >
+                  Create an empty workspace
+                </button>
+              </>
+            ) : state === "empty-shared" ? (
+              <>
+                This Supabase workspace has no saved reporting records. Your
+                local data is still stored separately.{" "}
+                <button
+                  onClick={() => {
+                    acceptedEmpty.current = true;
+                    void reloadWorkspace();
+                  }}
+                >
+                  Open empty workspace
+                </button>
+              </>
+            ) : (
+              <>
+                {storageError}{" "}
+                <button onClick={() => void reloadWorkspace()}>
+                  Reload workspace
+                </button>
+              </>
+            )}
+          </main>
+        )}
       </ReportingStoreContext.Provider>
     </QueryClientProvider>
   );

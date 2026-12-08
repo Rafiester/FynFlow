@@ -649,6 +649,7 @@ export function planImport(
     ambiguous,
     skipped,
     removals,
+    replacesSavedData: options.replace || counts.cellsUpdated > 0 || removals.length > 0,
     scope: { projectIds: [...selectedProjects], periods: book.periods },
     projectNames: [...selectedProjects].map((id) => resolvedProjects.get(id)!),
   };

@@ -84,7 +84,7 @@ Panduan praktis pemecahan masalah umum untuk pengembangan lokal, konfigurasi Sup
 - **Kemungkinan Penyebab:** File migrasi di `supabase/migrations/` dijalankan tidak berurutan, atau migrasi kedua dijalankan sebelum migrasi pertama.
 - **Langkah Penyelesaian:**
   1. Periksa status migrasi dengan `npx supabase migration list`.
-  2. Jalankan seluruh 11 file tepat sesuai urutan kronologis pada [docs/SUPABASE_SETUP.md](SUPABASE_SETUP.md#3-inisialisasi-database--penerapan-11-migrasi).
+  2. Jalankan seluruh 12 file tepat sesuai urutan kronologis pada [docs/SUPABASE_SETUP.md](SUPABASE_SETUP.md#3-inisialisasi-database--penerapan-12-migrasi).
   3. Jika memakai SQL Editor manual pada database baru yang rusak setengah jalan, bersihkan skema di lingkungan dev/staging lalu jalankan `npx supabase db push` dari awal.
 
 ---
@@ -216,7 +216,7 @@ Panduan praktis pemecahan masalah umum untuk pengembangan lokal, konfigurasi Sup
 
 - **Gejala:** Fitur berfungsi di `http://localhost:3000` tetapi error di URL Vercel.
 - **Kemungkinan Penyebab:**
-  1. Di lokal memakai mode demo tanpa Supabase / penyimpanan `.local/`, sedangkan di produksi membutuhkan **Supabase + 11 migrasi + `MAILJET_CREDENTIAL_ENCRYPTION_KEY`**.
+  1. Di lokal memakai mode demo tanpa Supabase / penyimpanan `.local/`, sedangkan di produksi membutuhkan **Supabase + 12 migrasi + `MAILJET_CREDENTIAL_ENCRYPTION_KEY`**.
   2. Environment variable baru ditambahkan di `.env.local` tetapi lupa ditambahkan ke **Vercel Environment Variables** (atau lupa **Redeploy**).
   3. Domain produksi belum didaftarkan di **Supabase Auth → Redirect URLs** dan `NEXT_PUBLIC_APP_URL`.
 - **Langkah Penyelesaian:** Cocokkan konfigurasi produksi baris demi baris menggunakan checklist di [docs/MAINTENANCE.md](MAINTENANCE.md#1-checklist-deployment-produksi).

@@ -1,12 +1,17 @@
+import { assertWorkspace } from "@/lib/persistence/workspace";
+import { WorkspaceConflict } from "@/services/local/private-file";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireActiveUser } from "@/lib/supabase/server";
 import {
   allowsLocalWorkspace,
   loadLocalWorkspaceDataset,
-  saveLocalWorkspaceDataset,
+  updateLocalWorkspace,
+  initializeLocalWorkspace,
+  protectExcelEntries,
 } from "@/services/local/local-workspace-dataset";
 import {
   loadSharedWorkspaceDataset,
+  sharedRevision,
   saveSharedWorkspaceDataset,
 } from "@/services/supabase/workspace-service";
 import type { ReportingDataset } from "@/types/domain";
@@ -38,8 +43,11 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const revision = await sharedRevision(auth.supabase);
     const dataset = await loadSharedWorkspaceDataset(auth.supabase);
-    return NextResponse.json({ dataset });
+    if (revision !== (await sharedRevision(auth.supabase)))
+      throw Error("Workspace changed during loading. Retry.");
+    return NextResponse.json({ dataset, revision });
   } catch (err) {
     return NextResponse.json(
       {
@@ -75,7 +83,9 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
   }
 
-  if (!body.dataset || !Array.isArray(body.dataset.projects)) {
+  try {
+    assertWorkspace(body.dataset);
+  } catch {
     return NextResponse.json(
       { error: "Valid reporting dataset is required." },
       { status: 400 }
@@ -84,7 +94,13 @@ export async function PUT(request: NextRequest) {
 
   if (isLocalWorkspace) {
     try {
-      const saved = await saveLocalWorkspaceDataset(body.dataset);
+      if (!Object.hasOwn(body, "expectedWorkspaceUpdatedAt"))
+        throw new WorkspaceConflict("A reviewed revision is required.");
+      const next = body.dataset;
+      const saved = await updateLocalWorkspace(
+        body.expectedWorkspaceUpdatedAt ?? null,
+        () => next
+      );
       return NextResponse.json({
         workspaceUpdatedAt: saved.workspaceUpdatedAt,
       });
@@ -96,26 +112,55 @@ export async function PUT(request: NextRequest) {
               ? err.message
               : "Failed to save local workspace dataset.",
         },
-        { status: 500 }
+        { status: err instanceof WorkspaceConflict ? 409 : 500 }
       );
     }
   }
 
-  const result = await saveSharedWorkspaceDataset({
-    supabase: auth!.supabase,
-    dataset: body.dataset,
-    user: auth!.user,
-    expectedWorkspaceUpdatedAt: body.expectedWorkspaceUpdatedAt,
-  });
-
-  if (!result.ok) {
+  try {
+    const db = auth!.supabase;
+    const expected = body.expectedWorkspaceUpdatedAt;
+    if (!expected || expected !== (await sharedRevision(db)))
+      throw Error("Workspace changed. Reload before editing.");
+    const current = await loadSharedWorkspaceDataset(db);
+    protectExcelEntries(current, body.dataset);
+    const revision = await saveSharedWorkspaceDataset(
+      db,
+      current,
+      body.dataset,
+      expected,
+      auth!.user
+    );
+    return NextResponse.json({ revision });
+  } catch (error) {
     return NextResponse.json(
-      { error: result.error },
-      { status: result.status }
+      {
+        error:
+          error instanceof Error ? error.message : "Could not save workspace.",
+      },
+      { status: 409 }
     );
   }
+}
 
-  return NextResponse.json({
-    workspaceUpdatedAt: result.workspaceUpdatedAt,
-  });
+export async function POST(request: NextRequest) {
+  if (!allowsLocalWorkspace(request.headers))
+    return NextResponse.json(
+      { error: "Local initialization unavailable." },
+      { status: 403 }
+    );
+  if ((await request.json().catch(() => null))?.initialize !== true)
+    return NextResponse.json(
+      { error: "Confirm initialization." },
+      { status: 400 }
+    );
+  try {
+    await initializeLocalWorkspace();
+    return NextResponse.json({ created: true });
+  } catch {
+    return NextResponse.json(
+      { error: "Existing workspace or recovery required." },
+      { status: 409 }
+    );
+  }
 }

@@ -25,7 +25,7 @@ flowchart TB
     ExportEngine["Browser Export Engine (ExcelJS / html2canvas / Canvas / JSZip / PptxGenJS)"]
   end
 
-  subgraph Server["Next.js 16 App Router (Node.js Runtime di Vercel)"]
+  subgraph Server["Next.js 16 App Router (Node.js Runtime)"]
     Proxy["src/proxy.ts (Session Refresh & Route Guard)"]
     API["API Routes (/api/workspace/* & /api/admin/*)"]
     MailjetSvc["Mailjet Service (Client, AES-256-GCM, HTML Sanitizer, SSE Stream)"]
@@ -219,10 +219,10 @@ flowchart LR
 
 | Endpoint | Metode | Fungsi Utama |
 |---|---|---|
-| `/api/workspace/dataset` | `GET`, `PUT` | Memuat & menyimpan dataset workspace bersama (Supabase). |
+| `/api/workspace/dataset` | `GET`, `PUT`, `POST` | Memuat dan menyimpan dataset lokal atau Supabase. POST membuat workspace lokal kosong dengan konfirmasi. |
 | `/api/workspace/excel-import` | `POST` | Validasi & impor workbook Excel Master Timeline secara transaksional. |
 | `/api/workspace/activities` | `DELETE` | Penghapusan hierarkis (Project / Group / Activity) via RPC `delete_timeline_hierarchy` dengan pengecekan dependensi terlindungi. |
-| `/api/workspace/migrate` | `POST` | Migrasi terkontrol satu kali dari backup/LocalStorage ke Supabase (*Admin only*). |
+| `/api/workspace/migrate` | `POST` | Migrasi terkontrol satu kali dari backup JSON terpilih ke Supabase (*Admin only*). |
 | `/api/workspace/push-notification-report` | `GET`, `PUT` | Membaca & menyimpan laporan Push Notification per periode. |
 | `/api/workspace/mailjet` | `GET`, `POST` | Status, daftar kampanye, sanitasi kreatif, SSE stream progres, test/save/disconnect kredensial, dan sinkronisasi manual Mailjet (`maxDuration = 300`). |
 | `/api/admin/users` | `GET`, `POST` | Daftar pengguna dan kirim undangan pengguna baru (*Admin only*). |
@@ -232,10 +232,10 @@ flowchart LR
 
 ## 8. Perilaku Lokal vs Produksi
 
-| Aspek | Mode Lokal Tanpa Supabase | Mode Supabase / Produksi (Vercel) |
+| Aspek | Mode Lokal Tanpa Supabase | Mode Supabase / Produksi |
 |---|---|---|
 | **Autentikasi** | Dilewati otomatis oleh `src/proxy.ts` | Wajib login via Supabase Auth + verifikasi `user_profiles` |
-| **Penyimpanan Workspace** | Browser `localStorage` (`LocalStorageMockReportingRepository`) | Supabase PostgreSQL + RLS + RPC transaksional |
+| **Penyimpanan Workspace** | Berkas JSON privat di server, revisi dan penulisan atomik | Supabase PostgreSQL + RLS + RPC transaksional |
 | **Kredensial Mailjet** | `.local/mailjet-credentials/connection.json` (AES-256-GCM) atau `.env.local` (hanya loopback `NODE_ENV=development`) | `public.mailjet_connection` (AES-256-GCM dengan `MAILJET_CREDENTIAL_ENCRYPTION_KEY`) |
 | **Klaarin Sync** | Mock Mode | Mock Mode *(live Edge Functions terjadwal pada Phase 02+)* |
 

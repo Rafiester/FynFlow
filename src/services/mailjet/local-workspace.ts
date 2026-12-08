@@ -1,3 +1,4 @@
+import { dataDirectory } from "@/services/local/data-directory";
 import { randomUUID } from "node:crypto";
 import {
   mkdir,
@@ -39,7 +40,7 @@ const runtime = globalThis as typeof globalThis & {
   pmCortexLocalMailjet?: LocalSession;
 };
 const session = () => (runtime.pmCortexLocalMailjet ??= {});
-const directory = () => join(process.cwd(), ".local", "mailjet");
+const directory = () => join(dataDirectory(), "mailjet");
 
 // Adopt a previously verified session once, without asking the operator to
 // re-enter credentials or issuing another Mailjet request.

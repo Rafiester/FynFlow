@@ -15,7 +15,6 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
-  RotateCcw,
   Search,
   Trash2,
   Upload,
@@ -118,9 +117,7 @@ export function SettingsView() {
     archiveStatus,
     restoreStatus,
     updateSettings,
-    resetDemoData,
     reloadWorkspace,
-    getLocalBackupDataset,
   } = useReportingStore();
   const { settings } = dataset;
   const supabaseStatus = getSupabaseBoundaryStatus();
@@ -151,7 +148,6 @@ export function SettingsView() {
   };
 
   // Data & Backup state
-  const [resetOpen, setResetOpen] = useState(false);
   const [migrating, setMigrating] = useState(false);
 
   // Holiday dialog state
@@ -303,30 +299,48 @@ export function SettingsView() {
     [statusColorInput],
   );
 
-  const handleExportJsonBackup = () => {
-    const backup = getLocalBackupDataset();
-    const blob = new Blob([JSON.stringify(backup, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `FynFlow_Backup_${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast("success", "Exported local backup JSON.");
+  const migrationInput = useRef<HTMLInputElement>(null);
+  const handleExportJsonBackup = async () => {
+    try {
+      const response = await fetch("/api/workspace/backup", {
+        cache: "no-store",
+      });
+      if (!response.ok) throw Error();
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `FynFlow_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("success", "Exported saved workspace backup.");
+    } catch {
+      showToast("error", "Could not export a complete backup.");
+    }
   };
 
-  const handleMigrateLocalToSupabase = async () => {
+  const handleMigrateLocalToSupabase = async (file: File) => {
     setMigrating(true);
     try {
-      const localData = getLocalBackupDataset();
+      const backup = JSON.parse(await file.text());
+      const localData = backup.dataset ?? backup;
+      if (
+        !Array.isArray(localData.projects) ||
+        !Array.isArray(localData.timelineEntries)
+      )
+        throw Error("Invalid workspace backup.");
+      if (
+        !window.confirm(
+          `Migrate ${localData.projects.length} projects and ${localData.timelineEntries.length} timeline entries into this Supabase workspace? Conflicting records will cancel the transaction. Push reports and Mailjet archives stay in the backup.`
+        )
+      )
+        return;
       const res = await fetch("/api/workspace/migrate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dataset: localData }),
+        body: JSON.stringify({ dataset: localData, confirmed: true }),
       });
       const data = (await res.json()) as {
         insertedCounts?: Record<string, number>;
@@ -339,7 +353,7 @@ export function SettingsView() {
       await reloadWorkspace();
       showToast(
         "success",
-        `Migrated ${data.insertedCounts?.projects ?? 0} projects, ${data.insertedCounts?.timeline_rows ?? 0} rows, ${data.insertedCounts?.manual_overrides ?? 0} overrides (existing records preserved).`,
+        `Migrated ${data.insertedCounts?.projects ?? 0} projects, ${data.insertedCounts?.timeline_rows ?? 0} rows, ${data.insertedCounts?.manual_overrides ?? 0} overrides (existing records preserved).`
       );
     } catch {
       showToast("error", "Migration request failed. Check your connection.");
@@ -543,7 +557,7 @@ export function SettingsView() {
             "fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-[8px] border bg-surface px-3.5 py-2.5 text-xs shadow-md transition-opacity duration-150 motion-reduce:transition-none",
             toast.kind === "error"
               ? "border-error/40 text-error"
-              : "border-border text-foreground",
+              : "border-border text-foreground"
           )}
         >
           {toast.kind === "error" ? (
@@ -580,7 +594,9 @@ export function SettingsView() {
             <span
               className={cn(
                 "size-1.5 rounded-full",
-                supabaseStatus.configured ? "bg-success" : "bg-muted-foreground/60",
+                supabaseStatus.configured
+                  ? "bg-success"
+                  : "bg-muted-foreground/60"
               )}
               aria-hidden="true"
             />
@@ -609,7 +625,7 @@ export function SettingsView() {
                   "shrink-0 border-b-2 pb-3 text-[14px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
                   active
                     ? "border-primary font-medium text-foreground"
-                    : "border-transparent font-normal text-muted-foreground hover:text-foreground",
+                    : "border-transparent font-normal text-muted-foreground hover:text-foreground"
                 )}
               >
                 {tab.label}
@@ -803,7 +819,7 @@ export function SettingsView() {
                           | "all"
                           | "visible"
                           | "hidden"
-                          | "archived",
+                          | "archived"
                       )
                     }
                   >
@@ -848,7 +864,7 @@ export function SettingsView() {
                             key={project.id}
                             className={cn(
                               "h-[44px] transition-colors duration-150 hover:bg-muted/35",
-                              archived && "opacity-70",
+                              archived && "opacity-70"
                             )}
                           >
                             <td className="px-5 py-2.5 font-medium text-foreground">
@@ -908,7 +924,7 @@ export function SettingsView() {
                                             restoreProject(project.id);
                                             showToast(
                                               "success",
-                                              `Restored "${project.name}".`,
+                                              `Restored "${project.name}".`
                                             );
                                           }}
                                         >
@@ -937,17 +953,17 @@ export function SettingsView() {
                                           onClick={() => {
                                             if (inTimeline) {
                                               removeProjectFromTimeline(
-                                                project.id,
+                                                project.id
                                               );
                                               showToast(
                                                 "success",
-                                                `Hidden "${project.name}" from Master Timeline.`,
+                                                `Hidden "${project.name}" from Master Timeline.`
                                               );
                                             } else {
                                               addProjectToTimeline(project.id);
                                               showToast(
                                                 "success",
-                                                `Visible "${project.name}" in Master Timeline.`,
+                                                `Visible "${project.name}" in Master Timeline.`
                                               );
                                             }
                                           }}
@@ -1112,7 +1128,7 @@ export function SettingsView() {
                           className={cn(
                             "h-[40px] transition-colors duration-150 hover:bg-muted/35",
                             archived && "opacity-60",
-                            draggedStatusId === status.id && "bg-muted/50",
+                            draggedStatusId === status.id && "bg-muted/50"
                           )}
                         >
                           <td className="px-3 text-center">
@@ -1201,7 +1217,7 @@ export function SettingsView() {
                                         restoreStatus(status.id);
                                         showToast(
                                           "success",
-                                          `Restored "${status.name}".`,
+                                          `Restored "${status.name}".`
                                         );
                                       }}
                                     >
@@ -1218,7 +1234,7 @@ export function SettingsView() {
                                         archiveStatus(status.id);
                                         showToast(
                                           "success",
-                                          `Archived "${status.name}".`,
+                                          `Archived "${status.name}".`
                                         );
                                       }}
                                     >
@@ -1314,7 +1330,7 @@ export function SettingsView() {
                               "h-7 rounded-[5px] px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer disabled:cursor-not-allowed",
                               active
                                 ? "bg-primary text-primary-foreground shadow-2xs"
-                                : "text-muted-foreground hover:text-foreground",
+                                : "text-muted-foreground hover:text-foreground"
                             )}
                           >
                             {wd.label}
@@ -1635,7 +1651,7 @@ export function SettingsView() {
                   description={
                     supabaseStatus.configured
                       ? "Connected to Supabase PostgreSQL with Row Level Security."
-                      : "Running in local browser storage mode without a connected Supabase project."
+                      : "Workspace records are saved in the local server’s data directory."
                   }
                 >
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1 text-xs font-medium text-foreground">
@@ -1644,7 +1660,7 @@ export function SettingsView() {
                         "size-1.5 rounded-full",
                         supabaseStatus.configured
                           ? "bg-success"
-                          : "bg-muted-foreground/70",
+                          : "bg-muted-foreground/70"
                       )}
                       aria-hidden="true"
                     />
@@ -1657,11 +1673,22 @@ export function SettingsView() {
             {/* Backup & Migration */}
             <div className="space-y-3">
               <SettingsSectionHeader title="Backup & Migration" />
+              <input
+                hidden
+                ref={migrationInput}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void handleMigrateLocalToSupabase(file);
+                }}
+              />
               <Card className="overflow-hidden">
                 <div className="divide-y divide-border/70">
                   <SettingsRow
-                    label="Export Local Backup (JSON)"
-                    description="Download an offline snapshot of your local projects, timeline records, overrides, and settings."
+                    label="Export Workspace Backup (JSON)"
+                    description="Download saved projects, timeline records, settings, push reports, and campaign statistics."
                     disabled={!isAdmin}
                   >
                     <Button
@@ -1672,7 +1699,7 @@ export function SettingsView() {
                       onClick={handleExportJsonBackup}
                     >
                       <Download className="size-3.5" aria-hidden="true" />
-                      <span>Export Local Backup (.json)</span>
+                      <span>Export Workspace Backup (.json)</span>
                     </Button>
                   </SettingsRow>
 
@@ -1691,7 +1718,7 @@ export function SettingsView() {
                       size="sm"
                       disabled={!isAdmin || !supabaseStatus.configured || migrating}
                       className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
-                      onClick={() => void handleMigrateLocalToSupabase()}
+                      onClick={() => migrationInput.current?.click()}
                     >
                       <Upload className="size-3.5" aria-hidden="true" />
                       <span>
@@ -1704,29 +1731,6 @@ export function SettingsView() {
                 </div>
               </Card>
             </div>
-
-            {/* Danger Zone (Local demo mode only) */}
-            {isAdmin && !supabaseStatus.configured ? (
-              <div className="space-y-3">
-                <SettingsSectionHeader title="Danger Zone" />
-                <Card className="overflow-hidden border-error/30">
-                  <SettingsRow
-                    label="Reset Demo Data"
-                    description="Restore local projects, timeline entries, overrides, and settings back to the initial FynFlow demonstration dataset."
-                  >
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
-                      onClick={() => setResetOpen(true)}
-                    >
-                      <RotateCcw className="size-3.5" aria-hidden="true" />
-                      <span>Reset Demo Data</span>
-                    </Button>
-                  </SettingsRow>
-                </Card>
-              </div>
-            ) : null}
           </div>
         ) : null}
       </div>
@@ -1852,7 +1856,7 @@ export function SettingsView() {
                   removeProjectFromTimeline(deleteProjectTarget.id);
                   showToast(
                     "success",
-                    `Hidden "${deleteProjectTarget.name}" from Master Timeline.`,
+                    `Hidden "${deleteProjectTarget.name}" from Master Timeline.`
                   );
                   setDeleteProjectTarget(null);
                 }}
@@ -1874,7 +1878,7 @@ export function SettingsView() {
                   archiveProject(deleteProjectTarget.id);
                   showToast(
                     "success",
-                    `Archived "${deleteProjectTarget.name}".`,
+                    `Archived "${deleteProjectTarget.name}".`
                   );
                   setDeleteProjectTarget(null);
                 }}
@@ -1893,7 +1897,7 @@ export function SettingsView() {
                   deleteProject(deleteProjectTarget.id);
                   showToast(
                     "success",
-                    `Deleted project "${deleteProjectTarget.name}".`,
+                    `Deleted project "${deleteProjectTarget.name}".`
                   );
                   setDeleteProjectTarget(null);
                 }}
@@ -1964,7 +1968,7 @@ export function SettingsView() {
                         "h-6 w-6 rounded-md border transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         selected
                           ? "scale-105 border-foreground ring-2 ring-foreground/20"
-                          : "border-border hover:scale-105",
+                          : "border-border hover:scale-105"
                       )}
                       style={{ backgroundColor: preset.hex }}
                     />
@@ -2104,41 +2108,6 @@ export function SettingsView() {
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Reset Demo Data Confirmation */}
-      <Dialog open={resetOpen} onOpenChange={setResetOpen}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Reset Demonstration Data</DialogTitle>
-            <DialogDescription>
-              Restore all projects, timeline cells, manual overrides,
-              integrations, and settings to the initial FynFlow demo state?
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-[34px] rounded-[7px]"
-              onClick={() => setResetOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              className="h-[34px] rounded-[7px]"
-              onClick={() => {
-                resetDemoData();
-                setResetOpen(false);
-                showToast("success", "Restored demonstration data.");
-              }}
-            >
-              Reset Demo Data
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

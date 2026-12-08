@@ -8,7 +8,7 @@ Dokumen ini merangkum seluruh tabel PostgreSQL, relasi antar-tabel, fungsi RPC t
 - [2. Daftar Lengkap Tabel & Fungsinya](#2-daftar-lengkap-tabel--fungsinya)
 - [3. Skema Non-Ekspos `app_security`](#3-skema-non-ekspos-app_security)
 - [4. Fungsi RPC Transaksional](#4-fungsi-rpc-transaksional)
-- [5. Urutan & Riwayat 11 Migrasi](#5-urutan--riwayat-11-migrasi)
+- [5. Urutan & Riwayat 12 Migrasi](#5-urutan--riwayat-12-migrasi)
 - [6. Strategi Migrasi & Isolasi Workspace](#6-strategi-migrasi--isolasi-workspace)
 
 ---
@@ -167,7 +167,7 @@ Beberapa operasi sensitif dijalankan melalui fungsi PostgreSQL `SECURITY INVOKER
 
 ---
 
-## 5. Urutan & Riwayat 11 Migrasi
+## 5. Urutan & Riwayat 12 Migrasi
 
 Seluruh migrasi berada di `supabase/migrations/` dan harus dijalankan dalam urutan leksikografis/kronologis persis berikut:
 
@@ -182,6 +182,7 @@ Seluruh migrasi berada di `supabase/migrations/` dan harus dijalankan dalam urut
 9. `20261208111358_mailjet_campaign_sync.sql`
 10. `20261208114946_mailjet_creative_cache.sql`
 11. `20261208134631_mailjet_sync_status.sql`
+12. `20261208190432_protect_workspace_migration.sql`
 
 > **Penamaan Legacy:** Jangan mengubah nama file `202612070001_init_pm_cortex_schema.sql` pada database yang sudah berjalan karena Supabase CLI mencatat versi migrasi berdasarkan prefix timestamp dan nama file tersebut.
 

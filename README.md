@@ -19,7 +19,7 @@
 | **Email Marketing Report** | `/tools/email-marketing-report` | Sinkronisasi manual kampanye Mailjet, statistik 10 metrik, pratinjau email asli terisolasi, pratinjau laporan 16:9 berbasis crop CTA, serta ekspor PNG, ZIP batch, dan PowerPoint (`.pptx`) dengan tabel yang dapat diedit. |
 | **Integration Center** | `/integration` | Pusat konfigurasi berbasis workspace terpisah untuk **Klaarin** (Project Management, tab Projects, Mapping Rules, Unmapped Tasks, Sync History, Settings) dan **Mailjet** (Email Marketing, kredensial terenkripsi, sinkronisasi manual). |
 | **User Management** | `/users` | Manajemen pengguna berbasis peran (`administrator`, `project_manager`, `management_viewer`), undangan via Supabase Admin API, dan deaktivasi akun (*khusus Administrator*). |
-| **Settings** | `/settings` | Pengaturan tema (Light / Dark / System), kapasitas kerja harian, hari libur, status aktivitas kustom, master data proyek/tim, backup lokal JSON, dan migrasi terkontrol dari LocalStorage ke Supabase. |
+| **Settings** | `/settings` | Pengaturan tema (Light / Dark / System), kapasitas kerja harian, hari libur, status aktivitas kustom, master data proyek/tim, backup lokal JSON, dan migrasi terkontrol dari backup JSON ke Supabase. |
 
 ---
 
@@ -61,7 +61,7 @@ npm run dev
 
 Buka `http://127.0.0.1:3000` (atau `http://localhost:3000`) di browser.
 
-> **Mode Lokal Tanpa Supabase:** Jika `NEXT_PUBLIC_SUPABASE_URL` dan `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` belum diisi di `.env.local`, FynFlow otomatis berjalan dalam **Local Demo / Mock Mode** dengan persistensi browser LocalStorage (dan penyimpanan kredensial Mailjet terenkripsi lokal di folder `.local/` khusus loopback development).
+> **Mode lokal tanpa Supabase:** Server loopback membaca dataset timeline, laporan push dan statistik Mailjet dari direktori data privat. Lihat [backup, pemulihan dan penyimpanan VPS](docs/MAINTENANCE.md).
 
 <details>
 <summary><strong>Daftar Perintah NPM yang Tersedia</strong></summary>
@@ -99,7 +99,7 @@ Penjelasan arsitektur lengkap beserta diagram alur autentikasi, enkripsi kredens
 
 Untuk menjalankan FynFlow di lingkungan produksi:
 
-1. **Siapkan Supabase:** Buat project baru, jalankan seluruh **11 migrasi SQL** di `supabase/migrations/` secara berurutan, nonaktifkan public sign-up, atur Site URL & Redirect URLs, lalu buat akun Administrator pertama. Panduan langkah demi langkah: [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
+1. **Siapkan Supabase:** Buat project baru, jalankan seluruh **12 migrasi SQL** di `supabase/migrations/` secara berurutan, nonaktifkan public sign-up, atur Site URL & Redirect URLs, lalu buat akun Administrator pertama. Panduan langkah demi langkah: [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
 2. **Siapkan Environment Variables & Kunci Enkripsi:** Buat kunci AES-256-GCM 32-byte (`openssl rand -base64 32`) untuk `MAILJET_CREDENTIAL_ENCRYPTION_KEY` serta isi kunci Supabase. Rincian lengkap: [docs/ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md).
 3. **Deploy ke Vercel:** Hubungkan repository GitHub ke Vercel, isi seluruh environment variables, verifikasi timeout runtime untuk sinkronisasi Mailjet (`maxDuration = 300`), lalu perbarui Redirect URLs di Supabase. Panduan lengkap: [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md).
 
@@ -111,7 +111,7 @@ Untuk menjalankan FynFlow di lingkungan produksi:
 |---|---|
 | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Instalasi lokal lengkap untuk macOS & Windows, mock mode, dan transisi ke Supabase. |
 | [docs/ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md) | Referensi seluruh environment variable, generator kunci enkripsi, dan rotasi kunci. |
-| [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) | Setup Supabase dari A sampai Z: project, 11 migrasi, Auth, RLS, Storage, dan Edge Functions/Cron. |
+| [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) | Setup Supabase dari A sampai Z: project, 12 migrasi, Auth, RLS, Storage, dan Edge Functions/Cron. |
 | [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md) | Panduan deployment produksi ke Vercel, domain kustom, dan batasan runtime serverless. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Struktur direktori, arsitektur frontend/backend, API routes, dan diagram Mermaid. |
 | [docs/DATABASE.md](docs/DATABASE.md) | Skema tabel PostgreSQL, relasi, fungsi RPC transaksional, dan kebijakan migrasi. |

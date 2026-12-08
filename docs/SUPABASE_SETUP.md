@@ -6,7 +6,7 @@ Panduan ini menjelaskan langkah demi langkah pembuatan project Supabase, penerap
 
 - [1. Pembuatan Project Supabase](#1-pembuatan-project-supabase)
 - [2. Mengambil Project URL & API Keys](#2-mengambil-project-url--api-keys)
-- [3. Inisialisasi Database & Penerapan 11 Migrasi](#3-inisialisasi-database--penerapan-11-migrasi)
+- [3. Inisialisasi Database & Penerapan 12 Migrasi](#3-inisialisasi-database--penerapan-12-migrasi)
 - [4. Konfigurasi Supabase Authentication](#4-konfigurasi-supabase-authentication)
 - [5. Membuat Akun Administrator Pertama (Bootstrap)](#5-membuat-akun-administrator-pertama-bootstrap)
 - [6. Row Level Security (RLS) & Verifikasi](#6-row-level-security-rls--verifikasi)
@@ -40,9 +40,9 @@ Setelah project aktif, buka **Project Settings** (ikon gerigi di kiri bawah):
 
 ---
 
-## 3. Inisialisasi Database & Penerapan 11 Migrasi
+## 3. Inisialisasi Database & Penerapan 12 Migrasi
 
-FynFlow memiliki **11 file migrasi SQL** di direktori `supabase/migrations/` yang **wajib dijalankan secara berurutan**:
+FynFlow memiliki **12 file migrasi SQL** di direktori `supabase/migrations/` yang **wajib dijalankan secara berurutan**:
 
 | Urutan | Nama File Migrasi | Ringkasan Perubahan |
 |---|---|---|
@@ -57,6 +57,7 @@ FynFlow memiliki **11 file migrasi SQL** di direktori `supabase/migrations/` yan
 | 9 | `20261208111358_mailjet_campaign_sync.sql` | Tabel `mailjet_connection` (server-only), `mailjet_campaigns`, dan `mailjet_account_snapshots`. |
 | 10 | `20261208114946_mailjet_creative_cache.sql` | Tabel cache HTML kreatif `public.mailjet_creatives` beserta RLS. |
 | 11 | `20261208134631_mailjet_sync_status.sql` | Kolom pelacakan progres & error sinkronisasi pada `public.mailjet_connection`. |
+| 12 | `20261208190432_protect_workspace_migration.sql` | Revisi workspace, simpan atomik sesuai RLS, dan migrasi snapshot dengan pemeriksaan konflik. |
 
 ### Opsi A — Menggunakan Supabase CLI (Direkomendasikan)
 
@@ -73,7 +74,7 @@ npx supabase login
 # (Ganti <project-ref> dengan ID di URL dashboard Supabase Anda)
 npx supabase link --project-ref <project-ref>
 
-# 4. Terapkan seluruh 11 migrasi ke database remote secara berurutan
+# 4. Terapkan seluruh 12 migrasi ke database remote secara berurutan
 npx supabase db push
 
 # 5. Verifikasi daftar migrasi yang sudah diterapkan
@@ -82,13 +83,13 @@ npx supabase migration list
 
 ### Opsi B — Menggunakan Supabase Dashboard SQL Editor (Manual)
 
-Jika tidak menggunakan CLI, buka **SQL Editor → New Query** di Dashboard Supabase, lalu salin dan jalankan isi ke-11 file di `supabase/migrations/` **satu per satu sesuai urutan nomor di tabel atas**.
+Jika tidak menggunakan CLI, buka **SQL Editor → New Query** di Dashboard Supabase, lalu salin dan jalankan isi ke-12 file di `supabase/migrations/` **satu per satu sesuai urutan nomor di tabel atas**.
 
 ### Data Seed Pengembangan vs Data Produksi
 
-- Migrasi `202612070001_init_pm_cortex_schema.sql` hanya mengisi **5 status aktivitas default** (*Not Started*, *On Progress*, *Review*, *Done*, *Pending*) dan baris awal `workspace_settings`.
-- **Tidak ada file `seed.sql` demo yang otomatis masuk ke produksi.** Data demo proyek/tugas (`src/data/mock-dataset.ts`) hanya digunakan pada mode Local Demo (tanpa Supabase).
-- Jika ingin memindahkan data dari LocalStorage ke Supabase, gunakan tombol terkontrol **Settings → Workspace Backup & Migration → Migrate Local Data to Supabase** (hanya Administrator).
+- Migrasi `202612070001_init_pm_cortex_schema.sql` hanya mengisi **5 status aktivitas default** (*Not Started*, *On Progress*, *Review*, *Done*, *Pending*).
+- **Tidak ada file `seed.sql` demo yang otomatis masuk ke produksi.** Data proyek/tugas demo tidak dipakai saat hidrasi.
+- Jika ingin memindahkan dataset timeline dari backup JSON lokal ke Supabase, gunakan tombol terkontrol **Settings → Workspace Backup & Migration → Migrate Local Data to Supabase** (hanya Administrator).
 
 ### Verifikasi Inisialisasi Database
 

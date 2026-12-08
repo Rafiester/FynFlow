@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { ReportingStoreProvider } from "@/hooks/use-reporting-store";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -58,9 +57,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="font-sans font-normal antialiased">
-        <ReportingStoreProvider>{children}</ReportingStoreProvider>
-      </body>
+      <body className="font-sans font-normal antialiased">{children}</body>
     </html>
   );
 }

@@ -1,3 +1,4 @@
+import { dataDirectory } from "@/services/local/data-directory";
 import { randomBytes, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
@@ -57,9 +58,7 @@ const unavailable = () =>
     503,
   );
 
-export function createLocalCredentialStore(
-  root = join(process.cwd(), ".local"),
-) {
+export function createLocalCredentialStore(root = dataDirectory()) {
   const privateDirectory = join(root, "mailjet-credentials");
   const keyDirectory = join(root, "mailjet-keys");
   const file = join(privateDirectory, "connection.json");
@@ -69,7 +68,7 @@ export function createLocalCredentialStore(
     try {
       await checkDirectory(privateDirectory);
       return recordSchema.parse(
-        JSON.parse((await privateRead(file)).toString("utf8")),
+        JSON.parse((await privateRead(file)).toString("utf8"))
       );
     } catch (error) {
       if (missing(error)) return null;
@@ -121,7 +120,7 @@ export function createLocalCredentialStore(
         const credentials = decryptMailjetCredentials(
           saved.ciphertext,
           await key(),
-          saved.scope,
+          saved.scope
         );
         if (mailjetAccountScope(credentials.apiKey) !== saved.scope)
           throw new Error();
@@ -141,7 +140,7 @@ export function createLocalCredentialStore(
         ciphertext: encryptMailjetCredentials(
           credentials,
           encryptionKey,
-          scope,
+          scope
         ),
       });
     },

@@ -112,3 +112,7 @@ Jika Anda perlu mengganti kunci enkripsi Mailjet di produksi (misalnya rotasi be
 ---
 
 **Langkah Selanjutnya:** [docs/SUPABASE_SETUP.md](SUPABASE_SETUP.md) → [docs/VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md)
+
+### Direktori data pada server Node
+
+`WORKSPACE_DATA_DIR` adalah variabel server-only. Sediakan direktori absolut dengan izin 0700 di disk atau volume persisten di luar checkout, direktori sementara, dan hasil build. Pada VPS, jalankan layanan dengan pemilik direktori tersebut. Produksi menggunakan Supabase untuk record dan direktori ini untuk snapshot sebelum migrasi atau impor. Pertahankan secret Supabase dan kunci Mailjet lintas rilis. Lihat [prosedur relokasi dan pemulihan](MAINTENANCE.md).

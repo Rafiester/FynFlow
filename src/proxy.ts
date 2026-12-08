@@ -20,6 +20,11 @@ export async function proxy(request: NextRequest) {
   // Preserve local development mode when Supabase credentials are not configured
   const boundary = getSupabaseBoundaryStatus();
   if (!boundary.configured) {
+    if (process.env.NODE_ENV === "production")
+      return new NextResponse(
+        "Production workspace storage is not configured.",
+        { status: 503 }
+      );
     return NextResponse.next();
   }
 

@@ -129,4 +129,4 @@ Halaman **System → Settings** (`/settings`):
 - **Appearance:** Beralih antara **Light** (default pengguna baru), **Dark** (neutral charcoal), atau **System**, serta mengatur kepadatan sidebar.
 - **Working Capacity & Holidays:** Mengatur jam kerja harian (default 7 jam) dan daftar hari libur nasional yang dipakai langsung oleh perhitungan Team Workload.
 - **Activity Statuses & Master Data:** Menambah/mengubah warna status aktivitas, proyek, dan anggota tim.
-- **Workspace Backup & Migration (Administrator):** Mengunduh backup JSON lokal (`FynFlow_Backup_YYYY-MM-DD.json`), memigrasikan data lokal ke Supabase, atau mereset data demo lokal (dengan dialog konfirmasi).
+- **Workspace Backup & Migration (Administrator):** Mengunduh backup JSON lokal (`FynFlow_Backup_YYYY-MM-DD.json`), dan memigrasikan dataset timeline dari backup terpilih ke Supabase dengan konfirmasi.
