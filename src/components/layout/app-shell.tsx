@@ -234,8 +234,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isSettingsRoute = pathname.startsWith("/settings");
   const hideGlobalSync =
     isToolsRoute || isIntegrationRoute || isSettingsRoute;
-  const usesRefinedPadding =
-    isToolsRoute || isIntegrationRoute || isSettingsRoute;
   const isAdmin = canManageUsers(effectiveRole);
   const canSync = canTriggerSync(effectiveRole);
   const reportingNav = NAV_ITEMS.filter(
@@ -267,14 +265,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <aside
           aria-label="Primary navigation"
           className={cn(
-            "sticky top-0 flex h-screen shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-150",
-            collapsed ? "w-16" : "w-[244px]"
+            "sticky top-0 flex h-screen shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+            collapsed ? "w-[68px]" : "w-[256px]"
           )}
         >
           <div
             className={cn(
-              "flex min-h-[56px] items-center border-b border-border py-2.5",
-              collapsed ? "justify-center px-2" : "justify-between px-3.5"
+              "flex min-h-[60px] items-center border-b border-border py-2.5",
+              collapsed ? "justify-center px-2" : "justify-between px-4"
             )}
           >
             <Link
@@ -302,7 +300,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <nav
             data-lenis-prevent
             className={cn(
-              "flex-1 overflow-y-auto py-3.5 space-y-5",
+              "flex-1 overflow-y-auto py-4 space-y-6",
               collapsed ? "px-2" : "px-3"
             )}
           >
@@ -313,11 +311,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ].map((group) => (
               <div key={group.title} className="space-y-1">
                 {!collapsed ? (
-                  <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wider text-muted-foreground">
+                  <div className="px-3 pb-1.5 text-[11.5px] font-medium tracking-wider text-muted-foreground/85">
                     {group.title}
                   </div>
                 ) : (
-                  <div className="mx-auto my-1 h-px w-6 bg-border" />
+                  <div className="mx-auto my-1.5 h-px w-6 bg-border" />
                 )}
 
                 {group.items.map((item) => {
@@ -330,12 +328,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       href={item.href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex items-center rounded-[7px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "flex items-center rounded-[8px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         collapsed
-                          ? "h-9 w-9 justify-center mx-auto text-xs"
+                          ? "h-10 w-10 justify-center mx-auto text-xs"
                           : compactSidebar
-                          ? "h-8 gap-2.5 px-2.5 text-[13px]"
-                          : "h-9 gap-2.5 px-2.5 text-[13.5px]",
+                          ? "h-[34px] gap-2.5 px-2.5 text-[13px]"
+                          : "h-[38px] gap-3 px-3 text-[14px]",
                         active
                           ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
                           : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -344,7 +342,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <Icon
                         className={cn(
                           "shrink-0",
-                          collapsed ? "h-[17px] w-[17px]" : "h-4 w-4"
+                          collapsed
+                            ? "h-[18px] w-[18px]"
+                            : compactSidebar
+                            ? "h-4 w-4"
+                            : "h-[18px] w-[18px]"
                         )}
                         aria-hidden="true"
                       />
@@ -428,23 +430,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="flex w-full items-center justify-between gap-2.5 rounded-[8px] px-2 py-1.5 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                    className="flex w-full items-center justify-between gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">
+                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">
                         {displayInitials}
                       </span>
                       <div className="min-w-0 leading-tight">
-                        <div className="truncate text-xs font-semibold text-foreground">
+                        <div className="truncate text-[13px] font-medium text-foreground">
                           {displayName}
                         </div>
-                        <div className="truncate text-[11px] text-muted-foreground">
+                        <div className="truncate text-[12px] text-muted-foreground">
                           {displayRole}
                         </div>
                       </div>
                     </div>
                     <ChevronsUpDown
-                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
                       aria-hidden="true"
                     />
                   </button>
@@ -480,30 +482,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Main workspace column */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Compact Top Navigation Bar */}
-          <header className="sticky top-0 z-30 flex min-h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 py-1.5 backdrop-blur-xs">
-            <div className="flex min-w-0 items-center gap-2.5">
+          {/* Standardized Global Top Navigation Bar */}
+          <header className="sticky top-0 z-30 flex min-h-[60px] shrink-0 items-center justify-between gap-4 border-b border-border bg-surface/95 px-5 py-2.5 backdrop-blur-xs md:px-7">
+            <div className="flex min-w-0 items-center gap-3">
               <Button
                 variant="ghost"
                 size="icon-sm"
                 aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
                 onClick={() => setCollapsed((prev) => !prev)}
               >
-                <PanelLeft className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                <PanelLeft className="h-[18px] w-[18px] text-muted-foreground" aria-hidden="true" />
               </Button>
               <nav aria-label="Breadcrumb" className="min-w-0">
-                <div className="truncate text-[14.5px] font-semibold leading-tight text-foreground">
+                <div className="truncate text-[15.5px] font-semibold leading-tight text-foreground">
                   {currentRouteMeta.title}
                 </div>
-                <p className="truncate text-[12px] leading-tight text-muted-foreground">
+                <p className="truncate text-[12.5px] leading-snug text-muted-foreground">
                   {currentRouteMeta.description}
                 </p>
               </nav>
             </div>
 
             {!hideGlobalSync ? (
-              <div className="flex shrink-0 items-center gap-2.5">
-                <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <div className="flex shrink-0 items-center gap-3">
+                <div className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Database className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                   <span>Last Sync:</span>
                   <span
@@ -609,10 +611,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden"
           >
             <SmoothScrollProvider
-              className={cn(
-                "flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden [&>*]:min-w-0",
-                usesRefinedPadding ? "px-4 py-4 md:px-7 md:py-5" : "p-4 md:p-6",
-              )}
+              className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden px-5 py-5 md:px-7 md:py-6 lg:px-8 [&>*]:min-w-0"
             >
               {children}
             </SmoothScrollProvider>

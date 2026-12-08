@@ -260,9 +260,9 @@ export function UserManagementView() {
   };
 
   return (
-    <div className="w-full min-w-0 space-y-4">
+    <div className="w-full min-w-0 space-y-5">
       {!supabaseConfigured ? (
-        <div className="rounded-[10px] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+        <div className="rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
           Supabase credentials are not configured in this environment. User
           invitations, role assignments, and password resets require{" "}
           <span className="font-medium">NEXT_PUBLIC_SUPABASE_URL</span>,{" "}
@@ -272,10 +272,10 @@ export function UserManagementView() {
       ) : null}
 
       {/* Compact Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border bg-surface p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-border bg-surface p-3">
         <div className="relative">
           <Search
-            className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground"
+            className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"
             aria-hidden="true"
           />
           <Input
@@ -283,7 +283,7 @@ export function UserManagementView() {
             placeholder="Search users…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-60 pl-8"
+            className="w-64 pl-9"
           />
         </div>
 
@@ -298,7 +298,7 @@ export function UserManagementView() {
             setAddOpen(true);
           }}
         >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          <Plus className="h-4 w-4" aria-hidden="true" />
           Add User
         </Button>
       </div>
@@ -322,14 +322,14 @@ export function UserManagementView() {
       <Card>
         <CardContent className="p-0">
           <div data-lenis-prevent-horizontal className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs">
+            <table className="w-full border-collapse text-[13.5px]">
               <thead>
-                <tr className="border-b border-border bg-muted/40 text-[11px] font-semibold text-muted-foreground">
-                  <th className="w-[26%] px-4 py-2.5 text-left">User</th>
-                  <th className="w-[28%] px-4 py-2.5 text-left">Email</th>
-                  <th className="w-[15%] px-4 py-2.5 text-left">Role</th>
-                  <th className="w-[13%] px-4 py-2.5 text-left">Status</th>
-                  <th className="w-[18%] px-4 py-2.5 text-right">Actions</th>
+                <tr className="border-b border-border bg-muted/40 text-xs font-semibold text-muted-foreground">
+                  <th className="w-[26%] px-5 py-3 text-left">User</th>
+                  <th className="w-[28%] px-5 py-3 text-left">Email</th>
+                  <th className="w-[15%] px-5 py-3 text-left">Role</th>
+                  <th className="w-[13%] px-5 py-3 text-left">Status</th>
+                  <th className="w-[18%] px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">

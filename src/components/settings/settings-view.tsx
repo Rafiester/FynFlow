@@ -496,12 +496,12 @@ export function SettingsView() {
         </div>
       ) : null}
 
-      {/* Compact Workspace Heading */}
-      <header className="space-y-1">
-        <h1 className="text-[22px] font-semibold leading-tight tracking-tight text-foreground">
+      {/* Workspace Heading */}
+      <header className="space-y-1.5">
+        <h1 className="text-[24px] font-semibold leading-tight tracking-tight text-foreground">
           Workspace settings
         </h1>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-muted-foreground">
           <span>Configure FynFlow to match your workflow.</span>
           <span className="text-border" aria-hidden="true">
             ·
@@ -536,7 +536,7 @@ export function SettingsView() {
                 aria-selected={active}
                 onClick={() => selectTab(tab.id)}
                 className={cn(
-                  "shrink-0 border-b-2 pb-2.5 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                  "shrink-0 border-b-2 pb-3 text-[14px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
                   active
                     ? "border-primary font-medium text-foreground"
                     : "border-transparent font-normal text-muted-foreground hover:text-foreground",

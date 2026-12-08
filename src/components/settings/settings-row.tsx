@@ -28,7 +28,7 @@ export function SettingsRow({
   return (
     <div
       className={cn(
-        "flex flex-col gap-2.5 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6",
+        "flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6",
         disabled && "opacity-60",
         className,
       )}
@@ -36,17 +36,17 @@ export function SettingsRow({
       <div className="min-w-0 flex-1 space-y-0.5">
         <LabelTag
           {...(htmlFor ? { htmlFor } : {})}
-          className="block text-[13px] font-medium leading-snug text-foreground"
+          className="block text-[14px] font-medium leading-snug text-foreground"
         >
           {label}
         </LabelTag>
         {description ? (
-          <p className="text-xs font-normal leading-relaxed text-muted-foreground">
+          <p className="text-[13px] font-normal leading-relaxed text-muted-foreground">
             {description}
           </p>
         ) : null}
         {supporting ? (
-          <p className="pt-0.5 text-[11.5px] text-muted-foreground">
+          <p className="pt-0.5 text-xs text-muted-foreground">
             {supporting}
           </p>
         ) : null}
@@ -75,11 +75,11 @@ export function SettingsSectionHeader({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0">
-        <h2 className="text-[15px] font-semibold leading-snug text-foreground">
+        <h2 className="text-[16px] font-semibold leading-snug text-foreground">
           {title}
         </h2>
         {description ? (
-          <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}

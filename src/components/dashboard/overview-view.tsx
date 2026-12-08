@@ -399,7 +399,7 @@ export function OverviewView() {
   const activeDescription = description ?? DEFAULT_DASHBOARD_DESCRIPTION;
 
   return (
-    <div className="w-full min-w-0 space-y-5">
+    <div className="w-full min-w-0 space-y-6">
       {/* Welcome Greeting Section */}
       <section
         aria-label="Dashboard Welcome"
@@ -409,17 +409,10 @@ export function OverviewView() {
         )}
       >
         <div className="min-w-0 space-y-1">
-          <h2 className="text-[24px] sm:text-[26px] font-semibold leading-tight tracking-tight sm:whitespace-nowrap">
-            {displayName ? (
-              <>
-                <span className="text-brand">Welcome back,</span>{" "}
-                <span className="text-foreground">{displayName}!</span>
-              </>
-            ) : (
-              <span className="text-brand">Welcome back!</span>
-            )}
+          <h2 className="text-[24px] sm:text-[26px] font-semibold leading-tight tracking-tight text-foreground sm:whitespace-nowrap">
+            {displayName ? `Welcome back, ${displayName}!` : "Welcome back!"}
           </h2>
-          <p className="text-[13.5px] font-normal leading-snug text-muted-foreground">
+          <p className="text-[14px] font-normal leading-snug text-muted-foreground">
             {activeDescription}
           </p>
         </div>
@@ -428,15 +421,15 @@ export function OverviewView() {
       {/* 1. KPI Summary Cards */}
       <section
         aria-label="Executive Summary"
-        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+        className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6"
       >
         {kpiCards.map((card) => (
           <div
             key={card.key}
-            className="flex h-[100px] flex-col justify-between rounded-[10px] border border-border bg-surface p-3.5"
+            className="flex min-h-[108px] flex-col justify-between rounded-[10px] border border-border bg-surface p-4"
           >
             <div className="flex items-start justify-between gap-2">
-              <span className="min-h-[34px] text-[12.5px] font-medium leading-[1.3] text-muted-foreground">
+              <span className="min-h-[36px] text-[13px] font-medium leading-[1.35] text-muted-foreground">
                 {card.lines.map((line, idx) => (
                   <React.Fragment key={line}>
                     {idx > 0 ? <br /> : null}
@@ -457,7 +450,7 @@ export function OverviewView() {
                 />
               </span>
             </div>
-            <div className="text-[26px] font-semibold leading-none tracking-tight tabular-nums-mono text-foreground">
+            <div className="text-[28px] font-semibold leading-none tracking-tight tabular-nums-mono text-foreground">
               {card.value}
             </div>
           </div>
@@ -467,13 +460,13 @@ export function OverviewView() {
       {/* 2. Activity Status Distribution */}
       <section
         aria-label="Activity Status Distribution"
-        className="rounded-[10px] border border-border bg-surface px-4 py-3 space-y-2.5"
+        className="rounded-[10px] border border-border bg-surface px-5 py-4 space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-foreground">
+          <h2 className="text-[14px] font-semibold tracking-tight text-foreground">
             Activity Status
           </h2>
-          <span className="text-[11px] text-muted-foreground tabular-nums-mono">
+          <span className="text-xs text-muted-foreground tabular-nums-mono">
             {executiveSummary.totalStatusRows} rows
           </span>
         </div>

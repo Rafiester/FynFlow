@@ -17,7 +17,7 @@ export function SelectTrigger({
   return (
     <RadixSelect.Trigger
       className={cn(
-        "flex h-6 w-full items-center justify-between gap-1 rounded-[6px] border border-border bg-surface px-2 text-[11px] font-medium text-foreground transition-colors focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate",
+        "flex h-[26px] w-full items-center justify-between gap-1 rounded-[6px] border border-border bg-surface px-2 text-[11.5px] font-medium text-foreground transition-colors duration-150 focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate",
         className
       )}
       {...props}
@@ -47,7 +47,7 @@ export function SelectContent({
         position={position}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 max-h-64 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[6px] border border-border bg-surface text-foreground shadow-sm",
+          "pm-dropdown-content z-50 max-h-64 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[8px] border border-border bg-surface text-foreground shadow-md",
           position === "popper" &&
             "data-[side=bottom]:translate-y-0.5 data-[side=top]:-translate-y-0.5",
           className
@@ -68,7 +68,7 @@ export function SelectItem({
   return (
     <RadixSelect.Item
       className={cn(
-        "relative flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-[4px] py-1 pl-2 pr-6 text-[11px] font-medium text-foreground outline-none transition-colors hover:bg-accent/70 hover:text-accent-foreground focus:bg-accent/70 focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "relative flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-[5px] py-1.5 pl-2.5 pr-7 text-xs font-medium text-foreground outline-none transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground focus:bg-accent/70 focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className
       )}
       {...props}

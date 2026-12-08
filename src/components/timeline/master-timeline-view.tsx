@@ -256,7 +256,7 @@ function ActivityNameLabel({ name }: { name: string }) {
           ref={textRef}
           onMouseEnter={checkTruncation}
           onFocus={checkTruncation}
-          className="block truncate text-xs font-normal text-foreground"
+          className="block truncate text-[13px] font-normal text-foreground"
         >
           {name}
         </span>
@@ -1040,13 +1040,13 @@ export function MasterTimelineView() {
   const highContrast = settings.timeline.colorScheme === "high_contrast";
 
   return (
-    <div className="space-y-3.5 min-w-0">
+    <div className="space-y-4 min-w-0">
       {/* Compact Single-Row Filter & Period Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border bg-surface p-2">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-border bg-surface p-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search
-              className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground"
+              className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"
               aria-hidden="true"
             />
             <Input
@@ -1054,7 +1054,7 @@ export function MasterTimelineView() {
               placeholder="Search activities…"
               value={activitySearch}
               onChange={(e) => setActivitySearch(e.target.value)}
-              className="w-44 pl-8"
+              className="w-48 pl-9"
             />
           </div>
 
@@ -1132,7 +1132,7 @@ export function MasterTimelineView() {
                 type="button"
                 onClick={() => setViewMode(mode)}
                 className={cn(
-                  "rounded px-2.5 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                  "rounded-[6px] px-3 py-1.5 text-[13px] font-medium capitalize transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
                   viewMode === mode
                     ? "bg-surface text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -1586,7 +1586,7 @@ export function MasterTimelineView() {
                                   <button
                                     type="button"
                                     aria-expanded={!folded}
-                                    className="group/grp flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[12.5px] font-medium text-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                                    className="group/grp flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[13px] font-medium text-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                                     onClick={() => toggleGroup(item.id)}
                                   >
                                     <ChevronRight

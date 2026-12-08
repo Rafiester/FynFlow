@@ -40,7 +40,7 @@ export function TooltipContent({
         data-lenis-prevent
         sideOffset={sideOffset}
         className={cn(
-          "pointer-events-none z-50 max-w-xs rounded-md border border-border/30 bg-foreground px-2.5 py-1.5 text-[11px] text-surface shadow-sm",
+          "pointer-events-none z-50 max-w-xs rounded-[7px] border border-border/30 bg-foreground px-2.5 py-1.5 text-xs text-surface shadow-sm",
           className
         )}
         {...props}
@@ -72,7 +72,7 @@ export function DropdownMenuContent({
         data-lenis-prevent
         sideOffset={sideOffset}
         className={cn(
-          "z-50 min-w-[180px] rounded-md border border-border bg-surface p-1 text-foreground shadow-sm",
+          "pm-dropdown-content z-50 min-w-[192px] rounded-[8px] border border-border bg-surface p-1.5 text-foreground shadow-md",
           className
         )}
         {...props}
@@ -88,7 +88,7 @@ export function DropdownMenuItem({
   return (
     <RadixDropdown.Item
       className={cn(
-        "relative flex cursor-pointer select-none items-center gap-2 rounded px-2 py-1.5 text-xs text-foreground outline-none transition-colors hover:bg-accent/70 hover:text-accent-foreground focus:bg-accent/70 focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "relative flex cursor-pointer select-none items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-[13px] text-foreground outline-none transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground focus:bg-accent/70 focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className
       )}
       {...props}
@@ -103,7 +103,7 @@ export function DropdownMenuLabel({
   return (
     <RadixDropdown.Label
       className={cn(
-        "px-2 py-1 text-[11px] font-medium text-muted-foreground",
+        "px-2.5 py-1.5 text-xs font-medium text-muted-foreground",
         className
       )}
       {...props}

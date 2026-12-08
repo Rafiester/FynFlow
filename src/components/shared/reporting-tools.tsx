@@ -60,11 +60,11 @@ export function ReportPageHeader({
   return (
     <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
-        <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-foreground">
+        <h2 className="text-[24px] font-semibold leading-tight tracking-tight text-foreground">
           {title}
         </h2>
         {subtitle ? (
-          <div className="mt-1 text-xs font-normal text-muted-foreground">
+          <div className="mt-1 text-[13.5px] font-normal text-muted-foreground">
             {subtitle}
           </div>
         ) : null}
@@ -94,12 +94,12 @@ export function ReportSectionHeader({
       <div className="min-w-0">
         <h3
           id={headingId}
-          className="text-[15.5px] font-semibold leading-snug tracking-tight text-foreground"
+          className="text-[16.5px] font-semibold leading-snug tracking-tight text-foreground"
         >
           {title}
         </h3>
         {description ? (
-          <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {actions ? (
@@ -127,10 +127,10 @@ export function ReportMetricCard({
   tooltipLabel?: string;
 }) {
   return (
-    <div className="flex min-h-[92px] flex-col justify-between gap-1 rounded-[10px] border border-border bg-surface p-3.5">
+    <div className="flex min-h-[104px] flex-col justify-between gap-2 rounded-[10px] border border-border bg-surface p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1">
-          <span className="truncate text-xs font-medium text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-[13px] font-medium text-muted-foreground">
             {label}
           </span>
           {tooltip ? (
@@ -154,11 +154,11 @@ export function ReportMetricCard({
         />
       </div>
       <div className="space-y-1">
-        <p className="text-[24px] font-semibold leading-none tracking-tight text-foreground tabular-nums">
+        <p className="text-[26px] font-semibold leading-none tracking-tight text-foreground tabular-nums">
           {value}
         </p>
         {supporting ? (
-          <p className="text-[11.5px] font-normal text-muted-foreground tabular-nums">
+          <p className="text-xs font-normal text-muted-foreground tabular-nums">
             {supporting}
           </p>
         ) : null}

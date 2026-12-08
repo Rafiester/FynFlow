@@ -199,18 +199,18 @@ export function TeamWorkloadView() {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-end gap-2">
         <div
           role="group"
           aria-label="Workload metric basis"
-          className="inline-flex rounded-md border border-border bg-surface p-0.5"
+          className="inline-flex rounded-[8px] border border-border bg-surface p-0.5"
         >
           <button
             type="button"
             onClick={() => setMetricView("actual")}
             className={cn(
-              "rounded px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "rounded-[6px] px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               metricView === "actual"
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground"
@@ -222,7 +222,7 @@ export function TeamWorkloadView() {
             type="button"
             onClick={() => setMetricView("estimated")}
             className={cn(
-              "rounded px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "rounded-[6px] px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               metricView === "estimated"
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground"
@@ -234,7 +234,7 @@ export function TeamWorkloadView() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface p-2.5">
+      <div className="flex flex-wrap items-center gap-2.5 rounded-[10px] border border-border bg-surface p-3">
         <NativeSelect
           aria-label="Select reporting month"
           value={periodKey}

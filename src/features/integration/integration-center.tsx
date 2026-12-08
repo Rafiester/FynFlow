@@ -112,13 +112,13 @@ export function IntegrationCenter({
   }
 
   return (
-    <div className="w-full min-w-0 space-y-5">
-      {/* Compact Page Heading */}
+    <div className="w-full min-w-0 space-y-6">
+      {/* Page Heading */}
       <header>
-        <h1 className="text-[22px] font-semibold leading-tight tracking-tight text-foreground">
+        <h1 className="text-[24px] font-semibold leading-tight tracking-tight text-foreground">
           Integrations
         </h1>
-        <p className="mt-1 text-[13px] text-muted-foreground">
+        <p className="mt-1 text-[13.5px] text-muted-foreground">
           Configure connected data providers and manage synchronization
           settings.
         </p>
@@ -128,7 +128,7 @@ export function IntegrationCenter({
       <div
         role="tablist"
         aria-label="Integration providers"
-        className="grid grid-cols-1 gap-3.5 md:grid-cols-2"
+        className="grid grid-cols-1 gap-4 md:grid-cols-2"
       >
         {/* Klaarin Provider Card */}
         <button
