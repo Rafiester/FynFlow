@@ -1,9 +1,10 @@
 "use client";
 
-import { AlertCircle, AlertTriangle, Trash2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, Bell, ClipboardPaste, Trash2 } from "lucide-react";
 import { useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
+import { ReportEmptyState } from "@/components/shared/reporting-tools";
 import {
   CTR_DESCRIPTION,
   type calculatePushReport,
@@ -133,6 +134,7 @@ export function ReportGrid({
   editable,
   onEdit,
   onPaste,
+  onPasteAction,
   onRemove,
   onSourceCtr,
 }: {
@@ -142,6 +144,7 @@ export function ReportGrid({
   editable: boolean;
   onEdit: (id: string, field: Field, value: string) => void;
   onPaste: (text: string, start: number, target: readonly Field[]) => void;
+  onPasteAction?: () => void;
   onRemove: (row: ReportRow) => void;
   onSourceCtr: (row: ReportRow) => void;
 }) {
@@ -190,14 +193,27 @@ export function ReportGrid({
 
   if (!rows.length) {
     return (
-      <div className="px-4 py-9 text-center">
-        <h2 className="text-sm font-medium">No notifications yet</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {editable
-            ? "Paste spreadsheet data or add a row to enter a notification."
-            : "This period has no saved notifications."}
-        </p>
-      </div>
+      <ReportEmptyState
+        icon={Bell}
+        title="No notifications yet"
+        description={
+          editable
+            ? "Paste spreadsheet data to start building your report."
+            : "This period has no saved notifications."
+        }
+        action={
+          editable && onPasteAction ? (
+            <Button
+              size="sm"
+              className="h-[32px] gap-1.5 rounded-[7px] px-3 text-xs font-medium"
+              onClick={onPasteAction}
+            >
+              <ClipboardPaste className="size-3.5" aria-hidden="true" />
+              <span>Paste Data</span>
+            </Button>
+          ) : undefined
+        }
+      />
     );
   }
 
@@ -207,16 +223,16 @@ export function ReportGrid({
       aria-label="Notification data grid"
       tabIndex={0}
       data-lenis-prevent
-      className="max-h-[min(63vh,44rem)] overflow-auto rounded-[10px] overscroll-contain focus-visible:outline-2 focus-visible:outline-ring"
+      className="max-h-[min(63vh,44rem)] overflow-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-ring"
       onPaste={paste}
       onKeyDown={navigate}
     >
-      <table className="w-full min-w-max table-fixed border-separate border-spacing-0 text-xs">
-        <thead className="sticky top-0 z-10 bg-muted text-[11px] text-muted-foreground">
-          <tr>
+      <table className="w-full min-w-max table-fixed border-separate border-spacing-0 text-[13px]">
+        <thead className="sticky top-0 z-10 bg-muted/60 text-xs font-medium text-muted-foreground">
+          <tr className="h-[36px]">
             <th
               scope="col"
-              className="w-10 border-b border-border px-2 py-2 text-center font-medium"
+              className="w-10 border-b border-border px-2 text-center font-medium"
             >
               No
             </th>
@@ -226,7 +242,7 @@ export function ReportGrid({
                 scope="col"
                 title={field === "sourceCtr" ? CTR_DESCRIPTION : undefined}
                 className={cn(
-                  "border-b border-border px-2 py-2 font-medium",
+                  "border-b border-border px-2 font-medium",
                   columnClass(field),
                 )}
               >
@@ -236,7 +252,7 @@ export function ReportGrid({
             {editable ? (
               <th
                 scope="col"
-                className="w-14 border-b border-border px-2 py-2 text-center font-medium"
+                className="w-14 border-b border-border px-2 text-center font-medium"
               >
                 Actions
               </th>

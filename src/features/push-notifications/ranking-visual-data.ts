@@ -7,9 +7,9 @@ const rankings = {
     title: "Top 3 Notifications",
     description: "Highest click performance",
     colors: [
-      { fill: "#DC2626", ink: "#FFFFFF" },
-      { fill: "#EF4444", ink: "#FFFFFF" },
-      { fill: "#FCA5A5", ink: "#171717" },
+      { fill: "#4F46E5", ink: "#FFFFFF" },
+      { fill: "#818CF8", ink: "#171717" },
+      { fill: "#B4B9F9", ink: "#171717" },
     ],
   },
   bottom: {

@@ -1,16 +1,36 @@
 "use client";
 
-import { ClipboardCopy, ClipboardPaste, Plus } from "lucide-react";
+import {
+  AlertCircle,
+  Bell,
+  Check,
+  CheckCircle2,
+  ClipboardCopy,
+  ClipboardPaste,
+  Columns3,
+  MousePointerClick,
+  Percent,
+  Plus,
+  Send,
+  X,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/controls";
 import {
   Dialog,
   DialogContent,
@@ -20,19 +40,24 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
+import {
+  ReportMetricCard,
+  ReportMonthPicker,
+  ReportPageHeader,
+} from "@/components/shared/reporting-tools";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { isReadOnlyViewer } from "@/lib/auth/permissions";
 import {
   calculatePushReport,
   CTR_DESCRIPTION,
 } from "@/lib/calculations/push-notification-report";
+import { cn } from "@/lib/utils/cn";
 import {
   FIELDS,
   LABELS,
   METRICS,
   periodSchema,
   rowsSchema,
-  VISIBLE_FIELDS,
   type Field,
   type ReportRow,
 } from "./model";
@@ -64,7 +89,8 @@ export function PushNotificationReportView({
   const { effectiveRole, supabaseConfigured, user } = useAuthSession();
   const search = useSearchParams();
   const urlPeriod = periodSchema.safeParse(search.get("period")).data;
-  const [showExtra, setShowExtra] = useState(false);
+  const [showSentAt, setShowSentAt] = useState(false);
+  const [showStatus, setShowStatus] = useState(false);
   const key = `pm-cortex:push-notifications:period:v1:${user?.id ?? "local"}`;
   const remembered = useSyncExternalStore(
     subscribePeriod,
@@ -97,66 +123,38 @@ export function PushNotificationReportView({
   }
 
   return (
-    <div className="@container w-full space-y-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <PeriodInput period={period} onSelect={selectPeriod} />
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <input
-            type="checkbox"
-            className="size-3.5 accent-primary focus-visible:outline-2 focus-visible:outline-ring"
-            checked={showExtra}
-            onChange={(event) => setShowExtra(event.target.checked)}
-          />
-          Show Sent At and Status
-        </label>
-      </div>
-      <PeriodReport
-        key={`${key}:${period}`}
-        period={period}
-        showExtra={showExtra}
-        shared={supabaseConfigured}
-        userId={user?.id ?? "local"}
-        editable={!isReadOnlyViewer(effectiveRole)}
-      />
-    </div>
-  );
-}
-
-function PeriodInput({
-  period,
-  onSelect,
-}: {
-  period: string;
-  onSelect: (value: string) => void;
-}) {
-  const [draft, setDraft] = useState({ period, value: period });
-  return (
-    <label className="flex flex-wrap items-center gap-2 text-xs font-medium">
-      Report period
-      <Input
-        type="month"
-        placeholder="YYYY-MM"
-        className="w-auto dark:scheme-dark"
-        value={draft.period === period ? draft.value : period}
-        onChange={(event) => {
-          setDraft({ period, value: event.target.value });
-          onSelect(event.target.value);
-        }}
-        onBlur={() => setDraft({ period, value: period })}
-      />
-    </label>
+    <PeriodReport
+      key={`${key}:${period}`}
+      period={period}
+      onSelectPeriod={selectPeriod}
+      showSentAt={showSentAt}
+      showStatus={showStatus}
+      onToggleSentAt={() => setShowSentAt((prev) => !prev)}
+      onToggleStatus={() => setShowStatus((prev) => !prev)}
+      shared={supabaseConfigured}
+      userId={user?.id ?? "local"}
+      editable={!isReadOnlyViewer(effectiveRole)}
+    />
   );
 }
 
 function PeriodReport({
   period,
-  showExtra,
+  onSelectPeriod,
+  showSentAt,
+  showStatus,
+  onToggleSentAt,
+  onToggleStatus,
   shared,
   userId,
   editable,
 }: {
   period: string;
-  showExtra: boolean;
+  onSelectPeriod: (value: string) => void;
+  showSentAt: boolean;
+  showStatus: boolean;
+  onToggleSentAt: () => void;
+  onToggleStatus: () => void;
   shared: boolean;
   userId: string;
   editable: boolean;
@@ -171,13 +169,36 @@ function PeriodReport({
   const [remove, setRemove] = useState<ReportRow | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
-  const [notice, setNotice] = useState("");
   const [copyFallback, setCopyFallback] = useState<string | null>(null);
+
+  const toastIdRef = useRef(0);
+  const [toast, setToast] = useState<{
+    kind: "success" | "error";
+    text: string;
+    id: number;
+  } | null>(null);
+
+  function showToast(kind: "success" | "error", text: string) {
+    const id = ++toastIdRef.current;
+    setToast({ kind, text, id });
+    window.setTimeout(() => {
+      setToast((current) => (current?.id === id ? null : current));
+    }, 3600);
+  }
+
   const report = useMemo(
     () => calculatePushReport(rows, period),
     [rows, period],
   );
-  const fields = showExtra ? FIELDS : VISIBLE_FIELDS;
+  const fields = useMemo(
+    () =>
+      FIELDS.filter((field) => {
+        if (field === "sentAt") return showSentAt;
+        if (field === "status") return showStatus;
+        return true;
+      }),
+    [showSentAt, showStatus],
+  );
   const sourceRow = source ? rows.find((row) => row.id === source) : undefined;
   const sourceDetail = source
     ? report.details[rows.findIndex((row) => row.id === source)]
@@ -187,7 +208,6 @@ function PeriodReport({
 
   function update(next: ReportRow[]) {
     setUndo(null);
-    setNotice("");
     write(next);
   }
 
@@ -200,6 +220,16 @@ function PeriodReport({
           : row,
       ),
     );
+  }
+
+  function openPasteDialog() {
+    setPaste({
+      text: "",
+      start:
+        rows.findLastIndex((row) =>
+          Object.values(row.cells).some((value) => value.trim()),
+        ) + 1,
+    });
   }
 
   function addRow() {
@@ -230,13 +260,14 @@ function PeriodReport({
             error: "The pasted data contains unsupported characters.",
           },
       );
-      setNotice("Could not paste the supplied text.");
+      showToast("error", "Could not paste the supplied text.");
       return;
     }
     setUndo(result.overwritten ? rows : null);
     write(result.rows);
     setPaste(null);
-    setNotice(
+    showToast(
+      "success",
       `Pasted ${matrix.length} ${matrix.length === 1 ? "row" : "rows"}.`,
     );
   }
@@ -266,75 +297,84 @@ function PeriodReport({
     const summary = buildSummary(period, report);
     try {
       await navigator.clipboard.writeText(summary);
-      setNotice("Summary copied.");
+      showToast("success", "Summary copied to clipboard.");
     } catch {
       setCopyFallback(summary);
     }
   }
 
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
-          {editable ? (
+    <div className="w-full min-w-0 space-y-5">
+      {toast ? (
+        <div
+          role={toast.kind === "error" ? "alert" : "status"}
+          className={cn(
+            "fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-[8px] border bg-surface px-3.5 py-2.5 text-xs shadow-md transition-opacity duration-150 motion-reduce:transition-none",
+            toast.kind === "error"
+              ? "border-error/40 text-error"
+              : "border-border text-foreground",
+          )}
+        >
+          {toast.kind === "error" ? (
+            <AlertCircle
+              className="size-4 shrink-0 text-error"
+              aria-hidden="true"
+            />
+          ) : (
+            <CheckCircle2
+              className="size-4 shrink-0 text-success"
+              aria-hidden="true"
+            />
+          )}
+          <span className="flex-1">{toast.text}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setToast(null)}
+            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+
+      {/* Unified Page Header */}
+      <ReportPageHeader
+        title="Notifications"
+        subtitle="Manage notification data and performance reports."
+        actions={
+          editable ? (
             <>
               <Button
+                variant="outline"
+                size="sm"
+                className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
                 disabled={!edit}
-                onClick={() =>
-                  setPaste({
-                    text: "",
-                    start:
-                      rows.findLastIndex((row) =>
-                        Object.values(row.cells).some((value) => value.trim()),
-                      ) + 1,
-                  })
-                }
+                onClick={addRow}
               >
-                <ClipboardPaste className="size-3.5" aria-hidden="true" /> Paste
-                Data
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>Add Row</span>
               </Button>
-              <Button variant="outline" disabled={!edit} onClick={addRow}>
-                <Plus className="size-3.5" aria-hidden="true" /> Add Row
+              <Button
+                size="sm"
+                className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+                disabled={!edit}
+                onClick={openPasteDialog}
+              >
+                <ClipboardPaste className="size-3.5" aria-hidden="true" />
+                <span>Paste Data</span>
               </Button>
             </>
-          ) : null}
-          <Button
-            variant="outline"
-            disabled={!loaded || !report.activeRows}
-            onClick={() => void copySummary()}
-          >
-            <ClipboardCopy className="size-3.5" aria-hidden="true" /> Copy
-            Summary
-          </Button>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span role="status">{notice}</span>
-          {undo ? (
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => {
-                update(undo);
-                setNotice("Paste undone.");
-              }}
-            >
-              Undo Paste
-            </Button>
-          ) : null}
-          {status.phase === "saving" ? (
-            <span>Saving…</span>
-          ) : status.phase === "saved" ? (
-            <span>Saved</span>
-          ) : null}
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
       {status.error ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-2 rounded-md border border-error/30 px-3 py-2 text-xs text-error"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-error/30 bg-error/5 px-3.5 py-2 text-xs text-error"
         >
-          {status.error}
+          <span>{status.error}</span>
           <Button
             variant="outline"
             size="xs"
@@ -350,24 +390,174 @@ function PeriodReport({
       ) : null}
 
       {!loaded ? (
-        status.phase === "loading" ? (
-          <p role="status" className="text-xs text-muted-foreground">
-            Loading report…
-          </p>
-        ) : null
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[0, 1, 2, 3].map((slot) => (
+              <div
+                key={slot}
+                className="h-[92px] rounded-[10px] border border-border bg-surface p-3.5 motion-safe:animate-pulse"
+              >
+                <div className="h-3 w-24 rounded bg-muted" />
+                <div className="mt-4 h-6 w-16 rounded bg-muted" />
+              </div>
+            ))}
+          </div>
+          <div
+            role="status"
+            className="h-44 rounded-[10px] border border-border bg-surface p-4 text-xs text-muted-foreground"
+          >
+            Loading notification report…
+          </div>
+        </div>
       ) : (
         <>
-          <Summary report={report} />
-          {report.dateMismatches > 0 ? (
-            <p className="text-xs text-muted-foreground">
-              {report.dateMismatches}{" "}
-              {report.dateMismatches === 1
-                ? "timestamp falls"
-                : "timestamps fall"}{" "}
-              outside the selected period. All entered rows are included.
-            </p>
-          ) : null}
-          <Card className="w-full min-w-0">
+          {/* 4 Compact SaaS KPI Summary Cards */}
+          <section
+            aria-label="Notification summary metrics"
+            className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+          >
+            <ReportMetricCard
+              label="Notifications"
+              value={formatCount.format(report.notifications)}
+              icon={Bell}
+            />
+            <ReportMetricCard
+              label={`Total ${LABELS.delivered}`}
+              value={
+                report.totals.delivered === null
+                  ? "—"
+                  : formatCount.format(report.totals.delivered)
+              }
+              icon={Send}
+              supporting={
+                report.missing.delivered
+                  ? `${report.missing.delivered} named rows incomplete`
+                  : undefined
+              }
+            />
+            <ReportMetricCard
+              label={`Total ${LABELS.clicked}`}
+              value={
+                report.totals.clicked === null
+                  ? "—"
+                  : formatCount.format(report.totals.clicked)
+              }
+              icon={MousePointerClick}
+              supporting={
+                report.missing.clicked
+                  ? `${report.missing.clicked} named rows incomplete`
+                  : undefined
+              }
+            />
+            <ReportMetricCard
+              label="Workbook CTR"
+              value={formatCtr(report.ctr)}
+              icon={Percent}
+              tooltip={`${CTR_DESCRIPTION} Distinct from ordinary Click Rate (Clicked / Delivered).`}
+              tooltipLabel="Workbook CTR formula explanation"
+              supporting={
+                report.ctrRows < report.activeRows
+                  ? `${report.ctrRows} of ${report.activeRows} rows included`
+                  : undefined
+              }
+            />
+          </section>
+
+          {/* Unified Data Table Card with Integrated Toolbar */}
+          <Card className="w-full min-w-0 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <ReportMonthPicker
+                  period={period}
+                  onSelectPeriod={onSelectPeriod}
+                />
+                {report.dateMismatches > 0 ? (
+                  <span className="text-xs text-muted-foreground">
+                    {report.dateMismatches}{" "}
+                    {report.dateMismatches === 1
+                      ? "timestamp outside period"
+                      : "timestamps outside period"}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {undo ? (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="h-[30px] px-2 text-xs"
+                    onClick={() => {
+                      update(undo);
+                      showToast("success", "Paste undone.");
+                    }}
+                  >
+                    Undo Paste
+                  </Button>
+                ) : null}
+                {status.phase === "saving" ? (
+                  <span className="text-xs text-muted-foreground">Saving…</span>
+                ) : status.phase === "saved" ? (
+                  <span className="text-xs text-muted-foreground">Saved</span>
+                ) : null}
+
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[12.5px] font-medium"
+                    >
+                      <Columns3
+                        className="size-3.5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <span>Columns</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44">
+                    <DropdownMenuItem
+                      onSelect={(event) => {
+                        event.preventDefault();
+                        onToggleSentAt();
+                      }}
+                    >
+                      <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border border-border">
+                        {showSentAt ? (
+                          <Check className="size-2.5 text-primary" />
+                        ) : null}
+                      </span>
+                      <span>Sent At</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={(event) => {
+                        event.preventDefault();
+                        onToggleStatus();
+                      }}
+                    >
+                      <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border border-border">
+                        {showStatus ? (
+                          <Check className="size-2.5 text-primary" />
+                        ) : null}
+                      </span>
+                      <span>Status</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[12.5px] font-medium"
+                  disabled={!loaded || !report.activeRows}
+                  onClick={() => void copySummary()}
+                >
+                  <ClipboardCopy className="size-3.5" aria-hidden="true" />
+                  <span>Copy Summary</span>
+                </Button>
+              </div>
+            </div>
+
             <ReportGrid
               rows={rows}
               report={report}
@@ -377,10 +567,12 @@ function PeriodReport({
               onPaste={(text, start, target) =>
                 preview({ text, start, target })
               }
+              onPasteAction={openPasteDialog}
               onRemove={setRemove}
               onSourceCtr={(row) => setSource(row.id)}
             />
           </Card>
+
           <PerformanceHighlights
             top={report.top}
             bottom={report.bottom}
@@ -486,55 +678,7 @@ function PeriodReport({
           </DialogContent>
         </Dialog>
       ) : null}
-    </>
-  );
-}
-
-function Summary({ report }: { report: Report }) {
-  const stats: {
-    label: string;
-    value: string;
-    note?: string;
-    title?: string;
-  }[] = [
-    { label: "Notifications", value: formatCount.format(report.notifications) },
-    ...(["delivered", "clicked"] as const).map((metric) => ({
-      label: `Total ${LABELS[metric]}`,
-      value:
-        report.totals[metric] === null
-          ? "—"
-          : formatCount.format(report.totals[metric]),
-      note: report.missing[metric]
-        ? `${report.missing[metric]} named rows incomplete`
-        : undefined,
-    })),
-    {
-      label: "Workbook CTR",
-      value: formatCtr(report.ctr),
-      note:
-        report.ctrRows < report.activeRows
-          ? `${report.ctrRows} of ${report.activeRows} rows included`
-          : undefined,
-      title: CTR_DESCRIPTION,
-    },
-  ];
-  return (
-    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-border bg-border @md:grid-cols-4">
-      {stats.map(({ label, value, note, title }) => (
-        <div key={label} className="bg-surface px-3 py-2" title={title}>
-          <dt className="text-[11px] font-medium text-muted-foreground">
-            {label}
-          </dt>
-          <dd className="tabular-nums-mono text-base font-semibold">{value}</dd>
-          {note ? (
-            <dd className="text-[10px] text-muted-foreground">{note}</dd>
-          ) : null}
-        </div>
-      ))}
-      <div className="col-span-full bg-surface px-3 py-1.5 text-[10px] text-muted-foreground">
-        {CTR_DESCRIPTION}
-      </div>
-    </dl>
+    </div>
   );
 }
 

@@ -101,11 +101,15 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
   },
   "/tools/push-notification-report": {
     title: "Push Notification Report",
-    description: "Track notification performance and identify your best and lowest-performing campaigns.",
+    description: "Track and analyze notification performance.",
   },
   "/tools/email-marketing-report": {
     title: "Email Marketing Report",
-    description: "Browse synchronized Mailjet campaigns and their statistics.",
+    description: "Browse and analyze email campaign performance.",
+  },
+  "/tools/email-campaign-report": {
+    title: "Email Marketing Report",
+    description: "Browse and analyze email campaign performance.",
   },
   "/integration": {
     title: "Integration",
@@ -231,9 +235,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const hideGlobalSync =
     isToolsRoute || isIntegrationRoute || isSettingsRoute;
   const usesRefinedPadding =
-    pathname.startsWith("/tools/email-marketing-report") ||
-    isIntegrationRoute ||
-    isSettingsRoute;
+    isToolsRoute || isIntegrationRoute || isSettingsRoute;
   const isAdmin = canManageUsers(effectiveRole);
   const canSync = canTriggerSync(effectiveRole);
   const reportingNav = NAV_ITEMS.filter(

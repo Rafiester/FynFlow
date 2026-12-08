@@ -4,25 +4,24 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowLeft,
-  Calendar,
-  Check,
   CheckCircle2,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   Clock,
   Download,
   Eye,
   Images,
   Info,
+  Mail,
   MailOpen,
   MousePointerClick,
+  Plug,
   RefreshCw,
   Search,
   Send,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,6 +35,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/controls";
 import { Input } from "@/components/ui/input";
+import {
+  ReportEmptyState,
+  ReportMonthPicker,
+  ReportPageHeader,
+} from "@/components/shared/reporting-tools";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { mailjetReportMetrics } from "@/lib/calculations/mailjet";
 import { canTriggerSync } from "@/lib/auth/permissions";
@@ -62,25 +66,6 @@ const percentages = new Intl.NumberFormat("en-US", {
 const countLabel = (value: number | null) =>
   value === null ? "—" : numbers.format(value);
 const PAGE_SIZE = 25;
-const MONTHS_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-const monthYearFormat = new Intl.DateTimeFormat("en-US", {
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
 const compactDateFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Jakarta",
   day: "2-digit",
@@ -90,13 +75,6 @@ const compactDateFormat = new Intl.DateTimeFormat("en-GB", {
   minute: "2-digit",
   hour12: false,
 });
-
-function formatMonthYearLabel(period: string): string {
-  const [year, month] = period.split("-");
-  if (!year || !month) return period;
-  const date = new Date(`${year}-${month}-01T00:00:00Z`);
-  return Number.isNaN(date.getTime()) ? period : monthYearFormat.format(date);
-}
 
 function formatCompactPublishDate(
   iso: string | null,
@@ -137,10 +115,6 @@ export function CampaignReportView({
   local: boolean;
 }) {
   const [period, setPeriod] = useState(initialPeriod);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerYear, setPickerYear] = useState(() =>
-    Number(initialPeriod.slice(0, 4)) || new Date().getUTCFullYear(),
-  );
   const [allMonths, setAllMonths] = useState(false);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -149,6 +123,7 @@ export function CampaignReportView({
   const { effectiveRole, user } = useAuthSession();
   const queryClient = useQueryClient();
   const [previewFailed, setPreviewFailed] = useState(false);
+  const previewToastIdRef = useRef(0);
   const [previewToast, setPreviewToast] = useState<{
     kind: "success" | "error";
     text: string;
@@ -219,7 +194,7 @@ export function CampaignReportView({
   }
 
   function showPreviewToast(kind: "success" | "error", text: string) {
-    const id = Date.now();
+    const id = ++previewToastIdRef.current;
     setPreviewToast({ kind, text, id });
     window.setTimeout(() => {
       setPreviewToast((current) => (current?.id === id ? null : current));
@@ -289,20 +264,27 @@ export function CampaignReportView({
 
   if (!available || (status && !hasKeys)) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Connect Mailjet</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          <p>Connect your Mailjet account to retrieve campaign statistics.</p>
-          <Link
-            href="/integration#mailjet"
-            className="rounded text-xs font-medium text-accent-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            Configure Mailjet
-          </Link>
-        </CardContent>
-      </Card>
+      <div className="space-y-5">
+        <ReportPageHeader
+          title="Campaigns"
+          subtitle="Synchronize and export Mailjet email campaign performance."
+        />
+        <Card>
+          <ReportEmptyState
+            icon={Plug}
+            title="Mailjet is not connected"
+            description="Connect your Mailjet API credentials in Integration Center to retrieve campaign statistics and previews."
+            action={
+              <Link
+                href="/integration#mailjet"
+                className="inline-flex h-[34px] items-center rounded-[7px] border border-border bg-surface px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Configure Mailjet
+              </Link>
+            }
+          />
+        </Card>
+      </div>
     );
   }
   const toastText = syncToast
@@ -538,20 +520,16 @@ export function CampaignReportView({
 
   const rangeStart = campaigns.length ? (safePage - 1) * PAGE_SIZE + 1 : 0;
   const rangeEnd = Math.min(safePage * PAGE_SIZE, campaigns.length);
-  const selectedYearNum = Number(period.slice(0, 4));
-  const selectedMonthNum = Number(period.slice(5, 7));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {reportExport.dialog}
       {toastBanner}
 
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-foreground">
-            Campaigns
-          </h2>
-          <p className="mt-1 flex items-center gap-1.5 text-xs font-normal text-muted-foreground tabular-nums">
+      <ReportPageHeader
+        title="Campaigns"
+        subtitle={
+          <span className="inline-flex items-center gap-1.5 tabular-nums">
             <Clock className="size-3.5 shrink-0" aria-hidden="true" />
             <span>
               Last sync:{" "}
@@ -559,53 +537,58 @@ export function CampaignReportView({
                 ? formatStatsRetrievedAt(status.lastSyncAt)
                 : "Never"}
             </span>
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {query.data?.campaigns.length ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
-              disabled={preparing || Boolean(busy)}
-              onClick={() => void preparePreviews()}
-            >
-              <Images className="size-[15px]" aria-hidden="true" />
-              <span>
-                {preparing
-                  ? "Loading Previews…"
-                  : previewFailed
-                    ? "Retry Previews"
-                    : "Load Previews"}
-              </span>
-            </Button>
-          ) : null}
-          {canSync && status && hasKeys ? (
-            <Button
-              size="sm"
-              className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
-              disabled={Boolean(
-                busy ||
-                reportExport.open ||
-                status.syncing ||
-                !status.encryptionReady,
-              )}
-              onClick={() =>
-                void run({
-                  action: "sync",
-                  period: allMonths ? undefined : period,
-                })
-              }
-            >
-              <RefreshCw
-                className={cn("size-[15px]", busy === "sync" && "animate-spin")}
-                aria-hidden="true"
-              />
-              <span>{busy === "sync" ? "Syncing…" : "Sync Now"}</span>
-            </Button>
-          ) : null}
-        </div>
-      </header>
+          </span>
+        }
+        actions={
+          <>
+            {query.data?.campaigns.length ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+                disabled={preparing || Boolean(busy)}
+                onClick={() => void preparePreviews()}
+              >
+                <Images className="size-[15px]" aria-hidden="true" />
+                <span>
+                  {preparing
+                    ? "Loading Previews…"
+                    : previewFailed
+                      ? "Retry Previews"
+                      : "Load Previews"}
+                </span>
+              </Button>
+            ) : null}
+            {canSync && status && hasKeys ? (
+              <Button
+                size="sm"
+                className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+                disabled={Boolean(
+                  busy ||
+                  reportExport.open ||
+                  status.syncing ||
+                  !status.encryptionReady,
+                )}
+                onClick={() =>
+                  void run({
+                    action: "sync",
+                    period: allMonths ? undefined : period,
+                  })
+                }
+              >
+                <RefreshCw
+                  className={cn(
+                    "size-[15px]",
+                    busy === "sync" && "animate-spin",
+                  )}
+                  aria-hidden="true"
+                />
+                <span>{busy === "sync" ? "Syncing…" : "Sync Now"}</span>
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
       <MailjetSyncProgressView
         state={sync}
@@ -661,114 +644,22 @@ export function CampaignReportView({
               />
             </div>
 
-            <DropdownMenu
-              open={pickerOpen}
-              onOpenChange={(open) => {
-                setPickerOpen(open);
-                if (open && !allMonths) {
-                  setPickerYear(
-                    Number(period.slice(0, 4)) || new Date().getUTCFullYear(),
-                  );
-                }
+            <ReportMonthPicker
+              period={period}
+              allMonths={allMonths}
+              allowAllMonths
+              onSelectPeriod={(nextPeriod) => {
+                setPeriod(nextPeriod);
+                setAllMonths(false);
+                setSelectedIds(new Set());
+                setPage(1);
               }}
-            >
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label="Select reporting month"
-                  className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[12.5px] font-medium"
-                >
-                  <Calendar
-                    className="size-3.5 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {allMonths ? "All Months" : formatMonthYearLabel(period)}
-                  </span>
-                  <ChevronDown
-                    className="size-3.5 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-64 p-3">
-                <div className="mb-2.5 flex items-center justify-between">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Previous year"
-                    onClick={() => setPickerYear((y) => y - 1)}
-                  >
-                    <ChevronLeft className="size-3.5" aria-hidden="true" />
-                  </Button>
-                  <span className="text-xs font-semibold tabular-nums text-foreground">
-                    {pickerYear}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Next year"
-                    onClick={() => setPickerYear((y) => y + 1)}
-                  >
-                    <ChevronRight className="size-3.5" aria-hidden="true" />
-                  </Button>
-                </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {MONTHS_SHORT.map((label, index) => {
-                    const monthNumber = index + 1;
-                    const isSelected =
-                      !allMonths &&
-                      pickerYear === selectedYearNum &&
-                      monthNumber === selectedMonthNum;
-                    return (
-                      <button
-                        key={label}
-                        type="button"
-                        onClick={() => {
-                          const mm = String(monthNumber).padStart(2, "0");
-                          setPeriod(`${pickerYear}-${mm}`);
-                          setAllMonths(false);
-                          setSelectedIds(new Set());
-                          setPage(1);
-                          setPickerOpen(false);
-                        }}
-                        className={cn(
-                          "h-8 rounded-md text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-                          isSelected
-                            ? "bg-primary text-primary-foreground"
-                            : "text-foreground hover:bg-muted",
-                        )}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="mt-2.5 border-t border-border pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAllMonths(true);
-                      setSelectedIds(new Set());
-                      setPage(1);
-                      setPickerOpen(false);
-                    }}
-                    className={cn(
-                      "flex h-8 w-full items-center justify-between rounded-md px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-                      allMonths
-                        ? "bg-primary/10 text-primary"
-                        : "text-foreground hover:bg-muted",
-                    )}
-                  >
-                    <span>All Months</span>
-                    {allMonths ? (
-                      <Check className="size-3.5" aria-hidden="true" />
-                    ) : null}
-                  </button>
-                </div>
-              </DropdownMenuContent>
-            </DropdownMenu>
+              onSelectAllMonths={() => {
+                setAllMonths(true);
+                setSelectedIds(new Set());
+                setPage(1);
+              }}
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -973,16 +864,72 @@ export function CampaignReportView({
               ) : null}
             </div>
           </>
+        ) : query.isPending ? (
+          <div role="status" aria-label="Loading campaigns" className="space-y-2 p-4">
+            {[0, 1, 2, 3].map((row) => (
+              <div
+                key={row}
+                className="h-9 w-full rounded-md bg-muted/60 motion-safe:animate-pulse"
+              />
+            ))}
+          </div>
+        ) : query.error ? (
+          <ReportEmptyState
+            icon={AlertCircle}
+            title="Unable to load campaigns"
+            description={query.error.message}
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-[32px] rounded-[7px] px-3 text-xs"
+                onClick={() => void query.refetch()}
+              >
+                Retry
+              </Button>
+            }
+          />
+        ) : search.trim() ? (
+          <ReportEmptyState
+            icon={Search}
+            title="No matching campaigns"
+            description={`No campaigns match "${search.trim()}".`}
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-[32px] rounded-[7px] px-3 text-xs"
+                onClick={() => {
+                  setSearch("");
+                  setPage(1);
+                }}
+              >
+                Clear search
+              </Button>
+            }
+          />
         ) : (
-          <CardContent className="p-4 text-xs text-muted-foreground">
-            {query.isPending
-              ? "Loading Mailjet campaigns…"
-              : query.error
-                ? "Campaigns unavailable."
-                : search.trim()
-                  ? "No campaigns match your search."
-                  : "No saved campaigns for this period."}
-          </CardContent>
+          <ReportEmptyState
+            icon={Mail}
+            title="No campaigns for this period"
+            description="Select another reporting month or synchronize campaigns from Mailjet."
+            action={
+              !allMonths ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-[32px] rounded-[7px] px-3 text-xs"
+                  onClick={() => {
+                    setAllMonths(true);
+                    setSelectedIds(new Set());
+                    setPage(1);
+                  }}
+                >
+                  View All Months
+                </Button>
+              ) : undefined
+            }
+          />
         )}
       </Card>
     </div>
