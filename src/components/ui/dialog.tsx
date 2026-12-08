@@ -20,7 +20,7 @@ export function DialogContent({
       <RadixDialog.Content
         data-lenis-prevent
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 text-foreground shadow-md focus-visible:outline-none max-h-[85vh] overflow-y-auto overscroll-contain",
+          "fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-[12px] border border-border bg-surface p-5 text-foreground shadow-md focus-visible:outline-none max-h-[85vh] overflow-y-auto overscroll-contain",
           className
         )}
         {...props}

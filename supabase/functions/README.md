@@ -7,7 +7,7 @@ Live Klaarin synchronization Edge Functions and Supabase Cron schedules will be 
 - **Job Name:** `klaarin-daily-sync`
 - **Schedule:** Once daily at **09:00 AM WIB** (`Asia/Jakarta`, UTC+7), including weekends
 - **UTC Cron Expression:** `0 2 * * *`
-- **Behavior:** Runs server-side independently of whether PM Cortex is open, synchronizing all connected projects with `auto_sync = true` while preserving Excel baselines, manual entries, locked cells, and `manual_overrides`.
+- **Behavior:** Runs server-side independently of whether FynFlow is open, synchronizing all connected projects with `auto_sync = true` while preserving Excel baselines, manual entries, locked cells, and `manual_overrides`.
 
 ## Planned Functions
 - `klaarin-daily-sync`: Scheduled daily orchestrator invoking read-only delta ingestion for all enabled connected projects.

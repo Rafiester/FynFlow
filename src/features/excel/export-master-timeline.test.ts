@@ -34,15 +34,15 @@ describe("Master Timeline Excel Export", () => {
   it("generates dynamic descriptive filenames for single month, range, and full year", () => {
     expect(
       buildExportFilename(getMonthsInRange(2026, 12, 2026, 12), "weekly")
-    ).toBe("PM_Cortex_Weekly_Timeline_Dec_2026.xlsx");
+    ).toBe("FynFlow_Weekly_Timeline_Dec_2026.xlsx");
 
     expect(
       buildExportFilename(getMonthsInRange(2026, 11, 2027, 1), "weekly")
-    ).toBe("PM_Cortex_Weekly_Timeline_Nov_2026-Jan_2027.xlsx");
+    ).toBe("FynFlow_Weekly_Timeline_Nov_2026-Jan_2027.xlsx");
 
     expect(
       buildExportFilename(getMonthsInRange(2026, 1, 2026, 12), "monthly")
-    ).toBe("PM_Cortex_Monthly_Timeline_2026.xlsx");
+    ).toBe("FynFlow_Monthly_Timeline_2026.xlsx");
 
     expect(columnNumberToLetter(1)).toBe("A");
     expect(columnNumberToLetter(27)).toBe("AA");
@@ -342,7 +342,7 @@ describe("Master Timeline Excel Export", () => {
     });
 
     expect(buildProjectWorkloadFilename(summary, "tasks")).toBe(
-      "PM_Cortex_Project_Workload_Dec_2026.xlsx"
+      "FynFlow_Project_Workload_Dec_2026.xlsx"
     );
 
     const overviewWb = await buildProjectWorkloadWorkbook({

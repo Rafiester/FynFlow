@@ -26,6 +26,7 @@ import {
 import { z } from "zod";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { useReportingStore } from "@/hooks/use-reporting-store";
+import { BrandLogo } from "@/components/shared/brand-logo";
 import { SmoothScrollProvider } from "@/components/layout/smooth-scroll-provider";
 import {
   canManageUsers,
@@ -119,47 +120,6 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
     description: "Manage preferences and master data.",
   },
 };
-
-function CortexLogomark({ compact = false }: { compact?: boolean }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center bg-primary text-primary-foreground",
-        compact ? "h-8 w-8 rounded-[8px]" : "h-9 w-9 rounded-[9px]"
-      )}
-      aria-hidden="true"
-    >
-      <svg
-        width={compact ? 17 : 20}
-        height={compact ? 17 : 20}
-        viewBox="0 0 16 16"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <rect x="2" y="2" width="5" height="5" rx="1" fill="currentColor" />
-        <rect
-          x="9"
-          y="2"
-          width="5"
-          height="5"
-          rx="1"
-          fill="currentColor"
-          fillOpacity="0.45"
-        />
-        <rect
-          x="2"
-          y="9"
-          width="5"
-          height="5"
-          rx="1"
-          fill="currentColor"
-          fillOpacity="0.45"
-        />
-        <rect x="9" y="9" width="5" height="5" rx="1" fill="currentColor" />
-      </svg>
-    </span>
-  );
-}
 
 const changePasswordSchema = z
   .object({
@@ -301,32 +261,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <aside
           aria-label="Primary navigation"
           className={cn(
-            "sticky top-0 flex h-screen shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-150",
-            collapsed ? "w-14" : "w-[280px]"
+            "sticky top-0 flex h-screen shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-150",
+            collapsed ? "w-16" : "w-[244px]"
           )}
         >
           <div
             className={cn(
-              "flex min-h-[60px] items-center border-b border-border py-2.5",
-              collapsed ? "justify-center px-2" : "justify-between px-4"
+              "flex min-h-[56px] items-center border-b border-border py-2.5",
+              collapsed ? "justify-center px-2" : "justify-between px-3.5"
             )}
           >
             <Link
               href="/overview"
-              className="flex min-w-0 items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+              className="flex min-w-0 items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               translate="no"
             >
-              <CortexLogomark compact={collapsed} />
-              {!collapsed ? (
-                <div className="min-w-0 space-y-0.5 leading-tight">
-                  <div className="truncate text-[17px] font-semibold tracking-tight text-foreground">
-                    PM Cortex
-                  </div>
-                  <div className="truncate text-[12px] font-light text-muted-foreground">
-                    Portfolio Reporting
-                  </div>
-                </div>
-              ) : null}
+              <BrandLogo
+                compact={collapsed}
+                subtitle="Less Chaos. More Flow."
+              />
             </Link>
             {!collapsed ? (
               <Button
@@ -343,8 +296,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <nav
             data-lenis-prevent
             className={cn(
-              "flex-1 overflow-y-auto py-4 space-y-6",
-              collapsed ? "px-2" : "px-4"
+              "flex-1 overflow-y-auto py-3.5 space-y-5",
+              collapsed ? "px-2" : "px-3"
             )}
           >
             {[
@@ -352,9 +305,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               { title: "TOOLS", items: toolsNav },
               { title: "SYSTEM", items: systemNav },
             ].map((group) => (
-              <div key={group.title} className="space-y-1.5">
+              <div key={group.title} className="space-y-1">
                 {!collapsed ? (
-                  <div className="px-3 pb-1 text-[11px] font-medium tracking-wider text-muted-foreground">
+                  <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wider text-muted-foreground">
                     {group.title}
                   </div>
                 ) : (
@@ -371,21 +324,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       href={item.href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex items-center rounded-[8px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "flex items-center rounded-[7px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         collapsed
-                          ? "h-8 w-8 justify-center mx-auto text-xs"
+                          ? "h-9 w-9 justify-center mx-auto text-xs"
                           : compactSidebar
-                          ? "h-10 gap-3 px-3 text-[13.5px]"
-                          : "h-[44px] gap-3 px-3 text-[13.5px]",
+                          ? "h-8 gap-2.5 px-2.5 text-[13px]"
+                          : "h-9 gap-2.5 px-2.5 text-[13.5px]",
                         active
-                          ? "bg-accent text-accent-foreground font-medium"
-                          : "font-normal text-muted-foreground hover:bg-muted hover:text-foreground"
+                          ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                          : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                       )}
                     >
                       <Icon
                         className={cn(
                           "shrink-0",
-                          collapsed ? "h-4 w-4" : "h-5 w-5"
+                          collapsed ? "h-[17px] w-[17px]" : "h-4 w-4"
                         )}
                         aria-hidden="true"
                       />

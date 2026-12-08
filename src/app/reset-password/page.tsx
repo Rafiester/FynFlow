@@ -78,7 +78,7 @@ export default function ResetPasswordPage() {
           Set password
         </h1>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Choose a password for your PM Cortex account.
+          Choose a password for your FynFlow account.
         </p>
       </div>
 

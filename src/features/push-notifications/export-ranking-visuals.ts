@@ -145,8 +145,8 @@ export async function downloadRankingVisuals(
 ) {
   const family =
     getComputedStyle(document.documentElement)
-      .getPropertyValue("--font-poppins")
-      .trim() || "Poppins, sans-serif";
+      .getPropertyValue("--font-geist-sans")
+      .trim() || "Geist, Arial, sans-serif";
   const font = (size: number, weight = 400) => `${weight} ${size}px ${family}`;
   const names = rankings
     .flatMap(({ items }) => items.map(({ name }) => name))

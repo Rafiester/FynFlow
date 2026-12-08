@@ -1,28 +1,46 @@
 import type { Metadata, Viewport } from "next";
-import { Poppins } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import { ReportingStoreProvider } from "@/hooks/use-reporting-store";
 import "./globals.css";
 
-const poppins = Poppins({
+const geistSans = Geist({
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600"],
-  variable: "--font-poppins",
+  variable: "--font-geist-sans",
   display: "swap",
 });
 
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-geist-mono",
+  display: "swap",
+});
+
+const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem("pm-cortex-ui-prefs-v1");var theme=raw?(JSON.parse(raw).theme||"light"):"light";var isDark=theme==="dark"||(theme==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",isDark);}catch(e){}})();`;
+
 export const metadata: Metadata = {
+  applicationName: "FynFlow",
   title: {
-    default: "PM Cortex — Project Portfolio & Resource Reporting",
-    template: "%s | PM Cortex",
+    default: "FynFlow — Less Chaos. More Flow.",
+    template: "%s | FynFlow",
   },
   description:
-    "Internal IT project portfolio reporting, hybrid Master Timeline, and cross-project resource workload dashboard.",
+    "Operational Intelligence Platform — A unified workspace for project monitoring, team workload management, operational analytics, reporting, and integrations.",
+  openGraph: {
+    title: "FynFlow — Less Chaos. More Flow.",
+    description:
+      "Operational Intelligence Platform — A unified workspace for project monitoring, team workload management, operational analytics, reporting, and integrations.",
+    siteName: "FynFlow",
+    type: "website",
+  },
+  icons: {
+    icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
+  },
 };
 
 export const viewport: Viewport = {
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#fafafa" },
-    { media: "(prefers-color-scheme: dark)", color: "#09090b" },
+    { media: "(prefers-color-scheme: dark)", color: "#121212" },
   ],
 };
 
@@ -34,9 +52,12 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={poppins.variable}
+      className={`${geistSans.variable} ${geistMono.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="font-sans font-normal antialiased">
         <ReportingStoreProvider>{children}</ReportingStoreProvider>
       </body>

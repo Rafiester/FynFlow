@@ -83,12 +83,12 @@ export function buildProjectWorkloadFilename(
   const months = summary.months;
   const suffix = metric === "hours" ? "_Hours" : "";
   if (months.length === 0) {
-    return `PM_Cortex_Project_Workload${suffix}.xlsx`;
+    return `FynFlow_Project_Workload${suffix}.xlsx`;
   }
   const first = months[0]!;
   const last = months[months.length - 1]!;
   if (months.length === 1) {
-    return `PM_Cortex_Project_Workload${suffix}_${getMonthShortName(first.year, first.month)}_${first.year}.xlsx`;
+    return `FynFlow_Project_Workload${suffix}_${getMonthShortName(first.year, first.month)}_${first.year}.xlsx`;
   }
   if (
     months.length === 12 &&
@@ -96,9 +96,9 @@ export function buildProjectWorkloadFilename(
     last.month === 12 &&
     first.year === last.year
   ) {
-    return `PM_Cortex_Project_Workload${suffix}_${first.year}.xlsx`;
+    return `FynFlow_Project_Workload${suffix}_${first.year}.xlsx`;
   }
-  return `PM_Cortex_Project_Workload${suffix}_${getMonthShortName(first.year, first.month)}_${first.year}-${getMonthShortName(last.year, last.month)}_${last.year}.xlsx`;
+  return `FynFlow_Project_Workload${suffix}_${getMonthShortName(first.year, first.month)}_${first.year}-${getMonthShortName(last.year, last.month)}_${last.year}.xlsx`;
 }
 
 /**
@@ -114,8 +114,8 @@ export async function buildProjectWorkloadWorkbook(
   const { months, rows } = summary;
 
   const workbook = new Excel.Workbook();
-  workbook.creator = "PM Cortex";
-  workbook.lastModifiedBy = "PM Cortex";
+  workbook.creator = "FynFlow";
+  workbook.lastModifiedBy = "FynFlow";
   workbook.created = generatedAt;
   workbook.modified = generatedAt;
   workbook.calcProperties = { fullCalcOnLoad: true };
@@ -188,7 +188,7 @@ export async function buildProjectWorkloadWorkbook(
   sheet.mergeCells(4, 1, 4, totalCol);
   const metaCell2 = sheet.getCell(4, 1);
   metaCell2.value =
-    "Source: Klaarin Task Records · Prepared by IT Department · PM Cortex";
+    "Source: Klaarin Task Records · Prepared by IT Department · FynFlow";
   metaCell2.font = {
     name: FONT_FAMILY,
     size: 9.5,
@@ -599,7 +599,7 @@ export async function buildProjectWorkloadWorkbook(
     },
   };
   sheet.headerFooter = {
-    oddFooter: "&LPM Cortex · IT Department&RPage &P of &N",
+    oddFooter: "&LFynFlow · IT Department&RPage &P of &N",
   };
 
   return workbook;

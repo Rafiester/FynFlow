@@ -27,7 +27,7 @@ export const DEMO_DATASET_VERSION = 2;
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   general: {
-    appName: "PM Cortex",
+    appName: "FynFlow",
     timezone: JAKARTA_TIMEZONE,
     dateFormat: "dd MMM yyyy",
     defaultTimelineView: "weekly",
@@ -219,7 +219,7 @@ const PROJECTS: Project[] = [
     syncStartDate: null,
     lastUpdatedAt: "2026-12-06T16:20:00+07:00",
     description:
-      "Corporate company profile site tracked via historical Excel baseline and manual PM Cortex reporting entries.",
+      "Corporate company profile site tracked via historical Excel baseline and manual FynFlow reporting entries.",
   },
   {
     id: "proj-san",
@@ -289,7 +289,7 @@ const PROJECTS: Project[] = [
     syncStartDate: null,
     lastUpdatedAt: "2026-12-06T18:10:00+07:00",
     description:
-      "Standalone operational SLA incident review and uptime log maintained directly in PM Cortex.",
+      "Standalone operational SLA incident review and uptime log maintained directly in FynFlow.",
   },
 ];
 
@@ -1628,7 +1628,7 @@ const TIMELINE_ENTRIES: TimelineEntry[] = [
     estimatedHours: 5,
     actualHours: 4.5,
     isAdditionalRequest: false,
-    notes: "Manual reporting record logged directly in PM Cortex (no Klaarin ticket).",
+    notes: "Manual reporting record logged directly in FynFlow (no Klaarin ticket).",
     updatedAt: "2026-12-07T08:15:00+07:00",
   },
   // Manual additional request without Klaarin ticket for SIS Additional Request Dec W1 (creates mixed-source cell)
@@ -1799,7 +1799,7 @@ const TIMELINE_ENTRIES: TimelineEntry[] = [
     estimatedHours: null,
     actualHours: null,
     isAdditionalRequest: false,
-    notes: "Standalone project — tracked exclusively via Excel baseline and PM Cortex.",
+    notes: "Standalone project — tracked exclusively via Excel baseline and FynFlow.",
     excelCommentType: "note",
     importBatchId: "imp-2026-q4",
     updatedAt: "2026-11-30T17:00:00+07:00",
@@ -1823,7 +1823,7 @@ const TIMELINE_ENTRIES: TimelineEntry[] = [
     estimatedHours: 6,
     actualHours: 5,
     isAdditionalRequest: false,
-    notes: "Logged manually in PM Cortex.",
+    notes: "Logged manually in FynFlow.",
     updatedAt: "2026-12-06T16:20:00+07:00",
   },
   {

@@ -108,7 +108,7 @@ function LoginForm() {
           Welcome back
         </h1>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Sign in to your account to access PM Cortex.
+          Sign in to your account to access FynFlow.
         </p>
       </div>
 

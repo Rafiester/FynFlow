@@ -7,18 +7,18 @@ const rankings = {
     title: "Top 3 Notifications",
     description: "Highest click performance",
     colors: [
-      { fill: "#4F46E5", ink: "#FFFFFF" },
-      { fill: "#818CF8", ink: "#202638" },
-      { fill: "#B4B9F9", ink: "#202638" },
+      { fill: "#DC2626", ink: "#FFFFFF" },
+      { fill: "#EF4444", ink: "#FFFFFF" },
+      { fill: "#FCA5A5", ink: "#171717" },
     ],
   },
   bottom: {
     title: "Bottom 3 Notifications",
     description: "Lowest click performance",
     colors: [
-      { fill: "#D97706", ink: "#172033" },
-      { fill: "#EBA44F", ink: "#202638" },
-      { fill: "#F2CD91", ink: "#202638" },
+      { fill: "#D97706", ink: "#171717" },
+      { fill: "#EBA44F", ink: "#171717" },
+      { fill: "#F2CD91", ink: "#171717" },
     ],
   },
 } as const;

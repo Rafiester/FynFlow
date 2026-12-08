@@ -107,7 +107,7 @@ export function SettingsView() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `PM_Cortex_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `FynFlow_Backup_${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1669,7 +1669,7 @@ export function SettingsView() {
             <DialogTitle>Reset Demonstration Data</DialogTitle>
             <DialogDescription>
               Restore all projects, timeline cells, manual overrides,
-              integrations, and settings to the initial PM Cortex demo state?
+              integrations, and settings to the initial FynFlow demo state?
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

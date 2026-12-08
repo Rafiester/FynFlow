@@ -32,13 +32,13 @@ import {
 } from "@/components/shared/status-badges";
 
 const CHART_PALETTE = [
-  "#18181b",
+  "#dc2626",
+  "#525252",
   "#2563eb",
   "#16a34a",
   "#d97706",
-  "#71717a",
   "#0891b2",
-  "#4f46e5",
+  "#737373",
   "#ea580c",
 ];
 

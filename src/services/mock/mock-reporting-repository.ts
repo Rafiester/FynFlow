@@ -1451,7 +1451,7 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
         action: "settings_updated",
         entityType: "settings",
         entityId: "app-settings",
-        summary: `Updated local PM Cortex preferences (working capacity: ${nextSettings.workingCapacity.hoursPerDay}h/day, timezone: ${nextSettings.general.timezone}).`,
+        summary: `Updated local FynFlow preferences (working capacity: ${nextSettings.workingCapacity.hoursPerDay}h/day, timezone: ${nextSettings.general.timezone}).`,
       }),
     };
   }

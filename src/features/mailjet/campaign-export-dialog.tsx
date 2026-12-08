@@ -70,8 +70,8 @@ function PreviewStatisticsBlock({
       <h3
         className={
           compact
-            ? "text-base font-semibold leading-tight text-[#202638]"
-            : "text-[23px] font-semibold leading-tight text-[#202638]"
+            ? "text-base font-semibold leading-tight text-[#171717]"
+            : "text-[23px] font-semibold leading-tight text-[#171717]"
         }
       >
         {report.publishDate}
@@ -79,8 +79,8 @@ function PreviewStatisticsBlock({
       <table
         className={
           compact
-            ? "w-full table-fixed border-collapse text-xs text-[#202638]"
-            : "w-full table-fixed border-collapse text-[15px] text-[#202638]"
+            ? "w-full table-fixed border-collapse text-xs text-[#171717]"
+            : "w-full table-fixed border-collapse text-[15px] text-[#171717]"
         }
       >
         <colgroup>
@@ -92,14 +92,14 @@ function PreviewStatisticsBlock({
           <tr
             className={
               compact
-                ? "bg-[#f4f6f9] text-xs font-semibold"
-                : "bg-[#f4f6f9] text-[16px] font-semibold"
+                ? "bg-[#f5f5f5] text-xs font-semibold"
+                : "bg-[#f5f5f5] text-[16px] font-semibold"
             }
           >
             {REPORT_HEADERS.map((header, column) => (
               <th
                 key={header}
-                className={`border border-[#dbe0ea] px-3.5 py-2 ${
+                className={`border border-[#e5e5e5] px-3.5 py-2 ${
                   column ? "text-right" : "text-left"
                 }`}
               >
@@ -112,12 +112,12 @@ function PreviewStatisticsBlock({
           {report.rows.map((row, rowIndex) => (
             <tr
               key={row[0]}
-              className={rowIndex === 0 ? "bg-[#eef0ff] font-semibold" : "font-normal"}
+              className={rowIndex === 0 ? "bg-[#fef2f2] font-semibold" : "font-normal"}
             >
               {row.map((value, column) => (
                 <td
                   key={column}
-                  className={`border border-[#dbe0ea] px-3.5 tabular-nums ${
+                  className={`border border-[#e5e5e5] px-3.5 tabular-nums ${
                     compact ? "py-1.5" : "py-[7px]"
                   } ${column ? "text-right" : "text-left"}`}
                 >
@@ -132,15 +132,15 @@ function PreviewStatisticsBlock({
         <p
           className={
             compact
-              ? "text-xs leading-snug text-[#566175]"
-              : "text-[12.5px] leading-snug text-[#566175]"
+              ? "text-xs leading-snug text-[#525252]"
+              : "text-[12.5px] leading-snug text-[#525252]"
           }
         >
           {REPORT_NOTE}
         </p>
         <p
           className={
-            compact ? "text-[11px] text-[#566175]" : "text-[11.5px] text-[#566175]"
+            compact ? "text-[11px] text-[#525252]" : "text-[11.5px] text-[#525252]"
           }
         >
           Statistics retrieved: {report.statsRetrievedAt}
@@ -179,12 +179,12 @@ function PreviewCreativeSlot({
 
   return (
     <div className="px-6 text-center">
-      <p className="text-lg font-semibold text-[#202638]">
+      <p className="text-lg font-semibold text-[#171717]">
         {prepared.creative?.fullImage
           ? "Creative exceeds slide height"
           : "Statistics only"}
       </p>
-      <p className="mt-1 text-sm text-[#566175]">
+      <p className="mt-1 text-sm text-[#525252]">
         {prepared.creative?.fullImage
           ? "See the full creative PNG"
           : "Original email creative unavailable"}
@@ -230,7 +230,7 @@ function ResponsiveReportPreview({
       className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden"
     >
       {isCompactMobile ? (
-        <div className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-md border border-border bg-white p-4 text-[#202638]">
+        <div className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-md border border-border bg-white p-4 text-[#171717]">
           <div className="flex min-h-[180px] items-center justify-center">
             <PreviewCreativeSlot prepared={prepared} creativeUrl={creativeUrl} />
           </div>
@@ -247,7 +247,7 @@ function ResponsiveReportPreview({
         >
           {scale > 0 ? (
             <div
-              className="grid grid-cols-[44fr_56fr] gap-6 bg-white p-8 font-sans text-[#202638]"
+              className="grid grid-cols-[44fr_56fr] gap-6 bg-white p-8 font-sans text-[#171717]"
               style={{
                 width: PREVIEW_WIDTH,
                 height: PREVIEW_HEIGHT,

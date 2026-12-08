@@ -22,7 +22,7 @@ export async function exportTimelineTemplate(
     state: "hidden",
   });
   metadata.addRow([
-    "PM Cortex comment metadata v1",
+    "FynFlow comment metadata v1",
     "Worksheet",
     "Cell",
     "Displayed note",

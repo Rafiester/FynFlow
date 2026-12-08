@@ -1203,7 +1203,7 @@ export function MasterTimelineView() {
                 <th
                   rowSpan={viewMode === "weekly" ? 2 : 1}
                   className={cn(
-                    "sticky left-0 top-0 z-30 w-[280px] min-w-[280px] max-w-[280px] border-b border-r border-b-[#cfd5e8] border-r-border bg-[#eceffb] py-1.5 text-left text-[11px] font-semibold uppercase text-foreground dark:border-b-[#323a55] dark:border-r-border dark:bg-[#191d32]",
+                    "sticky left-0 top-0 z-30 w-[280px] min-w-[280px] max-w-[280px] border-b border-r border-b-border-strong border-r-border bg-muted py-1.5 text-left text-[11px] font-semibold uppercase text-foreground dark:border-b-border-strong dark:border-r-border dark:bg-[#1e1e1e]",
                     isDeletingActivities ? "px-2.5 tracking-[0.02em]" : "px-3 tracking-wider",
                   )}
                 >
@@ -1290,7 +1290,7 @@ export function MasterTimelineView() {
                     minWidth: STATUS_COL_WIDTH,
                     maxWidth: STATUS_COL_WIDTH,
                   }}
-                  className="sticky left-[280px] top-0 z-30 border-b border-r border-b-[#cfd5e8] border-r-border bg-[#eceffb] px-2.5 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground dark:border-b-[#323a55] dark:border-r-border dark:bg-[#191d32]"
+                  className="sticky left-[280px] top-0 z-30 border-b border-r border-b-border-strong border-r-border bg-muted px-2.5 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground dark:border-b-border-strong dark:border-r-border dark:bg-[#1e1e1e]"
                 >
                   Status
                 </th>
@@ -1302,7 +1302,7 @@ export function MasterTimelineView() {
                     minWidth: NOTES_COL_WIDTH,
                     maxWidth: NOTES_COL_WIDTH,
                   }}
-                  className="sticky left-[416px] top-0 z-30 border-b border-r border-b-[#cfd5e8] border-r-border bg-[#eceffb] px-1.5 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-foreground dark:border-b-[#323a55] dark:border-r-border dark:bg-[#191d32]"
+                  className="sticky left-[416px] top-0 z-30 border-b border-r border-b-border-strong border-r-border bg-muted px-1.5 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-foreground dark:border-b-border-strong dark:border-r-border dark:bg-[#1e1e1e]"
                 >
                   Notes
                 </th>
@@ -1312,7 +1312,7 @@ export function MasterTimelineView() {
                       <th
                         key={m.key}
                         colSpan={4}
-                        className="sticky top-0 z-20 h-[30px] whitespace-nowrap border-b border-r border-border bg-[#eceffb] px-2 py-0 text-center text-[11px] font-semibold text-foreground last:border-r-0 dark:bg-[#191d32]"
+                        className="sticky top-0 z-20 h-[30px] whitespace-nowrap border-b border-r border-border bg-muted px-2 py-0 text-center text-[11px] font-semibold text-foreground last:border-r-0 dark:bg-[#1e1e1e]"
                       >
                         {m.label}
                       </th>
@@ -1320,7 +1320,7 @@ export function MasterTimelineView() {
                   : months.map((m) => (
                       <th
                         key={m.key}
-                        className="sticky top-0 z-20 min-w-[96px] whitespace-nowrap border-b border-r border-b-[#cfd5e8] border-r-border bg-[#eceffb] px-2 py-2 text-center text-[11px] font-semibold text-foreground last:border-r-0 dark:border-b-[#323a55] dark:border-r-border dark:bg-[#191d32]"
+                        className="sticky top-0 z-20 min-w-[96px] whitespace-nowrap border-b border-r border-b-border-strong border-r-border bg-muted px-2 py-2 text-center text-[11px] font-semibold text-foreground last:border-r-0 dark:border-b-border-strong dark:border-r-border dark:bg-[#1e1e1e]"
                       >
                         {m.shortLabel}
                       </th>
@@ -1334,7 +1334,7 @@ export function MasterTimelineView() {
                     WEEKS.map((w) => (
                       <th
                         key={`${m.key}-W${w}`}
-                        className="sticky top-[30px] z-20 min-w-[54px] border-b border-r border-b-[#cfd5e8] border-r-border bg-[#f6f7fd] px-1 py-1 text-center text-[10px] font-medium tabular-nums-mono text-foreground/75 last:border-r-0 dark:border-b-[#323a55] dark:border-r-border dark:bg-[#141827]"
+                        className="sticky top-[30px] z-20 min-w-[54px] border-b border-r border-b-border-strong border-r-border bg-[#fafafa] px-1 py-1 text-center text-[10px] font-medium tabular-nums-mono text-foreground/75 last:border-r-0 dark:border-b-border-strong dark:border-r-border dark:bg-[#181818]"
                       >
                         W{w}
                       </th>
@@ -1453,7 +1453,7 @@ export function MasterTimelineView() {
                       className="sticky left-[416px] z-10 h-[40px] border-b border-r border-primary-hover/60 bg-primary px-1.5 py-2"
                     />
 
-                    {/* Collapsed summary values OR full-width Indigo bar */}
+                    {/* Collapsed summary values OR full-width primary bar */}
                     {viewMode === "weekly"
                       ? months.map((m) =>
                           WEEKS.map((w) => {
@@ -1504,12 +1504,12 @@ export function MasterTimelineView() {
                             <tr
                               key={item.id}
                               className={cn(
-                                "h-[30px] bg-[#f1f3f9] dark:bg-[#191d2d] transition-colors",
+                                "h-[30px] bg-[#f5f5f5] dark:bg-[#222222] transition-colors",
                                 groupCb.checked &&
                                   "[&>td]:bg-error/12 dark:[&>td]:bg-error/15"
                               )}
                             >
-                              <td className="sticky left-0 z-10 h-[30px] border-b border-r border-border bg-[#f1f3f9] pl-5 pr-2 py-1 dark:bg-[#191d2d]">
+                              <td className="sticky left-0 z-10 h-[30px] border-b border-r border-border bg-[#f5f5f5] pl-5 pr-2 py-1 dark:bg-[#222222]">
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   {isDeletingActivities ? (
                                     <TriStateCheckbox
@@ -1563,7 +1563,7 @@ export function MasterTimelineView() {
                                   minWidth: STATUS_COL_WIDTH,
                                   maxWidth: STATUS_COL_WIDTH,
                                 }}
-                                className="sticky left-[280px] z-10 h-[30px] border-b border-r border-border bg-[#f1f3f9] px-2 py-1 dark:bg-[#191d2d]"
+                                className="sticky left-[280px] z-10 h-[30px] border-b border-r border-border bg-[#f5f5f5] px-2 py-1 dark:bg-[#222222]"
                               />
                               <td
                                 style={{
@@ -1571,11 +1571,11 @@ export function MasterTimelineView() {
                                   minWidth: NOTES_COL_WIDTH,
                                   maxWidth: NOTES_COL_WIDTH,
                                 }}
-                                className="sticky left-[416px] z-10 h-[30px] border-b border-r border-border bg-[#f1f3f9] px-1.5 py-1 dark:bg-[#191d2d]"
+                                className="sticky left-[416px] z-10 h-[30px] border-b border-r border-border bg-[#f5f5f5] px-1.5 py-1 dark:bg-[#222222]"
                               />
                               <td
                                 colSpan={months.length * (viewMode === "weekly" ? 4 : 1)}
-                                className="h-[30px] border-b border-border bg-[#f1f3f9] dark:bg-[#191d2d]"
+                                className="h-[30px] border-b border-border bg-[#f5f5f5] dark:bg-[#222222]"
                               />
                             </tr>
                           );
@@ -1668,7 +1668,7 @@ export function MasterTimelineView() {
                               "group transition-colors",
                               isDragging
                                 ? "bg-muted/60 opacity-60"
-                                : "hover:bg-[#f8f9fd] dark:hover:bg-[#161a28]",
+                                : "hover:bg-[#f0f0f0] dark:hover:bg-[#292929]",
                               selected && "[&>td]:bg-error/10",
                               isDropAbove && "[&>td]:border-t-2 [&>td]:border-t-primary",
                               isDropBelow && "[&>td]:border-b-2 [&>td]:border-b-primary"
@@ -1676,7 +1676,7 @@ export function MasterTimelineView() {
                           >
                             <td
                               className={cn(
-                                "sticky left-0 z-10 border-b border-r border-border bg-surface group-hover:bg-[#f8f9fd] dark:group-hover:bg-[#161a28] pr-3 py-1",
+                                "sticky left-0 z-10 border-b border-r border-border bg-surface group-hover:bg-[#f0f0f0] dark:group-hover:bg-[#292929] pr-3 py-1",
                                 isReorderMode || isDeletingActivities
                                   ? row.groupId
                                     ? "pl-6"
@@ -1741,7 +1741,7 @@ export function MasterTimelineView() {
                                 minWidth: STATUS_COL_WIDTH,
                                 maxWidth: STATUS_COL_WIDTH,
                               }}
-                              className="sticky left-[280px] z-10 border-b border-r border-border bg-surface group-hover:bg-[#f8f9fd] dark:group-hover:bg-[#161a28] px-1.5 py-0.5"
+                              className="sticky left-[280px] z-10 border-b border-r border-border bg-surface group-hover:bg-[#f0f0f0] dark:group-hover:bg-[#292929] px-1.5 py-0.5"
                             >
                               {(() => {
                                 const currentStatus = row.statusId
@@ -1806,7 +1806,7 @@ export function MasterTimelineView() {
                                 minWidth: NOTES_COL_WIDTH,
                                 maxWidth: NOTES_COL_WIDTH,
                               }}
-                              className="sticky left-[416px] z-10 border-b border-r border-border bg-surface group-hover:bg-[#f8f9fd] dark:group-hover:bg-[#161a28] px-1.5 py-0.5 text-center"
+                              className="sticky left-[416px] z-10 border-b border-r border-border bg-surface group-hover:bg-[#f0f0f0] dark:group-hover:bg-[#292929] px-1.5 py-0.5 text-center"
                             >
                               {(() => {
                                 const plainNotes =

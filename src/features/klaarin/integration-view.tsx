@@ -651,7 +651,7 @@ export function KlaarinWorkspace({
               <thead>
                 <tr className="h-[36px] border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
                   <th className="px-3.5 text-left font-medium">
-                    PM Cortex Project
+                    FynFlow Project
                   </th>
                   <th className="px-3.5 text-left font-medium">
                     Klaarin Project
@@ -1356,7 +1356,7 @@ export function KlaarinWorkspace({
                 : "Add Project Mapping"}
             </DialogTitle>
             <DialogDescription>
-              Connect an existing or new PM Cortex project to a Klaarin Project
+              Connect an existing or new FynFlow project to a Klaarin Project
               ID, or leave the ID blank for standalone reporting.
             </DialogDescription>
           </DialogHeader>
@@ -1387,7 +1387,7 @@ export function KlaarinWorkspace({
                   htmlFor="int-project"
                   className="block text-[11px] font-medium"
                 >
-                  PM Cortex Project
+                  FynFlow Project
                 </label>
                 <NativeSelect
                   id="int-project"

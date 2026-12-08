@@ -226,8 +226,10 @@ export async function parseTimeline(
         elements(row, "c").map((c) => [c.attrs.r?.replace(/\d+$/, ""), c]),
       );
     const header = cells(rows[0]);
+    const metaHeader = readValue(header.get("A"), strings);
     if (
-      readValue(header.get("A"), strings) === "PM Cortex comment metadata v1"
+      metaHeader === "FynFlow comment metadata v1" ||
+      metaHeader === "PM Cortex comment metadata v1"
     ) {
       for (const row of rows.slice(1)) {
         const values = cells(row);

@@ -25,11 +25,9 @@ import {
 } from "lucide-react";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { useReportingStore } from "@/hooks/use-reporting-store";
-import { LottieAnimation } from "@/components/shared/lottie-animation";
 import {
   AnimatedKpiIcon,
   type KpiAnimationVariant,
-  WelcomeIllustrationSvg,
 } from "@/components/dashboard/dashboard-animations";
 import { resolveUserDisplayName } from "@/lib/auth/user-profile";
 import {
@@ -406,36 +404,24 @@ export function OverviewView() {
       <section
         aria-label="Dashboard Welcome"
         className={cn(
-          "flex items-center justify-between gap-6 transition-opacity duration-250",
+          "flex items-center justify-between gap-4 transition-opacity duration-200",
           description ? "opacity-100" : "opacity-0"
         )}
       >
-        <div className="min-w-0 space-y-1.5">
-          <h2 className="text-[30px] sm:text-[32px] font-semibold leading-[1.15] tracking-tight sm:whitespace-nowrap">
+        <div className="min-w-0 space-y-1">
+          <h2 className="text-[24px] sm:text-[26px] font-semibold leading-tight tracking-tight sm:whitespace-nowrap">
             {displayName ? (
               <>
-                <span className="text-primary dark:text-indigo-400">
-                  Welcome back,
-                </span>{" "}
+                <span className="text-brand">Welcome back,</span>{" "}
                 <span className="text-foreground">{displayName}!</span>
               </>
             ) : (
-              <span className="text-primary dark:text-indigo-400">
-                Welcome back!
-              </span>
+              <span className="text-brand">Welcome back!</span>
             )}
           </h2>
-          <p className="text-sm sm:text-[15px] font-normal leading-snug text-muted-foreground">
+          <p className="text-[13.5px] font-normal leading-snug text-muted-foreground">
             {activeDescription}
           </p>
-        </div>
-
-        <div className="hidden sm:flex shrink-0 items-center justify-center">
-          <LottieAnimation
-            src="/animations/dashboard/welcome.json"
-            fallback={<WelcomeIllustrationSvg />}
-            className="h-[88px] w-[110px]"
-          />
         </div>
       </section>
 

@@ -130,7 +130,7 @@ export function buildExportFilename(
     viewMode === "weekly" ? "Weekly_Timeline" : "Monthly_Timeline";
 
   if (months.length === 0) {
-    return `PM_Cortex_${modeLabel}.xlsx`;
+    return `FynFlow_${modeLabel}.xlsx`;
   }
 
   const first = months[0]!;
@@ -138,7 +138,7 @@ export function buildExportFilename(
 
   if (months.length === 1) {
     const short = getMonthShortName(first.year, first.month);
-    return `PM_Cortex_${modeLabel}_${short}_${first.year}.xlsx`;
+    return `FynFlow_${modeLabel}_${short}_${first.year}.xlsx`;
   }
 
   if (
@@ -147,12 +147,12 @@ export function buildExportFilename(
     last.month === 12 &&
     first.year === last.year
   ) {
-    return `PM_Cortex_${modeLabel}_${first.year}.xlsx`;
+    return `FynFlow_${modeLabel}_${first.year}.xlsx`;
   }
 
   const startShort = getMonthShortName(first.year, first.month);
   const endShort = getMonthShortName(last.year, last.month);
-  return `PM_Cortex_${modeLabel}_${startShort}_${first.year}-${endShort}_${last.year}.xlsx`;
+  return `FynFlow_${modeLabel}_${startShort}_${first.year}-${endShort}_${last.year}.xlsx`;
 }
 
 function getActivityStatusStyle(
@@ -259,7 +259,7 @@ function buildSumOfDiscreteRowsFormula(
 
 /**
  * Generates an ExcelJS Workbook containing:
- * 1. "Master Timeline" — executive-formatted grid matching the active PM Cortex view,
+ * 1. "Master Timeline" — executive-formatted grid matching the active FynFlow view,
  *    with native Excel SUM formulas, subtle semantic fills, and traditional Excel cell notes.
  * 2. "Activity Details" — structured flat table with wrapped plain-text comments,
  *    auto-filter, and frozen header row.
@@ -284,8 +284,8 @@ export async function buildMasterTimelineWorkbook(
   const statusesById = new Map(statuses.map((s) => [s.id, s]));
 
   const workbook = new Excel.Workbook();
-  workbook.creator = "PM Cortex";
-  workbook.lastModifiedBy = "PM Cortex";
+  workbook.creator = "FynFlow";
+  workbook.lastModifiedBy = "FynFlow";
   workbook.created = generatedAt;
   workbook.modified = generatedAt;
   workbook.calcProperties = { fullCalcOnLoad: true };
@@ -359,7 +359,7 @@ export async function buildMasterTimelineWorkbook(
 
   timelineSheet.mergeCells(4, 1, 4, totalCol);
   const metaCell2 = timelineSheet.getCell(4, 1);
-  metaCell2.value = "Prepared by IT Department · PM Cortex";
+  metaCell2.value = "Prepared by IT Department · FynFlow";
   metaCell2.font = {
     name: FONT_FAMILY,
     size: 9.5,
@@ -1437,7 +1437,7 @@ export async function buildMasterTimelineWorkbook(
     },
   };
   timelineSheet.headerFooter = {
-    oddFooter: "&LPM Cortex · IT Department&RPage &P of &N",
+    oddFooter: "&LFynFlow · IT Department&RPage &P of &N",
   };
 
   // =========================================================================
@@ -1538,7 +1538,7 @@ export async function buildMasterTimelineWorkbook(
     fitToHeight: 0,
   };
   detailSheet.headerFooter = {
-    oddFooter: "&LPM Cortex · Activity Details&RPage &P of &N",
+    oddFooter: "&LFynFlow · Activity Details&RPage &P of &N",
   };
 
   // Ensure Master Timeline is the active worksheet when opened

@@ -517,7 +517,7 @@ export function MailjetWorkspace({
           <DialogHeader>
             <DialogTitle>Disconnect Mailjet?</DialogTitle>
             <DialogDescription>
-              PM Cortex will remove the saved credentials. Previously synchronized reports are retained. Reconnect the same Mailjet account to access them.
+              FynFlow will remove the saved credentials. Previously synchronized reports are retained. Reconnect the same Mailjet account to access them.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

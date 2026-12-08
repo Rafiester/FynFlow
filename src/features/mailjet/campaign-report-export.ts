@@ -12,10 +12,10 @@ import {
 } from "./campaign-report-model";
 import type { CreativeResult } from "./creative-model";
 
-const DARK = "#202638";
-const SECONDARY = "#566175";
-const BORDER = "#dbe0ea";
-const HIGHLIGHT = "#eef0ff";
+const DARK = "#171717";
+const SECONDARY = "#525252";
+const BORDER = "#e5e5e5";
+const HIGHLIGHT = "#fef2f2";
 const ROW_HEIGHT = 54;
 const STATS_TOP = 154;
 const TABLE_TOP = STATS_TOP + 64;
@@ -75,8 +75,8 @@ function surface(width: number, height: number) {
 async function reportFont() {
   const family =
     getComputedStyle(document.documentElement)
-      .getPropertyValue("--font-poppins")
-      .trim() || "Arial, sans-serif";
+      .getPropertyValue("--font-geist-sans")
+      .trim() || "Geist, Arial, sans-serif";
   await Promise.all([
     document.fonts.load(`400 25px ${family}`),
     document.fonts.load(`600 35px ${family}`),
@@ -123,7 +123,7 @@ function drawStatistics(
   rows.forEach((row, i) => {
     const y = TABLE_TOP + i * ROW_HEIGHT;
     if (i <= 1) {
-      context.fillStyle = i === 1 ? HIGHLIGHT : "#f4f6f9";
+      context.fillStyle = i === 1 ? HIGHLIGHT : "#f5f5f5";
       context.fillRect(x, y, w, ROW_HEIGHT);
     }
     let left = x;
@@ -267,7 +267,7 @@ async function presentation(reports: PreparedCampaignReport[]) {
         h: inch(h),
         fontFace: "Arial",
         fontSize,
-        color: "202638",
+        color: "171717",
         margin: 0,
         valign: "middle",
         ...options,
@@ -305,7 +305,7 @@ async function presentation(reports: PreparedCampaignReport[]) {
         680,
         42,
         12.5,
-        { color: "566175" },
+        { color: "525252" },
       );
     }
 
@@ -319,7 +319,7 @@ async function presentation(reports: PreparedCampaignReport[]) {
             align: column ? ("right" as const) : ("left" as const),
             bold: i <= 1,
             ...(i <= 1
-              ? { fill: { color: i === 1 ? "EEF0FF" : "F4F6F9" } }
+              ? { fill: { color: i === 1 ? "FEF2F2" : "F5F5F5" } }
               : {}),
           },
         })),
@@ -333,13 +333,13 @@ async function presentation(reports: PreparedCampaignReport[]) {
         autoPage: false,
         fontFace: "Arial",
         fontSize: 12,
-        color: "202638",
+        color: "171717",
         margin: [4, 9, 4, 9],
-        border: { type: "solid", color: "DBE0EA", pt: 0.55 },
+        border: { type: "solid", color: "E5E5E5", pt: 0.55 },
         valign: "middle",
       },
     );
-    text(REPORT_NOTE, x, NOTES_TOP, w, 58, 10, { color: "566175" });
+    text(REPORT_NOTE, x, NOTES_TOP, w, 58, 10, { color: "525252" });
     text(
       `Statistics retrieved: ${report.statsRetrievedAt}`,
       x,
@@ -347,7 +347,7 @@ async function presentation(reports: PreparedCampaignReport[]) {
       w,
       26,
       9,
-      { color: "566175" },
+      { color: "525252" },
     );
     slide.addNotes(
       `${report.name}\nStatistics retrieved: ${report.statsRetrievedAt}\n${reason ?? (creative?.fullImage ? LONG_LABEL : "")}`,
