@@ -227,9 +227,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isToolsRoute = pathname.startsWith("/tools");
   const isIntegrationRoute = pathname.startsWith("/integration");
-  const hideGlobalSync = isToolsRoute || isIntegrationRoute;
+  const isSettingsRoute = pathname.startsWith("/settings");
+  const hideGlobalSync =
+    isToolsRoute || isIntegrationRoute || isSettingsRoute;
   const usesRefinedPadding =
-    pathname.startsWith("/tools/email-marketing-report") || isIntegrationRoute;
+    pathname.startsWith("/tools/email-marketing-report") ||
+    isIntegrationRoute ||
+    isSettingsRoute;
   const isAdmin = canManageUsers(effectiveRole);
   const canSync = canTriggerSync(effectiveRole);
   const reportingNav = NAV_ITEMS.filter(

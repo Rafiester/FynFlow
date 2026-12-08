@@ -359,6 +359,15 @@ export async function loadSharedWorkspaceDataset(
     summary: a.summary,
   }));
 
+  const loadedSettings = (settingsRes.data?.settings as AppSettings) ?? base.settings;
+  const normalizedSettings: AppSettings =
+    loadedSettings.general?.appName?.trim().toLowerCase() === "pm cortex"
+      ? {
+          ...loadedSettings,
+          general: { ...loadedSettings.general, appName: "FynFlow" },
+        }
+      : loadedSettings;
+
   return {
     version: DEMO_DATASET_VERSION,
     lastSyncedAt: settingsRes.data?.last_synced_at ?? base.lastSyncedAt,
@@ -376,7 +385,7 @@ export async function loadSharedWorkspaceDataset(
     syncLogs,
     auditLogs,
     importBatches,
-    settings: (settingsRes.data?.settings as AppSettings) ?? base.settings,
+    settings: normalizedSettings,
     workspaceUpdatedAt: settingsRes.data?.updated_at ?? undefined,
   };
 }

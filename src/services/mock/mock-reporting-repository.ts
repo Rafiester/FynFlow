@@ -127,7 +127,10 @@ export function migrateDatasetStatuses(
     };
   });
 
-  if (dataset.statuses === statuses && !rowsChanged) {
+  const hasLegacyAppName =
+    dataset.settings?.general?.appName?.trim().toLowerCase() === "pm cortex";
+
+  if (dataset.statuses === statuses && !rowsChanged && !hasLegacyAppName) {
     return dataset;
   }
 
@@ -135,6 +138,17 @@ export function migrateDatasetStatuses(
     ...dataset,
     statuses,
     timelineRows: migratedRows,
+    ...(hasLegacyAppName
+      ? {
+          settings: {
+            ...dataset.settings,
+            general: {
+              ...dataset.settings.general,
+              appName: "FynFlow",
+            },
+          },
+        }
+      : {}),
   };
 }
 

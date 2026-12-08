@@ -4,6 +4,14 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   commitLocalImport,
   reviewLocalWorkspace,
   useReportingStore,
@@ -12,14 +20,27 @@ import { useAuthSession } from "@/hooks/use-auth-context";
 import { validateAliases } from "@/features/excel/import-plan";
 import type { Project } from "@/types/domain";
 
-export function ProjectAliasEditor({ project }: { project: Project }) {
+export function ProjectAliasesDialog({
+  project,
+  open,
+  onOpenChange,
+  onSaved,
+}: {
+  project: Project | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSaved?: (message: string) => void;
+}) {
   const { dataset, reloadWorkspace } = useReportingStore();
   const { supabaseConfigured } = useAuthSession();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
+  const initialDraft = (project?.aliases ?? []).join("\n");
+  const [draft, setDraft] = useState(initialDraft);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function save() {
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!project) return;
     setBusy(true);
     setError("");
     try {
@@ -50,8 +71,9 @@ export function ProjectAliasEditor({ project }: { project: Project }) {
           !latest ||
           JSON.stringify(latest.aliases ?? []) !==
             JSON.stringify(project.aliases ?? [])
-        )
-          throw Error("Aliases changed. Reopen the editor.");
+        ) {
+          throw Error("Aliases changed. Reopen this dialog.");
+        }
         validateAliases(base.projects, project.id, aliases);
         await commitLocalImport(
           base,
@@ -64,39 +86,100 @@ export function ProjectAliasEditor({ project }: { project: Project }) {
           revision,
         );
       }
-      setEditing(false);
+      onOpenChange(false);
+      onSaved?.(`Updated aliases for ${project.name}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save aliases.");
     } finally {
       setBusy(false);
     }
   }
-  if (!editing)
-    return (
-      <Button
-        size="xs"
-        variant="ghost"
-        onClick={() => {
-          setDraft((project.aliases ?? []).join("\n"));
-          setEditing(true);
-        }}
-      >
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!busy) {
+          if (!nextOpen) setError("");
+          onOpenChange(nextOpen);
+        }
+      }}
+    >
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Manage Project Aliases</DialogTitle>
+          <DialogDescription>
+            {project
+              ? `Alternate names used when matching "${project.name}" during Excel imports (one per line).`
+              : "Alternate names for Excel imports."}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(e) => void save(e)} className="space-y-3">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="project-aliases-textarea"
+              className="block text-xs font-medium text-foreground"
+            >
+              Aliases (one per line)
+            </label>
+            <Textarea
+              id="project-aliases-textarea"
+              rows={5}
+              value={draft}
+              disabled={busy}
+              placeholder="e.g., Legacy Portal Name"
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setError("");
+              }}
+            />
+          </div>
+          {error ? (
+            <p role="alert" className="text-xs text-error">
+              {error}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-[34px] rounded-[7px]"
+              disabled={busy}
+              onClick={() => onOpenChange(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              className="h-[34px] rounded-[7px]"
+              disabled={busy}
+            >
+              {busy ? "Saving…" : "Save Aliases"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ProjectAliasEditor({ project }: { project: Project }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>
         Aliases ({project.aliases?.length ?? 0})
       </Button>
-    );
-  return (
-    <div className="my-1 space-y-1">
-      <label>
-        Project aliases, one per line
-        <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} />
-      </label>
-      {error && <p role="alert">{error}</p>}
-      <Button size="xs" disabled={busy} onClick={() => void save()}>
-        Save aliases
-      </Button>{" "}
-      <Button size="xs" variant="ghost" onClick={() => setEditing(false)}>
-        Cancel
-      </Button>
-    </div>
+      {open ? (
+        <ProjectAliasesDialog
+          key={`${project.id}:${(project.aliases ?? []).join("|")}`}
+          project={project}
+          open={open}
+          onOpenChange={setOpen}
+        />
+      ) : null}
+    </>
   );
 }

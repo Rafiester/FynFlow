@@ -1295,6 +1295,51 @@ export function KlaarinWorkspace({
                   </option>
                 </NativeSelect>
               </div>
+
+              <div className="grid grid-cols-1 gap-3 border-t border-border/70 pt-3 sm:grid-cols-2">
+                <div className="flex items-center justify-between gap-3 rounded-[8px] border border-border px-3.5 py-2.5">
+                  <div>
+                    <div className="text-[13px] font-medium text-foreground">
+                      Manual Override Protection
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Prevent sync jobs from overwriting manual counts
+                    </p>
+                  </div>
+                  <Switch
+                    checked={dataset.settings.sync.protectManualOverrides}
+                    disabled={!canConfigure}
+                    aria-label="Manual override protection"
+                    onCheckedChange={(checked) =>
+                      updateSettings((prev) => ({
+                        ...prev,
+                        sync: { ...prev.sync, protectManualOverrides: checked },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-[8px] border border-border px-3.5 py-2.5">
+                  <div>
+                    <div className="text-[13px] font-medium text-foreground">
+                      Historical Data Preservation
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Retain Excel baseline entries without Klaarin IDs
+                    </p>
+                  </div>
+                  <Switch
+                    checked={dataset.settings.sync.preserveHistoricalData}
+                    disabled={!canConfigure}
+                    aria-label="Historical data preservation"
+                    onCheckedChange={(checked) =>
+                      updateSettings((prev) => ({
+                        ...prev,
+                        sync: { ...prev.sync, preserveHistoricalData: checked },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
             </CardContent>
           </Card>
 
