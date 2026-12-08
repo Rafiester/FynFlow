@@ -195,6 +195,39 @@ function getDisplayProjectName(project: Project): string {
     : project.name;
 }
 
+function ActivityNameLabel({ name }: { name: string }) {
+  const textRef = React.useRef<HTMLSpanElement | null>(null);
+  const [truncated, setTruncated] = useState(false);
+
+  const checkTruncation = useCallback(() => {
+    const el = textRef.current;
+    if (!el) return;
+    setTruncated(el.scrollWidth > el.clientWidth);
+  }, []);
+
+  return (
+    <Tooltip open={truncated ? undefined : false}>
+      <TooltipTrigger asChild>
+        <span
+          ref={textRef}
+          onMouseEnter={checkTruncation}
+          onFocus={checkTruncation}
+          className="block truncate text-xs font-normal text-foreground"
+        >
+          {name}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        align="start"
+        className="max-w-xs break-words text-xs"
+      >
+        {name}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 const TimelineCellButton = React.memo(function TimelineCellButton({
   cell,
   rowName,
@@ -1188,28 +1221,28 @@ export function MasterTimelineView() {
 
               return (
                 <tbody key={project.id} style={{contentVisibility:"auto"}}>
-                  {/* Project Group Header Row */}
-                  <tr className="bg-[#f3f5ff] dark:bg-[#171b2e]">
-                    <td className="sticky left-0 z-10 border-b border-r border-border bg-[#f3f5ff] px-2 py-1.5 dark:bg-[#171b2e]">
+                  {/* Project Header Row */}
+                  <tr className="h-[40px] bg-primary text-primary-foreground">
+                    <td className="sticky left-0 z-10 h-[40px] border-b border-r border-primary-hover/60 bg-primary px-2.5 py-2 text-primary-foreground">
                       <div className="flex items-center justify-between gap-1.5 min-w-0">
                         <button
                           type="button"
                           onClick={() => toggleProject(project.id)}
                           aria-expanded={!isCollapsed}
-                          className="group/proj flex min-w-0 flex-1 items-center gap-1.5 text-left font-semibold text-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded cursor-pointer"
+                          className="group/proj flex min-w-0 flex-1 items-center gap-2 rounded text-left font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 cursor-pointer"
                         >
                           {isCollapsed ? (
                             <ChevronRight
-                              className="h-3.5 w-3.5 shrink-0 text-primary/70 transition-colors group-hover/proj:text-primary dark:text-accent-foreground/75 dark:group-hover/proj:text-accent-foreground"
+                              className="h-4 w-4 shrink-0 text-primary-foreground/90 transition-colors group-hover/proj:text-primary-foreground"
                               aria-hidden="true"
                             />
                           ) : (
                             <ChevronDown
-                              className="h-3.5 w-3.5 shrink-0 text-primary/70 transition-colors group-hover/proj:text-primary dark:text-accent-foreground/75 dark:group-hover/proj:text-accent-foreground"
+                              className="h-4 w-4 shrink-0 text-primary-foreground/90 transition-colors group-hover/proj:text-primary-foreground"
                               aria-hidden="true"
                             />
                           )}
-                          <span className="truncate text-xs font-semibold text-foreground">
+                          <span className="truncate text-[14.5px] font-semibold leading-tight text-primary-foreground">
                             {getDisplayProjectName(project)}
                           </span>
                         </button>
@@ -1220,7 +1253,7 @@ export function MasterTimelineView() {
                               <Button
                                 variant="ghost"
                                 size="icon-sm"
-                                className="h-6 w-6 shrink-0 rounded-[6px] text-primary hover:bg-primary/10 hover:text-primary-hover dark:text-accent-foreground dark:hover:bg-accent"
+                                className="h-6 w-6 shrink-0 rounded-[6px] text-primary-foreground hover:bg-white/15 hover:text-primary-foreground"
                                 aria-label={`Add activity row to ${getDisplayProjectName(project)}`}
                                 onClick={() => setAddRowProject(project)}
                               >
@@ -1242,7 +1275,7 @@ export function MasterTimelineView() {
                         minWidth: STATUS_COL_WIDTH,
                         maxWidth: STATUS_COL_WIDTH,
                       }}
-                      className="sticky left-[280px] z-10 border-b border-r border-border bg-[#f3f5ff] px-2 py-1.5 dark:bg-[#171b2e]"
+                      className="sticky left-[280px] z-10 h-[40px] border-b border-r border-primary-hover/60 bg-primary px-2 py-2"
                     />
 
                     <td
@@ -1251,10 +1284,10 @@ export function MasterTimelineView() {
                         minWidth: NOTES_COL_WIDTH,
                         maxWidth: NOTES_COL_WIDTH,
                       }}
-                      className="sticky left-[416px] z-10 border-b border-r border-border bg-[#f3f5ff] px-1.5 py-1.5 dark:bg-[#171b2e]"
+                      className="sticky left-[416px] z-10 h-[40px] border-b border-r border-primary-hover/60 bg-primary px-1.5 py-2"
                     />
 
-                    {/* Collapsed summary values OR subtle project bar */}
+                    {/* Collapsed summary values OR full-width Indigo bar */}
                     {viewMode === "weekly"
                       ? months.map((m) =>
                           WEEKS.map((w) => {
@@ -1265,7 +1298,7 @@ export function MasterTimelineView() {
                             return (
                               <td
                                 key={`${project.id}-hdr-${m.key}-W${w}`}
-                                className="border-b border-r border-border/80 px-1 py-1.5 text-center tabular-nums-mono text-[11px] font-medium text-muted-foreground last:border-r-0"
+                                className="h-[40px] border-b border-r border-white/15 bg-primary px-1 py-2 text-center tabular-nums-mono text-[11px] font-medium text-primary-foreground/90 last:border-r-0"
                               >
                                 {isCollapsed ? (val > 0 ? val : "–") : ""}
                               </td>
@@ -1280,7 +1313,7 @@ export function MasterTimelineView() {
                           return (
                             <td
                               key={`${project.id}-hdr-${m.key}`}
-                              className="border-b border-r border-border/80 px-2 py-1.5 text-center tabular-nums-mono text-[11px] font-medium text-muted-foreground last:border-r-0"
+                              className="h-[40px] border-b border-r border-white/15 bg-primary px-2 py-2 text-center tabular-nums-mono text-[11px] font-medium text-primary-foreground/90 last:border-r-0"
                             >
                               {isCollapsed ? (val > 0 ? val : "–") : ""}
                             </td>
@@ -1293,17 +1326,61 @@ export function MasterTimelineView() {
                     ? items.map(item => {
                         if (!("source" in item)) {
                           const folded=collapsedGroups.has(item.id) && !isReorderMode;
-                          return <tr key={item.id} className="bg-muted/60">
-                            <td className="sticky left-0 bg-muted px-3 py-1">
-                              <button aria-expanded={!folded} className="flex items-center gap-1 text-xs font-medium" onClick={() => setCollapsedGroups(prev => {
-                                const next=new Set(prev);
-                                if (next.has(item.id)) next.delete(item.id);
-                                else next.add(item.id);
-                                return next;
-                              })}>{folded ? <ChevronRight size={13}/> : <ChevronDown size={13}/>} {item.name}</button>
-                            </td>
-                            <td colSpan={2+months.length*(viewMode==="weekly"?4:1)}/>
-                          </tr>;
+                          return (
+                            <tr
+                              key={item.id}
+                              className="h-[30px] bg-[#f1f3f9] dark:bg-[#191d2d]"
+                            >
+                              <td className="sticky left-0 z-10 h-[30px] border-b border-r border-border bg-[#f1f3f9] pl-5 pr-2 py-1 dark:bg-[#191d2d]">
+                                <button
+                                  type="button"
+                                  aria-expanded={!folded}
+                                  className="group/grp flex w-full min-w-0 items-center gap-1.5 rounded text-left text-[12.5px] font-medium text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                                  onClick={() =>
+                                    setCollapsedGroups((prev) => {
+                                      const next = new Set(prev);
+                                      if (next.has(item.id)) next.delete(item.id);
+                                      else next.add(item.id);
+                                      return next;
+                                    })
+                                  }
+                                >
+                                  {folded ? (
+                                    <ChevronRight
+                                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary"
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <ChevronDown
+                                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span className="truncate">{item.name}</span>
+                                </button>
+                              </td>
+                              <td
+                                style={{
+                                  width: STATUS_COL_WIDTH,
+                                  minWidth: STATUS_COL_WIDTH,
+                                  maxWidth: STATUS_COL_WIDTH,
+                                }}
+                                className="sticky left-[280px] z-10 h-[30px] border-b border-r border-border bg-[#f1f3f9] px-2 py-1 dark:bg-[#191d2d]"
+                              />
+                              <td
+                                style={{
+                                  width: NOTES_COL_WIDTH,
+                                  minWidth: NOTES_COL_WIDTH,
+                                  maxWidth: NOTES_COL_WIDTH,
+                                }}
+                                className="sticky left-[416px] z-10 h-[30px] border-b border-r border-border bg-[#f1f3f9] px-1.5 py-1 dark:bg-[#191d2d]"
+                              />
+                              <td
+                                colSpan={months.length * (viewMode === "weekly" ? 4 : 1)}
+                                className="h-[30px] border-b border-border bg-[#f1f3f9] dark:bg-[#191d2d]"
+                              />
+                            </tr>
+                          );
                         }
                         const row=item;
                         const selected = isDeletingActivities && selectedForDeletion.has(row.id);
@@ -1400,7 +1477,13 @@ export function MasterTimelineView() {
                             <td
                               className={cn(
                                 "sticky left-0 z-10 border-b border-r border-border bg-surface group-hover:bg-[#f8f9fd] dark:group-hover:bg-[#161a28] pr-3 py-1",
-                                isReorderMode || isDeletingActivities ? "pl-2.5" : "pl-7"
+                                isReorderMode || isDeletingActivities
+                                  ? row.groupId
+                                    ? "pl-6"
+                                    : "pl-3"
+                                  : row.groupId
+                                    ? "pl-10"
+                                    : "pl-5"
                               )}
                             >
                               <div className="flex items-center gap-1.5 min-w-0">
@@ -1448,12 +1531,7 @@ export function MasterTimelineView() {
                                     />
                                   </button>
                                 ) : null}
-                                <span
-                                  className="block truncate text-xs text-foreground"
-                                  title={row.name}
-                                >
-                                  {row.name}
-                                </span>
+                                <ActivityNameLabel name={row.name} />
                               </div>
                             </td>
 
