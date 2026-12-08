@@ -1,7 +1,16 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { Loader2, Upload } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  CloudUpload,
+  FileSpreadsheet,
+  Loader2,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/controls";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import {
@@ -30,22 +40,49 @@ import {
   sourceCounts,
   type ParsedTimeline,
 } from "@/features/excel/parser-boundary";
+import { cn } from "@/lib/utils/cn";
 import type { ImportBatch, ReportingDataset } from "@/types/domain";
+
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 const label = (s: string) =>
   s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function validateWorkbookFile(selected: File): string | null {
+  if (!/\.xlsx$/i.test(selected.name)) {
+    return "Unsupported file format. Please select a valid .xlsx workbook.";
+  }
+  if (selected.size <= 0) {
+    return "The selected workbook is empty.";
+  }
+  if (selected.size > MAX_FILE_BYTES) {
+    return "Workbook exceeds the 8 MB size limit.";
+  }
+  return null;
+}
+
 function Counts({ values }: { values: Record<string, number> }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-5 gap-y-1 rounded border bg-muted/30 p-2 sm:grid-cols-3">
+    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       {Object.entries(values).map(([k, v]) => (
-        <div className="flex justify-between gap-2" key={k}>
-          <dt>{label(k)}</dt>
-          <dd className="font-mono">{v}</dd>
+        <div
+          key={k}
+          className="flex items-center justify-between gap-2 rounded-[7px] border border-border bg-muted/30 px-2.5 py-1.5 text-xs"
+        >
+          <dt className="truncate text-muted-foreground">{label(k)}</dt>
+          <dd className="font-semibold text-foreground tabular-nums">{v}</dd>
         </div>
       ))}
     </dl>
   );
 }
+
 async function submit(form: FormData) {
   const response = await fetch("/api/workspace/excel-import", {
     method: "POST",
@@ -55,6 +92,7 @@ async function submit(form: FormData) {
   if (!response.ok) throw Error(result.error ?? "Import request failed.");
   return result;
 }
+
 export default function ExcelImportDialog({
   onClose,
   onView,
@@ -64,7 +102,11 @@ export default function ExcelImportDialog({
 }) {
   const { dataset, reloadWorkspace } = useReportingStore();
   const { effectiveRole, supabaseConfigured, user } = useAuthSession();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
+
   const [file, setFile] = useState<File>();
+  const [isDragging, setIsDragging] = useState(false);
   const [book, setBook] = useState<ParsedTimeline>();
   const [base, setBase] = useState<ReportingDataset>();
   const [revision, setRevision] = useState<string | null>(null);
@@ -84,6 +126,7 @@ export default function ExcelImportDialog({
     skipped: string[];
   }>();
   const admin = effectiveRole === "administrator";
+
   const plan = useMemo(
     () =>
       book && base
@@ -98,11 +141,13 @@ export default function ExcelImportDialog({
     [base, book, options, effectiveRole, user],
   );
   const counts = useMemo(() => (book ? sourceCounts(book) : null), [book]);
+
   const choose = (
     key: "projects" | "projectNames" | "statuses" | "activities",
     source: string,
     value: string,
   ) => setOptions((o) => ({ ...o, [key]: { ...o[key], [source]: value } }));
+
   const toggle = (key: "saveAliases" | "useImported", value: string) =>
     setOptions((o) => ({
       ...o,
@@ -111,15 +156,36 @@ export default function ExcelImportDialog({
         : [...o[key], value],
     }));
 
-  async function read(selected: File) {
-    if (running.current) return;
-    running.current = true;
-    setBusy("Reading workbook…");
+  function selectFile(selected: File | undefined) {
+    if (!selected || running.current) return;
+    const validationError = validateWorkbookFile(selected);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
     setError("");
     setFile(selected);
+  }
+
+  function clearFile() {
+    if (running.current) return;
+    setFile(undefined);
+    setError("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  async function read(selected: File) {
+    if (running.current) return;
+    const validationError = validateWorkbookFile(selected);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    running.current = true;
+    setBusy("Analyzing workbook…");
+    setError("");
     try {
-      if (!/\.xlsx$/i.test(selected.name) || selected.size > 8 * 1024 * 1024)
-        throw Error("Select an .xlsx file up to 8 MiB.");
       const local = supabaseConfigured ? null : reviewLocalWorkspace();
       const form = new FormData();
       form.set("file", selected);
@@ -144,6 +210,7 @@ export default function ExcelImportDialog({
       setBusy("");
     }
   }
+
   async function confirm() {
     if (
       running.current ||
@@ -156,7 +223,7 @@ export default function ExcelImportDialog({
     )
       return;
     running.current = true;
-    setBusy("Saving import…");
+    setBusy("Importing timeline…");
     setError("");
     try {
       if (supabaseConfigured) {
@@ -183,6 +250,30 @@ export default function ExcelImportDialog({
       setBusy("");
     }
   }
+
+  const recentBatches = useMemo(
+    () => dataset.importBatches.filter((b) => b.details).slice(0, 5),
+    [dataset.importBatches],
+  );
+
+  const modalTitle =
+    step === "done"
+      ? "Import Complete"
+      : step === "review"
+        ? "Review Import"
+        : step === "confirm"
+          ? options.replace
+            ? "Confirm Replacement"
+            : "Confirm Import"
+          : "Import Timeline";
+
+  const modalDescription =
+    step === "upload"
+      ? "Upload an Excel workbook to import your weekly project timeline."
+      : step === "done"
+        ? result?.batch.fileName
+        : `${file?.name ?? ""} · ${formatFileSize(file?.size ?? 0)} · ${book?.worksheet ?? ""}`;
+
   return (
     <Dialog
       open
@@ -190,181 +281,346 @@ export default function ExcelImportDialog({
         if (!open && !running.current) onClose();
       }}
     >
-      <DialogContent className="max-w-2xl break-words text-xs [&_select]:min-w-0 [&_select]:max-w-full [&_input[type=checkbox]]:accent-primary">
-        <DialogHeader>
-          <DialogTitle>
-            {step === "done" ? "Excel import complete" : "Import Excel"}
-          </DialogTitle>
-          <DialogDescription>
-            {step === "upload"
-              ? "Select a weekly timeline workbook."
-              : step === "done"
-                ? result?.batch.fileName
-                : `${file?.name} · ${Math.ceil((file?.size ?? 0) / 1024)} KB · ${book?.worksheet}`}
-          </DialogDescription>
+      <DialogContent
+        className={cn(
+          "flex flex-col gap-4 overflow-hidden p-5 text-[13px] sm:p-6 [&_select]:min-w-0 [&_select]:max-w-full [&_input[type=checkbox]]:accent-primary",
+          step === "upload" ? "max-w-[500px]" : "max-h-[86dvh] max-w-2xl",
+        )}
+      >
+        <DialogHeader className="mb-0 shrink-0 pr-7">
+          <div className="flex items-start gap-2.5">
+            <span
+              className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-border bg-muted/50 text-foreground"
+              aria-hidden="true"
+            >
+              <FileSpreadsheet className="size-4 text-primary" />
+            </span>
+            <div className="min-w-0 space-y-0.5">
+              <DialogTitle className="text-[15px] font-semibold leading-snug">
+                {modalTitle}
+              </DialogTitle>
+              <DialogDescription className="text-xs leading-relaxed text-muted-foreground">
+                {modalDescription}
+              </DialogDescription>
+            </div>
+          </div>
         </DialogHeader>
+
+        {/* STEP 1: UPLOAD */}
         {step === "upload" && (
-          <label
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              const f = e.dataTransfer.files[0];
-              if (f) void read(f);
-            }}
-            className="flex cursor-pointer flex-col items-center gap-2 rounded-md border border-dashed border-primary/40 bg-primary/5 p-6 focus-within:ring-2 focus-within:ring-ring"
-          >
-            <Upload size={18} />
-            Drop an .xlsx workbook here or choose a file
+          <div className="space-y-3">
             <input
-              className="max-w-full text-muted-foreground file:mr-2 file:rounded-md file:border file:border-border file:bg-surface file:px-2 file:py-1 file:text-foreground"
+              ref={fileInputRef}
               type="file"
               accept=".xlsx"
-              disabled={!!busy}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void read(f);
-              }}
+              className="hidden"
+              disabled={Boolean(busy)}
+              onChange={(e) => selectFile(e.target.files?.[0])}
             />
-            {file && (
-              <span>
-                {file.name} · {Math.ceil(file.size / 1024)} KB
-              </span>
-            )}
-          </label>
-        )}
-        {step === "upload" && dataset.importBatches.some((b) => b.details) && (
-          <details className="mt-3">
-            <summary>Recent imports</summary>
-            {dataset.importBatches
-              .filter((b) => b.details)
-              .slice(0, 5)
-              .map((b) => (
-                <p key={b.id} className="mt-1">
-                  {b.fileName} · {b.importedAt} · {b.id}
+
+            {!file ? (
+              <div
+                role="button"
+                tabIndex={busy ? -1 : 0}
+                aria-label="Upload Excel workbook"
+                onClick={() => !busy && fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if ((e.key === "Enter" || e.key === " ") && !busy) {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                onDragEnter={(e) => {
+                  e.preventDefault();
+                  dragDepthRef.current += 1;
+                  setIsDragging(true);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+                  if (dragDepthRef.current === 0) setIsDragging(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  dragDepthRef.current = 0;
+                  setIsDragging(false);
+                  selectFile(e.dataTransfer.files[0]);
+                }}
+                className={cn(
+                  "flex h-[170px] cursor-pointer flex-col items-center justify-center gap-2.5 rounded-[10px] border border-dashed px-4 text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isDragging
+                    ? "border-primary bg-accent/60"
+                    : error
+                      ? "border-error/60 bg-error/5 hover:border-error"
+                      : "border-border-strong bg-muted/30 hover:border-foreground/30 hover:bg-muted/50",
+                )}
+              >
+                <span
+                  className={cn(
+                    "inline-flex h-9 w-9 items-center justify-center rounded-[8px] border transition-colors duration-150",
+                    isDragging
+                      ? "border-primary/30 bg-primary/10 text-primary"
+                      : "border-border bg-surface text-muted-foreground",
+                  )}
+                  aria-hidden="true"
+                >
+                  <CloudUpload className="size-4" />
+                </span>
+                <div className="space-y-0.5">
+                  <p className="text-[13px] font-medium text-foreground">
+                    {isDragging
+                      ? "Drop your workbook here"
+                      : "Drag and drop your workbook here"}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Supported format: .xlsx (max 8 MB)
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 rounded-[7px] px-3 text-xs font-medium"
+                  disabled={Boolean(busy)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  Browse Files
+                </Button>
+              </div>
+            ) : (
+              <div className="flex min-h-[68px] items-center justify-between gap-3 rounded-[10px] border border-border bg-muted/25 px-3.5 py-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <span
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+                    aria-hidden="true"
+                  >
+                    <FileSpreadsheet className="size-[18px]" />
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <p className="truncate text-[13px] font-medium text-foreground">
+                          {file.name}
+                        </p>
+                      </TooltipTrigger>
+                      <TooltipContent>{file.name}</TooltipContent>
+                    </Tooltip>
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+                      <span>{formatFileSize(file.size)}</span>
+                      <span className="text-border">·</span>
+                      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                        <CheckCircle2 className="size-3" aria-hidden="true" />
+                        <span>Ready</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
                   <Button
+                    type="button"
                     variant="ghost"
                     size="xs"
-                    onClick={() => onView(b.details!.start, b.details!.end)}
+                    className="h-7 rounded-[6px] px-2 text-xs"
+                    disabled={Boolean(busy)}
+                    onClick={() => fileInputRef.current?.click()}
                   >
-                    View period
+                    Replace
                   </Button>
-                </p>
-              ))}
-          </details>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                    disabled={Boolean(busy)}
+                    aria-label="Remove selected workbook"
+                    onClick={clearFile}
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {recentBatches.length > 0 && !busy ? (
+              <details className="rounded-[8px] border border-border bg-muted/20 px-3 py-2 text-xs">
+                <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+                  Recent imports ({recentBatches.length})
+                </summary>
+                <div className="mt-2 space-y-1.5 border-t border-border/60 pt-2">
+                  {recentBatches.map((b) => (
+                    <div
+                      key={b.id}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="min-w-0 truncate text-muted-foreground">
+                        {b.fileName}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className="h-6 shrink-0 px-2 text-[11px]"
+                        onClick={() => onView(b.details!.start, b.details!.end)}
+                      >
+                        View period
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            ) : null}
+          </div>
         )}
+
+        {/* STEP 2: REVIEW */}
         {step === "review" && book && base && plan && counts && (
-          <div className="space-y-4">
-            <section>
-              <h3 className="mb-1 font-semibold">
-                Workbook · {plan.batch.details.start} through{" "}
+          <div
+            data-lenis-prevent
+            className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 text-xs"
+          >
+            <section className="space-y-1.5">
+              <h3 className="text-[13px] font-semibold text-foreground">
+                Workbook Summary · {plan.batch.details.start} –{" "}
                 {plan.batch.details.end}
               </h3>
               <Counts values={counts} />
             </section>
-            <section>
-              <h3 className="font-semibold">Project mapping</h3>
-              {book.projects.map((p) => {
-                const matches = projectMatches(base.projects, p);
-                return (
-                  <div
-                    key={p}
-                    className="my-1.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto] items-center gap-2"
-                  >
-                    <span>{p}</span>
-                    <NativeSelect
-                      aria-label={`Project for ${p}`}
-                      value={
-                        options.projects[p] ??
-                        (matches.length === 1 ? matches[0]!.id : "")
-                      }
-                      onChange={(e) => choose("projects", p, e.target.value)}
+
+            <section className="space-y-2">
+              <h3 className="text-[13px] font-semibold text-foreground">
+                Project Mapping
+              </h3>
+              <div className="divide-y divide-border/70 rounded-[8px] border border-border">
+                {book.projects.map((p) => {
+                  const matches = projectMatches(base.projects, p);
+                  return (
+                    <div
+                      key={p}
+                      className="grid grid-cols-1 items-center gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]"
                     >
-                      <option value="">Select project</option>
-                      <option value="skip">Skip this project</option>
-                      {base.projects
+                      <span className="truncate font-medium text-foreground">
+                        {p}
+                      </span>
+                      <NativeSelect
+                        aria-label={`Project for ${p}`}
+                        className="h-8 rounded-[6px] text-xs"
+                        value={
+                          options.projects[p] ??
+                          (matches.length === 1 ? matches[0]!.id : "")
+                        }
+                        onChange={(e) => choose("projects", p, e.target.value)}
+                      >
+                        <option value="">Select project</option>
+                        <option value="skip">Skip this project</option>
+                        {base.projects
+                          .filter((x) => !x.isArchived)
+                          .map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.name}
+                            </option>
+                          ))}
+                        {admin &&
+                          (matches.length !== 1 || matches[0]?.isArchived) && (
+                            <option value="new">Create new project</option>
+                          )}
+                      </NativeSelect>
+                      {admin && (
+                        <label className="flex items-center gap-1.5 whitespace-nowrap text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={options.saveAliases.includes(p)}
+                            onChange={() => toggle("saveAliases", p)}
+                          />
+                          <span>Save alias</span>
+                        </label>
+                      )}
+                      {options.projects[p] === "new" && (
+                        <label className="col-span-full grid grid-cols-[auto_1fr] items-center gap-2 pt-1">
+                          <span className="text-muted-foreground">
+                            New project name
+                          </span>
+                          <Input
+                            className="h-8 rounded-[6px]"
+                            value={options.projectNames[p] ?? p.trim()}
+                            onChange={(e) =>
+                              choose("projectNames", p, e.target.value)
+                            }
+                            maxLength={250}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="space-y-1.5">
+              <h3 className="text-[13px] font-semibold text-foreground">
+                Status Mapping
+              </h3>
+              <p className="text-muted-foreground">
+                Blank statuses remain unassigned on newly created activities.
+              </p>
+              <div className="divide-y divide-border/70 rounded-[8px] border border-border">
+                {[
+                  ...new Set(
+                    book.activities.map((a) => a.status.trim()).filter(Boolean),
+                  ),
+                ].map((s) => (
+                  <label
+                    key={s}
+                    className="grid grid-cols-2 items-center gap-2 px-3 py-2"
+                  >
+                    <span className="truncate font-medium text-foreground">
+                      {s}
+                    </span>
+                    <NativeSelect
+                      className="h-8 rounded-[6px] text-xs"
+                      value={options.statuses[s] ?? suggestedStatus(base, s)}
+                      onChange={(e) => choose("statuses", s, e.target.value)}
+                    >
+                      {base.statuses
                         .filter((x) => !x.isArchived)
                         .map((x) => (
                           <option key={x.id} value={x.id}>
                             {x.name}
                           </option>
                         ))}
-                      {admin &&
-                        (matches.length !== 1 || matches[0]?.isArchived) && (
-                          <option value="new">Create new project</option>
-                        )}
-                    </NativeSelect>
-                    {admin && (
-                      <label className="whitespace-nowrap">
-                        <input
-                          type="checkbox"
-                          checked={options.saveAliases.includes(p)}
-                          onChange={() => toggle("saveAliases", p)}
-                        />{" "}
-                        Save alias
-                      </label>
-                    )}
-                    {options.projects[p] === "new" && (
-                      <label className="col-span-full grid grid-cols-[auto_1fr] items-center gap-2">
-                        New project name
-                        <Input
-                          value={options.projectNames[p] ?? p.trim()}
-                          onChange={(e) =>
-                            choose("projectNames", p, e.target.value)
-                          }
-                          maxLength={250}
-                        />
-                      </label>
-                    )}
-                  </div>
-                );
-              })}
-            </section>
-            <section>
-              <h3 className="font-semibold">Status mapping</h3>
-              <p>Blank statuses stay unassigned on new activities.</p>
-              {[
-                ...new Set(
-                  book.activities.map((a) => a.status.trim()).filter(Boolean),
-                ),
-              ].map((s) => (
-                <label
-                  key={s}
-                  className="my-1 grid grid-cols-2 items-center gap-2"
-                >
-                  {s}
-                  <NativeSelect
-                    value={options.statuses[s] ?? suggestedStatus(base, s)}
-                    onChange={(e) => choose("statuses", s, e.target.value)}
-                  >
-                    {base.statuses
-                      .filter((x) => !x.isArchived)
-                      .map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {x.name}
+                      <option value="none">Unassigned</option>
+                      {admin ? (
+                        <option value="new">Create {s}</option>
+                      ) : (
+                        <option value="new" disabled>
+                          Select an existing status
                         </option>
-                      ))}
-                    <option value="none">Unassigned</option>
-                    {admin ? (
-                      <option value="new">Create {s}</option>
-                    ) : (
-                      <option value="new" disabled>
-                        Select an existing status
-                      </option>
-                    )}
-                  </NativeSelect>
-                </label>
-              ))}
+                      )}
+                    </NativeSelect>
+                  </label>
+                ))}
+              </div>
             </section>
+
             {plan.ambiguous.length > 0 && (
               <section className="space-y-2">
-                <h3 className="font-semibold">Activity matches to review</h3>
+                <h3 className="text-[13px] font-semibold text-foreground">
+                  Activity Matches to Review
+                </h3>
                 {plan.ambiguous.map((match) => (
-                  <div key={match.row} className="space-y-1 rounded border p-2">
-                    <p className="font-medium">{match.label}</p>
+                  <div
+                    key={match.row}
+                    className="space-y-1.5 rounded-[8px] border border-border p-3"
+                  >
+                    <p className="font-medium text-foreground">{match.label}</p>
                     <p className="text-muted-foreground">
                       Excel row {match.row} · {match.reason}
                     </p>
-                    <ul className="space-y-1 pl-3">
+                    <ul className="space-y-0.5 pl-3 text-muted-foreground">
                       {match.candidates.map((candidate) => (
                         <li key={candidate.id}>
                           {candidate.label}
@@ -374,6 +630,7 @@ export default function ExcelImportDialog({
                     </ul>
                     <NativeSelect
                       aria-label={`Activity match for ${match.label}, Excel row ${match.row}`}
+                      className="h-8 w-full rounded-[6px] text-xs"
                       value={options.activities[String(match.row)] ?? ""}
                       onChange={(e) =>
                         choose("activities", String(match.row), e.target.value)
@@ -397,210 +654,319 @@ export default function ExcelImportDialog({
                 ))}
               </section>
             )}
+
             {plan.conflicts.map((conflict) => (
-              <label key={conflict.key} className="block rounded border p-2">
-                <span className="block font-medium">{conflict.label}</span>
-                <p className="whitespace-pre-wrap">
+              <label
+                key={conflict.key}
+                className="block space-y-1 rounded-[8px] border border-border p-3"
+              >
+                <span className="block font-medium text-foreground">
+                  {conflict.label}
+                </span>
+                <p className="whitespace-pre-wrap text-muted-foreground">
                   Existing · {conflict.existing}
                 </p>
-                <p className="whitespace-pre-wrap">
+                <p className="whitespace-pre-wrap text-muted-foreground">
                   Workbook · {conflict.incoming}
                 </p>
                 {conflict.reason && (
                   <p className="text-muted-foreground">{conflict.reason}</p>
                 )}
-                <input
-                  type="checkbox"
-                  checked={options.useImported.includes(conflict.key)}
-                  onChange={() => toggle("useImported", conflict.key)}
-                />{" "}
-                Use workbook value
+                <span className="inline-flex items-center gap-1.5 pt-1 font-medium text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={options.useImported.includes(conflict.key)}
+                    onChange={() => toggle("useImported", conflict.key)}
+                  />
+                  <span>Use workbook value</span>
+                </span>
               </label>
             ))}
-            <details>
-              <summary className="cursor-pointer font-medium">
-                Inspect activities, notes and weekly cells
+
+            <details className="rounded-[8px] border border-border px-3 py-2">
+              <summary className="flex cursor-pointer items-center gap-1 font-medium text-foreground">
+                <ChevronRight className="size-3.5" aria-hidden="true" />
+                <span>
+                  Inspect activities, notes and weekly cells (
+                  {book.activities.length})
+                </span>
               </summary>
-              {book.activities.map((a) => (
-                <details key={a.row} className="border-b py-1">
-                  <summary>
-                    {a.row} · {a.project} / {a.group && a.group + " / "}
-                    {a.name} ({a.cells.length})
-                  </summary>
-                  <p className="whitespace-pre-wrap">{a.notes}</p>
-                  {a.cells.map((c) => (
-                    <div key={c.address} className="whitespace-pre-wrap pl-3">
-                      {c.address} · {c.year}-{c.month} W{c.week} ·{" "}
-                      {c.raw ?? (c.fill ? "Marker" : "Comment")}
-                      {c.comments.map((v, i) => (
-                        <p key={i}>{v.body}</p>
-                      ))}
-                    </div>
-                  ))}
-                </details>
-              ))}
+              <div className="mt-2 max-h-48 space-y-1 overflow-y-auto border-t border-border/70 pt-2">
+                {book.activities.map((a) => (
+                  <details key={a.row} className="border-b border-border/50 py-1">
+                    <summary className="cursor-pointer">
+                      {a.row} · {a.project} / {a.group && a.group + " / "}
+                      {a.name} ({a.cells.length})
+                    </summary>
+                    <p className="whitespace-pre-wrap text-muted-foreground">
+                      {a.notes}
+                    </p>
+                    {a.cells.map((c) => (
+                      <div
+                        key={c.address}
+                        className="whitespace-pre-wrap pl-3 text-muted-foreground"
+                      >
+                        {c.address} · {c.year}-{c.month} W{c.week} ·{" "}
+                        {c.raw ?? (c.fill ? "Marker" : "Comment")}
+                        {c.comments.map((v, i) => (
+                          <p key={i}>{v.body}</p>
+                        ))}
+                      </div>
+                    ))}
+                  </details>
+                ))}
+              </div>
             </details>
-            <label className="block">
-              Import mode
-              <NativeSelect
-                className="ml-2"
-                value={options.replace ? "replace" : "merge"}
-                onChange={(e) =>
-                  setOptions({
-                    ...options,
-                    replace: e.target.value === "replace",
-                  })
-                }
-              >
-                <option value="merge">Merge / Update Existing</option>
-                <option value="replace">Replace Timeline Data</option>
-              </NativeSelect>
-            </label>
-            <label className="block">
-              <input
-                type="checkbox"
-                checked={options.markersAsOne}
-                onChange={(e) =>
-                  setOptions({ ...options, markersAsOne: e.target.checked })
-                }
-              />{" "}
-              Count each non-numeric position as one
-            </label>
+
+            <section className="space-y-2.5 rounded-[8px] border border-border bg-muted/20 p-3">
+              <label className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-foreground">Import mode</span>
+                <NativeSelect
+                  className="h-8 rounded-[6px] text-xs"
+                  value={options.replace ? "replace" : "merge"}
+                  onChange={(e) =>
+                    setOptions({
+                      ...options,
+                      replace: e.target.value === "replace",
+                    })
+                  }
+                >
+                  <option value="merge">Merge / Update Existing</option>
+                  <option value="replace">Replace Timeline Data</option>
+                </NativeSelect>
+              </label>
+              <label className="flex items-center gap-2 text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={options.markersAsOne}
+                  onChange={(e) =>
+                    setOptions({ ...options, markersAsOne: e.target.checked })
+                  }
+                />
+                <span>Count each non-numeric position as one</span>
+              </label>
+            </section>
+
             {options.replace && (
-              <section className="space-y-1 rounded border border-border p-2">
-                <h3 className="font-semibold">Replacement impact</h3>
-                <p>
+              <section className="space-y-1.5 rounded-[8px] border border-warning/40 bg-warning/5 p-3">
+                <h3 className="font-semibold text-foreground">
+                  Replacement Impact
+                </h3>
+                <p className="font-medium text-foreground">
                   {plan.projectNames.join(", ") ||
                     "Select projects in Project mapping"}
                 </p>
-                <p>
+                <p className="text-muted-foreground">
                   {plan.scope.periods.length} workbook weeks ·{" "}
                   {plan.batch.details.start} through {plan.batch.details.end}
                 </p>
-                <p>
+                <p className="text-muted-foreground">
                   Replaces Excel and historical entries in the selected projects
                   and workbook weeks, including activities absent from this
                   file. Existing activity rows, manual entries and overrides,
                   recorded time, and linked or synchronized records are
                   preserved.
                 </p>
-                <p>
+                <p className="font-medium text-foreground tabular-nums">
                   {plan.removals.length} existing entries to remove ·{" "}
                   {plan.counts.cellsUpdated} workbook cells to update
                 </p>
               </section>
             )}
+
             {plan.removals.length > 0 && (
-              <details>
-                <summary>
+              <details className="rounded-[8px] border border-border px-3 py-2">
+                <summary className="cursor-pointer font-medium">
                   Existing entries to remove ({plan.removals.length})
                 </summary>
-                {plan.removals.map((label, index) => (
-                  <p key={index}>{label}</p>
-                ))}
+                <div className="mt-1.5 space-y-0.5 text-muted-foreground">
+                  {plan.removals.map((itemLabel, index) => (
+                    <p key={index}>{itemLabel}</p>
+                  ))}
+                </div>
               </details>
             )}
+
             {plan.skipped.length > 0 && (
-              <details>
-                <summary>
+              <details className="rounded-[8px] border border-border px-3 py-2">
+                <summary className="cursor-pointer font-medium">
                   Records kept or skipped ({plan.skipped.length})
                 </summary>
-                {plan.skipped.map((s, i) => (
-                  <p key={i}>{s}</p>
-                ))}
+                <div className="mt-1.5 space-y-0.5 text-muted-foreground">
+                  {plan.skipped.map((s, i) => (
+                    <p key={i}>{s}</p>
+                  ))}
+                </div>
               </details>
             )}
-            <section>
-              <h3 className="font-semibold">Expected changes</h3>
+
+            <section className="space-y-1.5">
+              <h3 className="text-[13px] font-semibold text-foreground">
+                Expected Changes
+              </h3>
               <Counts values={plan.counts} />
             </section>
+
             {book.warnings.map((w) => (
-              <p key={w}>Warning · {w}</p>
+              <p
+                key={w}
+                className="flex items-start gap-1.5 rounded-[7px] border border-warning/30 bg-warning/5 px-3 py-2 text-warning"
+              >
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                <span>Warning · {w}</span>
+              </p>
             ))}
+
             {plan.issues.map((s, i) => (
-              <p className="text-error" key={i}>
-                Blocking · {s}
+              <p
+                key={i}
+                className="flex items-start gap-1.5 rounded-[7px] border border-error/30 bg-error/5 px-3 py-2 text-error"
+              >
+                <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+                <span>Blocking · {s}</span>
               </p>
             ))}
           </div>
         )}
+
+        {/* STEP 3: CONFIRM */}
         {step === "confirm" && plan && (
-          <>
-            <p className="mb-3">
+          <div className="space-y-3 text-xs">
+            <p className="text-[13px] text-foreground">
               {options.replace
                 ? `Replace timeline data for ${plan.projectNames.join(", ")} across ${plan.scope.periods.length} workbook weeks. This removes ${plan.removals.length} existing entries.`
                 : "Confirm the reviewed changes to the Excel baseline."}
             </p>
             <Counts values={plan.counts} />
             {options.replace && (
-              <label className="mt-3 block">
+              <label className="flex items-center gap-2 rounded-[8px] border border-error/30 bg-error/5 px-3 py-2.5 font-medium text-foreground">
                 <input
                   type="checkbox"
                   checked={confirmReplacement}
                   onChange={(e) => setConfirmReplacement(e.target.checked)}
-                />{" "}
-                I approve replacing the reviewed timeline data.
+                />
+                <span>I approve replacing the reviewed timeline data.</span>
               </label>
             )}
-          </>
+          </div>
         )}
+
+        {/* STEP 4: DONE */}
         {step === "done" && result && (
-          <>
+          <div className="space-y-3 text-xs">
             <Counts values={result.batch.details!.counts} />
-            <p className="mt-2">Batch {result.batch.id}</p>
-            <p>Skipped {result.skipped.length} · Unresolved conflicts 0</p>
-            {result.skipped.map((s, i) => (
-              <p key={i}>{s}</p>
-            ))}
-          </>
+            <div className="rounded-[8px] border border-border bg-muted/25 px-3 py-2 text-muted-foreground">
+              <p className="font-medium text-foreground">
+                Batch {result.batch.id}
+              </p>
+              <p className="mt-0.5 tabular-nums">
+                Skipped {result.skipped.length} · Unresolved conflicts 0
+              </p>
+              {result.skipped.length > 0 && (
+                <div className="mt-1.5 space-y-0.5 border-t border-border/60 pt-1.5">
+                  {result.skipped.map((s, i) => (
+                    <p key={i}>{s}</p>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         )}
+
+        {/* Parsing / Saving Progress Indicator */}
         {busy && (
-          <p role="status" className="mt-3 flex gap-2">
-            <Loader2 className="animate-spin" size={14} />
-            {busy}
-          </p>
+          <div
+            role="status"
+            className="space-y-1.5 rounded-[8px] border border-border bg-muted/30 px-3 py-2.5 text-xs"
+          >
+            <div className="flex items-center gap-2 font-medium text-foreground">
+              <Loader2 className="size-3.5 animate-spin text-primary" />
+              <span>{busy}</span>
+            </div>
+            <div className="h-1 overflow-hidden rounded-full bg-muted">
+              <div className="h-full w-1/3 rounded-full bg-primary/80 motion-safe:animate-pulse" />
+            </div>
+          </div>
         )}
+
+        {/* Inline Error Message */}
         {error && (
-          <p role="alert" className="mt-2 text-error">
-            {error}
-          </p>
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-[8px] border border-error/30 bg-error/5 px-3 py-2 text-xs text-error"
+          >
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+            <span className="flex-1 wrap-anywhere">{error}</span>
+          </div>
         )}
-        <DialogFooter className="flex-wrap">
+
+        <DialogFooter className="mt-0 shrink-0 flex-wrap gap-2 border-t border-border/70 pt-3">
           {step !== "done" && (
             <Button
               variant="outline"
               size="sm"
-              disabled={!!busy}
+              className="h-[34px] rounded-[7px] px-3 text-[13px] font-medium"
+              disabled={Boolean(busy)}
               onClick={onClose}
             >
               Cancel
             </Button>
           )}
-          {step === "review" && (
+          {step === "upload" && (
             <Button
               size="sm"
-              disabled={!!plan?.issues.length}
+              className="h-[34px] rounded-[7px] px-3.5 text-[13px] font-medium"
+              disabled={!file || Boolean(busy)}
               onClick={() => {
-                setConfirmReplacement(false);
-                setStep("confirm");
+                if (file) void read(file);
               }}
             >
-              Review confirmation
+              Continue
             </Button>
+          )}
+          {step === "review" && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-[34px] rounded-[7px] px-3 text-[13px] font-medium"
+                disabled={Boolean(busy)}
+                onClick={() => {
+                  setStep("upload");
+                  setError("");
+                }}
+              >
+                Back
+              </Button>
+              <Button
+                size="sm"
+                className="h-[34px] rounded-[7px] px-3.5 text-[13px] font-medium"
+                disabled={Boolean(plan?.issues.length) || Boolean(busy)}
+                onClick={() => {
+                  setConfirmReplacement(false);
+                  setStep("confirm");
+                }}
+              >
+                Preview Import
+              </Button>
+            </>
           )}
           {step === "confirm" && (
             <>
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!!busy}
+                className="h-[34px] rounded-[7px] px-3 text-[13px] font-medium"
+                disabled={Boolean(busy)}
                 onClick={() => setStep("review")}
               >
                 Back
               </Button>
               <Button
                 size="sm"
-                disabled={!!busy || (options.replace && !confirmReplacement)}
+                variant={options.replace ? "destructive" : "default"}
+                className="h-[34px] rounded-[7px] px-3.5 text-[13px] font-medium"
+                disabled={Boolean(busy) || (options.replace && !confirmReplacement)}
                 onClick={() => void confirm()}
               >
                 {options.replace ? "Confirm replacement" : "Confirm import"}
@@ -608,21 +974,27 @@ export default function ExcelImportDialog({
             </>
           )}
           {error && step === "confirm" && file && (
-            <Button variant="outline" size="sm" onClick={() => void read(file)}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-[34px] rounded-[7px] px-3 text-[13px] font-medium"
+              onClick={() => void read(file)}
+            >
               Reload review
             </Button>
           )}
           {step === "done" && !supabaseConfigured && plan && base && result && (
             <>
               {confirmUndo && (
-                <span>
-                  Restore the workspace to its state before this import?
+                <span className="text-xs text-muted-foreground">
+                  Restore workspace to pre-import state?
                 </span>
               )}
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!!busy}
+                className="h-[34px] rounded-[7px] px-3 text-[13px] font-medium"
+                disabled={Boolean(busy)}
                 onClick={async () => {
                   if (!confirmUndo) {
                     setConfirmUndo(true);
@@ -656,7 +1028,8 @@ export default function ExcelImportDialog({
           {step === "done" && result && (
             <Button
               size="sm"
-              disabled={!!busy}
+              className="h-[34px] rounded-[7px] px-3.5 text-[13px] font-medium"
+              disabled={Boolean(busy)}
               onClick={async () => {
                 try {
                   if (error && supabaseConfigured) await reloadWorkspace(true);
