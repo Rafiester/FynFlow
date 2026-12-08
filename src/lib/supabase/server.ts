@@ -1,3 +1,5 @@
+import { getSupabaseSecretKey } from "./secret";
+export { getSupabaseSecretKey } from "./secret";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
@@ -16,16 +18,6 @@ function assertServerOnly() {
   }
 }
 
-export function getSupabaseSecretKey(): string | null {
-  assertServerOnly();
-  const key =
-    process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!key) return null;
-  const trimmed = key.trim();
-  if (!trimmed || trimmed.includes("replace_with")) return null;
-  return trimmed;
-}
-
 export async function createSupabaseServerClient() {
   assertServerOnly();
   const status = getSupabaseBoundaryStatus();
@@ -39,6 +31,7 @@ export async function createSupabaseServerClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
+      cookieOptions: { secure: process.env.NODE_ENV === "production" },
       cookies: {
         getAll() {
           return cookieStore.getAll();

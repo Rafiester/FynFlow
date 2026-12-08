@@ -35,10 +35,10 @@
 
 ## Persyaratan Sistem
 
-- **Node.js:** v20 LTS atau v22 LTS (direkomendasikan v22.x)
+- **Node.js:** 24 LTS untuk produksi, minimum 22 untuk dependensi terkunci
 - **Package Manager:** `npm` v10+ (repo menggunakan `package-lock.json`)
 - **Git:** versi terbaru untuk macOS atau Windows
-- **Opsional (Produksi / Shared Workspace):** Akun [Supabase](https://supabase.com), [Vercel](https://vercel.com), dan [Mailjet](https://www.mailjet.com)
+- **Opsional (Produksi / Shared Workspace):** Akun [Supabase](https://supabase.com) dan [Altare.gg](https://altare.gg) untuk produksi, serta Mailjet bila integrasi dipakai
 
 ---
 
@@ -84,7 +84,7 @@ Buka `http://127.0.0.1:3000` (atau `http://localhost:3000`) di browser.
 ```mermaid
 flowchart LR
   Browser["Browser (Next.js Client + Canvas/PPTX/ZIP Export)"] --> Proxy["Next.js Proxy / Auth Guard"]
-  Proxy --> App["Next.js App Router & API Routes (Vercel Node.js Runtime)"]
+  Proxy --> App["Next.js App Router & API Routes (Node.js)"]
   App --> Auth["Supabase Auth (Cookie SSR)"]
   App --> DB["Supabase PostgreSQL + RLS"]
   App --> MailjetAPI["Mailjet REST API v3 (Manual Sync)"]
@@ -97,11 +97,15 @@ Penjelasan arsitektur lengkap beserta diagram alur autentikasi, enkripsi kredens
 
 ## Ringkasan Deployment Produksi
 
-Untuk menjalankan FynFlow di lingkungan produksi:
+**Altare.gg adalah target utama** untuk menjalankan FynFlow sebagai server Next.js dengan Supabase. Gunakan App Hosting jika direktori privatnya terverifikasi persisten, Docker Apps dengan data folder, atau Sandbox yang sudah memiliki port web HTTPS.
 
-1. **Siapkan Supabase:** Buat project baru, jalankan seluruh **12 migrasi SQL** di `supabase/migrations/` secara berurutan, nonaktifkan public sign-up, atur Site URL & Redirect URLs, lalu buat akun Administrator pertama. Panduan langkah demi langkah: [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
-2. **Siapkan Environment Variables & Kunci Enkripsi:** Buat kunci AES-256-GCM 32-byte (`openssl rand -base64 32`) untuk `MAILJET_CREDENTIAL_ENCRYPTION_KEY` serta isi kunci Supabase. Rincian lengkap: [docs/ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md).
-3. **Deploy ke Vercel:** Hubungkan repository GitHub ke Vercel, isi seluruh environment variables, verifikasi timeout runtime untuk sinkronisasi Mailjet (`maxDuration = 300`), lalu perbarui Redirect URLs di Supabase. Panduan lengkap: [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md).
+```sh
+npm ci --include=dev
+npm run build
+npm start
+```
+
+Ikuti [panduan Altare](docs/ALTARE_DEPLOYMENT.md) untuk variabel build/runtime, port, klasifikasi layanan, autentikasi, migrasi data dan backup. [Vercel](docs/VERCEL_DEPLOYMENT.md) tersedia sebagai alternatif dengan batasan runtime dan penyimpanan.
 
 ---
 
@@ -112,6 +116,7 @@ Untuk menjalankan FynFlow di lingkungan produksi:
 | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Instalasi lokal lengkap untuk macOS & Windows, mock mode, dan transisi ke Supabase. |
 | [docs/ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md) | Referensi seluruh environment variable, generator kunci enkripsi, dan rotasi kunci. |
 | [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) | Setup Supabase dari A sampai Z: project, 12 migrasi, Auth, RLS, Storage, dan Edge Functions/Cron. |
+| [docs/ALTARE_DEPLOYMENT.md](docs/ALTARE_DEPLOYMENT.md) | Deployment utama dengan App Hosting, Docker Apps dan Sandbox Altare. |
 | [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md) | Panduan deployment produksi ke Vercel, domain kustom, dan batasan runtime serverless. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Struktur direktori, arsitektur frontend/backend, API routes, dan diagram Mermaid. |
 | [docs/DATABASE.md](docs/DATABASE.md) | Skema tabel PostgreSQL, relasi, fungsi RPC transaksional, dan kebijakan migrasi. |
@@ -138,7 +143,7 @@ Detail lengkap tersedia di [docs/SECURITY.md](docs/SECURITY.md).
 ## Batasan yang Diketahui (Known Limitations)
 
 1. **Sinkronisasi Klaarin Saat Ini Berjalan dalam Mock Mode:** Antarmuka Integration Center, pemetaan proyek, aturan mapping, Unmapped Tasks, dan log sinkronisasi sudah tersedia penuh, namun koneksi API live Klaarin dan Supabase Edge Functions terjadwal (`klaarin-daily-sync` / `klaarin-sync-project`) masih berstatus rencana (*Phase 02+*).
-2. **Batas Durasi Serverless di Vercel:** Endpoint `/api/workspace/mailjet` mengatur `maxDuration = 300` detik untuk sinkronisasi kampanye Mailjet dalam jumlah besar. Pada paket Vercel Hobby tanpa Fluid Compute, batas timeout fungsi lebih rendah (60 detik) sehingga sinkronisasi panjang bisa terhenti sementara dan perlu dilanjutkan dengan tombol *Reconnect progress* atau disinkronkan per bulan.
+2. **Sinkronisasi Mailjet:** Progres memakai SSE dan mengikuti batas waktu proxy hosting. Jalankan sinkronisasi perdana per bulan dan verifikasi progres melalui domain staging.
 3. **Kreatif Email Historis Mailjet:** Mailjet tidak selalu menyediakan konten HTML/teks asli untuk seluruh kampanye lama atau kampanye tertentu; dalam kondisi tersebut FynFlow menampilkan status *unavailable* dan tetap mempertahankan statistik kampanye.
 4. **Identitas Teknis Legacy (`pm-cortex`):** Beberapa identifier internal (seperti nama paket di `package.json`, nama file migrasi awal `202612070001_init_pm_cortex_schema.sql`, AAD enkripsi `pm-cortex:mailjet:...`, serta kunci `localStorage`) sengaja dipertahankan untuk menjaga kompatibilitas mundur terhadap data dan kredensial tersimpan.
 

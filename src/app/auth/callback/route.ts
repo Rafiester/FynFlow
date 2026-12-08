@@ -1,3 +1,4 @@
+import { getAppOrigin } from "@/lib/auth/app-origin";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -10,7 +11,8 @@ function sanitizeNextPath(next: string | null): string {
 }
 
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = request.nextUrl;
+  const origin = getAppOrigin(request);
   const code = searchParams.get("code");
   const next = sanitizeNextPath(searchParams.get("next"));
 

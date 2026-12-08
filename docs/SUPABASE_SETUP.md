@@ -225,4 +225,4 @@ Saat Edge Functions Klaarin diimplementasikan nanti:
 
 ---
 
-**Langkah Selanjutnya:** [docs/VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md)
+**Langkah selanjutnya** [Panduan deployment Altare](ALTARE_DEPLOYMENT.md)

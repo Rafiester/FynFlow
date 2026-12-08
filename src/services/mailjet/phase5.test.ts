@@ -108,6 +108,25 @@ it("pushes actual progress and lets another connection attach without starting a
   expect(mailjetSyncResponse("test").status).toBe(204);
 });
 
+it("sends an SSE heartbeat during idle progress and releases the timer on disconnect", async () => {
+  vi.useFakeTimers();
+  const { promise, resolve } = Promise.withResolvers<number>();
+  const run = startMailjetSync("idle-test", () => promise);
+  const reader = mailjetSyncResponse("idle-test").body!.getReader();
+  try {
+    await reader.read();
+    await vi.advanceTimersByTimeAsync(15_000);
+    const event = await reader.read();
+    expect(new TextDecoder().decode(event.value)).toBe(": keep-alive\n\n");
+    await reader.cancel();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    resolve(0);
+    await run.completion;
+    vi.useRealTimers();
+  }
+});
+
 it("returns a sanitized terminal failure instead of completion", async () => {
   const run = startMailjetSync("failed-test", async () => {
     throw new Error("sensitive internal details");

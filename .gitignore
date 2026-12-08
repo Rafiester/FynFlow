@@ -62,3 +62,5 @@ private-data/
 
 # Private workspace recovery files downloaded from Settings
 FynFlow_Backup_*.json
+
+!.env.production.example

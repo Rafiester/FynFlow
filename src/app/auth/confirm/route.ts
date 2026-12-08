@@ -1,3 +1,4 @@
+import { getAppOrigin } from "@/lib/auth/app-origin";
 import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
@@ -11,7 +12,8 @@ function sanitizeNextPath(next: string | null): string {
 }
 
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = request.nextUrl;
+  const origin = getAppOrigin(request);
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type") as EmailOtpType | null;
   const next = sanitizeNextPath(searchParams.get("next"));

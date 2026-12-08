@@ -1,0 +1,18 @@
+# Only source and lockfiles needed by the Linux build.
+**
+!next.config.ts
+!tsconfig.json
+!postcss.config.mjs
+!package.json
+!package-lock.json
+!public/
+!public/**
+!src/
+!src/**
+**/*.test.*
+**/*.xlsx
+**/*.xls
+**/*.csv
+**/*.pem
+**/*.key
+**/.env*

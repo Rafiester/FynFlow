@@ -58,6 +58,10 @@ export function mailjetSyncResponse(
   let remove = () => {};
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      // SSE comments keep idle proxies from closing a quiet interval between API pages.
+      const heartbeat = setInterval(() => {
+        controller.enqueue(encoder.encode(": keep-alive\n\n"));
+      }, 15_000);
       const listener: Listener = (event) => {
         controller.enqueue(
           encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
@@ -68,6 +72,7 @@ export function mailjetSyncResponse(
         }
       };
       remove = () => {
+        clearInterval(heartbeat);
         current.listeners.delete(listener);
       };
       current.listeners.add(listener);

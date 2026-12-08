@@ -24,7 +24,7 @@ Pastikan perangkat Anda memiliki perangkat lunak berikut:
 
 | Perangkat Lunak | Versi Minimum / Disarankan | Keterangan |
 |---|---|---|
-| **Node.js** | v20 LTS atau v22 LTS (disarankan v22.x) | Diperlukan untuk Next.js 16, React 19, dan modul `node:crypto` / `node:dns`. |
+| **Node.js** | Node.js 24 LTS (minimum 22) | Diperlukan untuk Next.js 16, React 19, dan modul `node:crypto` / `node:dns`. |
 | **npm** | v10+ | Sudah termasuk dalam instalasi Node.js. Gunakan `npm` sesuai `package-lock.json`. |
 | **Git** | v2.35+ | Untuk clone repository dan manajemen versi. |
 | **OpenSSL** *(opsional)* | Tersedia bawaan di macOS & Git Bash Windows | Untuk membuat kunci enkripsi 32-byte (`openssl rand -base64 32`). Bisa digantikan perintah Node.js di Windows PowerShell. |
@@ -189,7 +189,7 @@ Alternatifnya, untuk pengujian cepat lokal tanpa menyimpan via UI, Anda dapat me
 | Gejala | Penyebab Umum | Solusi Cepat |
 |---|---|---|
 | `Another next dev server is already running` / port `3000` terpakai | Masih ada proses `next dev` berjalan di background. | Hentikan proses lama (`Ctrl+C` atau `kill <PID>`), atau jalankan `npx next dev --hostname 127.0.0.1 --port 3001`. |
-| `npm install` gagal karena versi Node terlalu lama | Node.js di bawah v20. | Upgrade ke Node.js v20 LTS / v22 LTS lalu hapus `node_modules` dan jalankan `npm install` ulang. |
+| `npm install` gagal karena versi Node terlalu lama | Node.js di bawah 22. | Gunakan Node.js 24 LTS dan instal ulang dengan `npm ci --include=dev`. |
 | Halaman langsung redirect ke `/login` padahal ingin mode demo | `.env.local` terisi URL/key Supabase sungguhan. | Kosongkan `NEXT_PUBLIC_SUPABASE_URL` & `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` di `.env.local` lalu restart `npm run dev`. |
 | Perubahan `.env.local` tidak berpengaruh | Next.js hanya membaca `.env.local` saat startup. | Hentikan server (`Ctrl+C`) dan jalankan ulang `npm run dev`. |
 

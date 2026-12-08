@@ -19,9 +19,7 @@ Seluruh variabel berikut diverifikasi langsung dari kode sumber (`src/` dan `.en
 
 | Nama Variabel | Wajib / Opsional | Klasifikasi | Penggunaan | Sumber Nilai | Contoh Placeholder Aman |
 |---|---|---|---|---|---|
-| `NEXT_PUBLIC_APP_NAME` | Opsional | Public (`NEXT_PUBLIC_`) | Lokal & Produksi | Ditentukan sendiri | `FynFlow` |
-| `NEXT_PUBLIC_APP_TIMEZONE` | Opsional | Public (`NEXT_PUBLIC_`) | Lokal & Produksi | Zona waktu bisnis | `Asia/Jakarta` |
-| `NEXT_PUBLIC_APP_URL` | **Wajib di Produksi** | Public (`NEXT_PUBLIC_`) | Lokal & Produksi | Domain Vercel / kustom (dipakai untuk URL undangan & reset password di API admin) | `https://fynflow.example.com` |
+| `NEXT_PUBLIC_APP_URL` | **Wajib di Produksi** | Public (`NEXT_PUBLIC_`) | Lokal & Produksi | Origin HTTPS Altare atau domain kustom untuk login, tautan undangan dan pemulihan | `https://fynflow.example.com` |
 | `NEXT_PUBLIC_LOCAL_USER_NAME` | Opsional | Public (`NEXT_PUBLIC_`) | Lokal Demo saja | Nama pengguna lokal saat mode tanpa Supabase | `Nama Anda` |
 | `NEXT_PUBLIC_SUPABASE_URL` | **Wajib (Mode Supabase)** | Public (`NEXT_PUBLIC_`) | Lokal (Supabase) & Produksi | Supabase Dashboard → Project Settings → Data API | `https://your-project-ref.supabase.co` |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | **Wajib (Mode Supabase)** | Public (`NEXT_PUBLIC_`) | Lokal (Supabase) & Produksi | Supabase Dashboard → Project Settings → API Keys (Publishable / `sb_publishable_...`) | `sb_publishable_replace_me` |
@@ -35,13 +33,13 @@ Seluruh variabel berikut diverifikasi langsung dari kode sumber (`src/` dan `.en
 | `KLAARIN_API_TOKEN` | Opsional *(Planned Phase 02+)* | **Server-Only** | Future Supabase Edge Functions | Token baca-saja Klaarin | `replace_with_server_only_token` |
 | `KLAARIN_SYNC_WEBHOOK_SECRET` | Opsional *(Planned Phase 02+)* | **Server-Only** | Future Supabase Edge Functions | Rahasia validasi webhook/cron | `replace_with_webhook_secret` |
 
-> **Catatan tentang `SUPABASE_SERVICE_ROLE_KEY`:** Di `src/lib/supabase/server.ts`, aplikasi membaca `process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY`. Gunakan `SUPABASE_SECRET_KEY` untuk konfigurasi baru mengikuti skema kunci terbaru Supabase (`sb_secret_...`).
+> **Catatan tentang `SUPABASE_SERVICE_ROLE_KEY`:** Di `src/lib/supabase/secret.ts`, aplikasi membaca `process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY`. Gunakan `SUPABASE_SECRET_KEY` untuk konfigurasi baru mengikuti skema kunci terbaru Supabase (`sb_secret_...`).
 
 ---
 
 ## 2. Klasifikasi Keamanan (Public vs Server-Only)
 
-- **Variabel `NEXT_PUBLIC_*`** dibundel ke dalam JavaScript browser dan dapat dilihat siapa saja melalui DevTools. Hanya isi dengan URL publik, nama aplikasi, zona waktu, dan *Publishable Key* Supabase yang memang dirancang aman bersama RLS.
+- **Variabel `NEXT_PUBLIC_*`** dibundel ke dalam JavaScript browser dan dapat dilihat siapa saja melalui DevTools. Hanya isi dengan URL publik dan *Publishable Key* Supabase yang memang dirancang aman bersama RLS.
 - **Variabel Server-Only** (`SUPABASE_SECRET_KEY`, `MAILJET_CREDENTIAL_ENCRYPTION_KEY*`, `MAILJET_API_KEY`, `MAILJET_SECRET_KEY`, `KLAARIN_*`) **tidak boleh** diberi awalan `NEXT_PUBLIC_`.
 - **Dilarang keras** menyimpan rahasia integrasi di `localStorage`, `sessionStorage`, atau kode sumber yang di-commit ke Git.
 
@@ -65,7 +63,7 @@ openssl rand -base64 32
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
 
-Salin hasil keluaran satu baris (44 karakter diakhiri `=`) ke `MAILJET_CREDENTIAL_ENCRYPTION_KEY` di `.env.local` (untuk dev Supabase) dan di **Vercel Environment Variables** (untuk produksi).
+Salin hasil keluaran satu baris (44 karakter diakhiri `=`) ke `MAILJET_CREDENTIAL_ENCRYPTION_KEY` di `.env.local` (untuk dev Supabase) dan di **penyimpanan variabel rahasia host** (untuk produksi).
 
 ---
 
@@ -77,7 +75,7 @@ FynFlow menerapkan enkripsi terautentikasi **AES-256-GCM** di sisi server (`src/
 - **Format Envelope:** `v<version>.<iv_base64url>.<authTag_base64url>.<ciphertext_base64url>`.
 - **Additional Authenticated Data (AAD):** `pm-cortex:mailjet:v<version>:default:<sha256_apiKey>`.
   > **Catatan Legacy:** Prefiks `pm-cortex:mailjet:` pada AAD sengaja **dipertahankan** agar kredensial Mailjet yang sudah tersimpan sebelumnya tetap dapat didekripsi tanpa error setelah rebranding ke FynFlow.
-- **Mode Produksi / Hosted (Supabase):** Envelope ciphertext disimpan di tabel `public.mailjet_connection` (kolom `credentials_ciphertext` & `key_version`). Tabel ini dilindungi RLS yang memblokir akses `anon` maupun `authenticated`; hanya server Next.js dengan `SUPABASE_SECRET_KEY` yang dapat membaca/menulisnya.
+- **Mode Produksi / Hosted (Supabase):** Envelope ciphertext disimpan di tabel `public.mailjet_connection` (kolom `credentials_ciphertext`, dengan versi pada awalan envelope). Tabel ini dilindungi RLS yang memblokir akses `anon` maupun `authenticated`; hanya server Next.js dengan `SUPABASE_SECRET_KEY` yang dapat membaca/menulisnya.
 - **Mode Lokal Tanpa Supabase:** Envelope disimpan di `.local/mailjet-credentials/connection.json` dengan kunci acak terpisah di `.local/mailjet-keys/v1.key` (`chmod 600`), tidak pernah di browser.
 
 ---
@@ -90,14 +88,14 @@ Jika Anda perlu mengganti kunci enkripsi Mailjet di produksi (misalnya rotasi be
    ```bash
    openssl rand -base64 32
    ```
-2. Di Vercel Environment Variables (dan `.env.local` jika relevan):
+2. Di penyimpanan variabel rahasia host (dan `.env.local` jika relevan):
    - **JANGAN hapus** `MAILJET_CREDENTIAL_ENCRYPTION_KEY` (versi 1) terlebih dahulu!
    - Tambahkan `MAILJET_CREDENTIAL_ENCRYPTION_KEY_V2="<kunci_baru>"`.
    - Atur `MAILJET_CREDENTIAL_ENCRYPTION_KEY_VERSION="2"`.
-3. Lakukan redeploy di Vercel agar variabel baru aktif.
+3. Mulai ulang aplikasi atau lakukan redeploy agar variabel baru aktif.
 4. Masuk ke FynFlow sebagai **Administrator** atau **Project Manager**, buka **Integration Center → Mailjet → Update Credentials**, masukkan kembali API Key & Secret Key Mailjet, lalu klik **Save Credentials**.
-   - Server akan mengenkripsi ulang kredensial menggunakan kunci versi `2` dan memperbarui `key_version = 2` di database.
-5. Setelah verifikasi **Sync Now** berhasil dengan kunci versi `2`, barulah `MAILJET_CREDENTIAL_ENCRYPTION_KEY` lama (v1) aman untuk dihapus dari Vercel.
+   - Server akan mengenkripsi ulang kredensial menggunakan kunci versi `2` dengan awalan envelope `v2`.
+5. Setelah verifikasi **Sync Now** berhasil dengan kunci versi `2`, barulah `MAILJET_CREDENTIAL_ENCRYPTION_KEY` lama (v1) aman untuk dihapus dari konfigurasi runtime.
 
 ---
 
@@ -111,7 +109,14 @@ Jika Anda perlu mengganti kunci enkripsi Mailjet di produksi (misalnya rotasi be
 
 ---
 
-**Langkah Selanjutnya:** [docs/SUPABASE_SETUP.md](SUPABASE_SETUP.md) → [docs/VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md)
+**Langkah Selanjutnya:** [docs/SUPABASE_SETUP.md](SUPABASE_SETUP.md) → [docs/ALTARE_DEPLOYMENT.md](ALTARE_DEPLOYMENT.md)
+
+### Waktu konfigurasi dan variabel runtime
+
+- `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPABASE_URL`, dan `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` diperlukan saat build dan startup produksi. Tetapkan nilai identik dan buat build baru setelah perubahan. `NEXT_PUBLIC_LOCAL_USER_NAME` opsional dan hanya berguna untuk tampilan lokal.
+- Rahasia Supabase, Mailjet, dan variabel direktori digunakan saat runtime. `MAILJET_CREDENTIAL_ENCRYPTION_KEY_VERSION` opsional, dengan default 1. Untuk versi lebih baru gunakan `MAILJET_CREDENTIAL_ENCRYPTION_KEY_V<n>` dan pertahankan nilai historis.
+- `PORT` ditetapkan host atau shell sebelum startup, default 3000. `NODE_ENV` ditetapkan oleh `next start` menjadi `production`. `__NEXT_PRIVATE_ORIGIN` disetel internal oleh Next.js dan dipakai untuk pemeriksaan loopback pengembangan.
+- `NEXT_PUBLIC_APP_NAME` dan `NEXT_PUBLIC_APP_TIMEZONE` berasal dari contoh lama. Aplikasi saat ini membaca nama dan zona waktu dari metadata/pengaturan aplikasi.
 
 ### Direktori data pada server Node
 

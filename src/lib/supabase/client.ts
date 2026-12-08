@@ -15,7 +15,7 @@ export interface SupabaseBoundaryStatus {
 
 export function isValidSupabasePublicConfig(
   url?: string,
-  publishableKey?: string
+  publishableKey?: string,
 ): boolean {
   if (!url || !publishableKey) return false;
   const trimmedUrl = url.trim();
@@ -27,11 +27,21 @@ export function isValidSupabasePublicConfig(
   ) {
     return false;
   }
-  return (
-    trimmedUrl.startsWith("https://") ||
-    trimmedUrl.startsWith("http://localhost") ||
-    trimmedUrl.startsWith("http://127.0.0.1")
-  );
+  try {
+    const parsed = new URL(trimmedUrl);
+    return (
+      !parsed.username &&
+      !parsed.password &&
+      parsed.pathname === "/" &&
+      !parsed.search &&
+      !parsed.hash &&
+      (parsed.protocol === "https:" ||
+        (parsed.protocol === "http:" &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)))
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function getSupabaseBoundaryStatus(): SupabaseBoundaryStatus {

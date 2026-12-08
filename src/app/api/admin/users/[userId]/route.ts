@@ -1,3 +1,4 @@
+import { getAppOrigin } from "@/lib/auth/app-origin";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import {
@@ -36,14 +37,6 @@ function mapProfileRow(row: {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
-}
-
-function getAppOrigin(request: NextRequest): string {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (configured && configured.startsWith("http")) {
-    return configured.replace(/\/$/, "");
-  }
-  return new URL(request.url).origin;
 }
 
 async function countOtherActiveAdmins(

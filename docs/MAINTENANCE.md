@@ -25,13 +25,13 @@ Gunakan checklist berikut setiap kali menyiapkan lingkungan produksi baru atau r
 - [ ] Pendaftaran publik (**Allow new users to sign up**) telah dimatikan (`OFF`) di **Authentication → Providers → Email**.
 
 ### Environment Variables & Keamanan
-- [ ] `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_TIMEZONE="Asia/Jakarta"`, dan `NEXT_PUBLIC_APP_URL="https://<domain-produksi>"` sudah diisi di Vercel Production.
-- [ ] `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, dan `SUPABASE_SECRET_KEY` (server-only) sudah diisi di Vercel Production.
-- [ ] `MAILJET_CREDENTIAL_ENCRYPTION_KEY` (32-byte base64 dari `openssl rand -base64 32`) sudah dibuat, dipasang di Vercel Production, dan di-backup ke Password Manager perusahaan.
+- [ ] `NEXT_PUBLIC_APP_URL="https://<domain-produksi>"` sesuai dengan domain HTTPS produksi.
+- [ ] `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, dan `SUPABASE_SECRET_KEY` (server-only) sudah diisi pada host produksi.
+- [ ] `MAILJET_CREDENTIAL_ENCRYPTION_KEY` (32-byte base64 dari `openssl rand -base64 32`) sudah dibuat, dipasang pada host produksi, dan di-backup ke Password Manager perusahaan.
 - [ ] Tidak ada rahasia yang diawali `NEXT_PUBLIC_` dan tidak ada `.env.local` yang ikut ter-commit.
 
 ### Autentikasi, Domain & HTTPS
-- [ ] Domain kustom (jika ada) terverifikasi di Vercel dengan sertifikat HTTPS aktif.
+- [ ] Domain kustom (jika ada) terverifikasi pada host dengan sertifikat HTTPS aktif.
 - [ ] **Site URL** dan **Redirect URLs** (`/auth/callback`, `/auth/confirm`, `/reset-password`) di Supabase Auth cocok dengan domain produksi.
 - [ ] Uji login Administrator, undangan user baru (`User Management`), dan pembatasan akses `management_viewer` berhasil.
 
@@ -40,7 +40,7 @@ Gunakan checklist berikut setiap kali menyiapkan lingkungan produksi baru atau r
 - [ ] **Mailjet:** Uji *Test Connection* → *Save Integration* di **Integration Center → Mailjet**, pastikan indikator *Credentials stored encrypted at rest* tampil.
 - [ ] **Mailjet Sync:** Jalankan **Sync Now** manual pada satu bulan, verifikasi progress bar muncul saat aktif dan menghilang otomatis setelah selesai disertai toast.
 - [ ] **Ekspor Laporan:** Uji **Report Preview** (crop CTA), **Full Report PNG**, **PowerPoint (`.pptx`)**, **Batch ZIP**, serta **Export Excel** pada Master Timeline.
-- [ ] **Vercel Runtime:** Pastikan **Fluid Compute** aktif (atau paket Pro) untuk mendukung `maxDuration = 300` pada sinkronisasi Mailjet.
+- [ ] **Altare Runtime:** Verifikasi penyimpanan snapshot setelah redeploy dan progres SSE saat sinkronisasi Mailjet.
 
 ---
 
@@ -92,7 +92,7 @@ Disarankan melakukan rotasi secara berkala (misalnya setiap 6–12 bulan) atau s
 
 - **Rotasi `MAILJET_CREDENTIAL_ENCRYPTION_KEY`:** Ikuti prosedur tanpa downtime pada [docs/ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md#5-prosedur-rotasi-kunci-enkripsi) menggunakan `MAILJET_CREDENTIAL_ENCRYPTION_KEY_VERSION` dan `MAILJET_CREDENTIAL_ENCRYPTION_KEY_V<N>`.
 - **Rotasi API Key Mailjet:** Buat/regenerasi key di Mailjet Dashboard, lalu perbarui melalui **Integration Center → Mailjet → Update Credentials**.
-- **Rotasi `SUPABASE_SECRET_KEY`:** Buat kunci baru di **Supabase Dashboard → Project Settings → API Keys**, perbarui di Vercel Environment Variables, redeploy, lalu nonaktifkan kunci lama.
+- **Rotasi `SUPABASE_SECRET_KEY`:** Buat kunci baru di **Supabase Dashboard → Project Settings → API Keys**, perbarui pada pengelola rahasia host, redeploy, lalu nonaktifkan kunci lama.
 - **Pencabutan Akses Pengguna:** Segera ubah status pengguna menjadi **Deactivated** di **System → User Management** saat anggota tim berpindah peran atau keluar.
 
 ---
@@ -111,11 +111,15 @@ Disarankan melakukan rotasi secara berkala (misalnya setiap 6–12 bulan) atau s
    npm run test
    npm run build
    ```
-3. Uji Preview Deployment di Vercel sebelum merilis ke `main`.
+3. Uji deployment di staging sebelum merilis ke `main`.
 
 ---
 
 ## 6. Prosedur Rollback Deployment
+
+### Rollback kode aplikasi di Altare
+
+Pilih rilis atau digest image sebelumnya dan pertahankan domain, direktori data, rahasia, serta versi schema yang kompatibel. Uji kesehatan dan akses Supabase sebelum melanjutkan pengeditan. Lihat [Panduan Altare](ALTARE_DEPLOYMENT.md).
 
 ### Rollback Kode Aplikasi (Vercel)
 1. Buka **Vercel Dashboard → Project → Deployments**.

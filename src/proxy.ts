@@ -1,3 +1,4 @@
+import { getAppOrigin } from "@/lib/auth/app-origin";
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
@@ -16,6 +17,7 @@ function isPublicAuthPath(pathname: string): boolean {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (pathname === "/api/health") return NextResponse.next();
 
   // Preserve local development mode when Supabase credentials are not configured
   const boundary = getSupabaseBoundaryStatus();
@@ -23,7 +25,7 @@ export async function proxy(request: NextRequest) {
     if (process.env.NODE_ENV === "production")
       return new NextResponse(
         "Production workspace storage is not configured.",
-        { status: 503 }
+        { status: 503 },
       );
     return NextResponse.next();
   }
@@ -34,6 +36,7 @@ export async function proxy(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
+      cookieOptions: { secure: process.env.NODE_ENV === "production" },
       cookies: {
         getAll() {
           return request.cookies.getAll();
@@ -48,8 +51,15 @@ export async function proxy(request: NextRequest) {
           });
         },
       },
-    }
+    },
   );
+
+  function redirectWithCookies(url: URL) {
+    const redirect = NextResponse.redirect(url);
+    for (const cookie of response.cookies.getAll())
+      redirect.cookies.set(cookie);
+    return redirect;
+  }
 
   // Refresh session and validate user with Supabase Auth server
   const {
@@ -64,11 +74,11 @@ export async function proxy(request: NextRequest) {
     if (isPublicAuthPath(pathname)) {
       return response;
     }
-    const loginUrl = new URL("/login", request.url);
+    const loginUrl = new URL("/login", getAppOrigin(request));
     if (pathname !== "/") {
       loginUrl.searchParams.set("next", pathname);
     }
-    return NextResponse.redirect(loginUrl);
+    return redirectWithCookies(loginUrl);
   }
 
   // Validate active account status & role from authoritative user_profiles table
@@ -83,8 +93,11 @@ export async function proxy(request: NextRequest) {
     if (pathname === "/login") {
       return response;
     }
-    const deactivatedUrl = new URL("/login?error=deactivated", request.url);
-    return NextResponse.redirect(deactivatedUrl);
+    const deactivatedUrl = new URL(
+      "/login?error=deactivated",
+      getAppOrigin(request),
+    );
+    return redirectWithCookies(deactivatedUrl);
   }
 
   // Allow password setup/reset while authenticated for invite/recovery flows
@@ -94,12 +107,12 @@ export async function proxy(request: NextRequest) {
 
   // Redirect already authenticated active users away from /login
   if (pathname === "/login" || pathname === "/forgot-password") {
-    return NextResponse.redirect(new URL("/overview", request.url));
+    return redirectWithCookies(new URL("/overview", getAppOrigin(request)));
   }
 
   // Strict server-side route protection for Admin-only User Management
   if (pathname.startsWith("/users") && profile.role !== "administrator") {
-    return NextResponse.redirect(new URL("/overview", request.url));
+    return redirectWithCookies(new URL("/overview", getAppOrigin(request)));
   }
 
   return response;

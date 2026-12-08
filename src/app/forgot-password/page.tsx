@@ -1,5 +1,7 @@
 "use client";
 
+import { configuredAppOrigin } from "@/lib/auth/app-origin";
+
 import React, { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Loader2 } from "lucide-react";
@@ -39,7 +41,9 @@ export default function ForgotPasswordPage() {
     setIsSubmitting(true);
     try {
       const supabase = createSupabaseBrowserClient();
-      const redirectTo = `${window.location.origin}/auth/callback?next=/reset-password`;
+      const origin = process.env.NODE_ENV === "production" ? configuredAppOrigin() : window.location.origin;
+      if (!origin) throw Error("Application URL is not configured.");
+      const redirectTo = `${origin}/auth/callback?next=/reset-password`;
       const { error } = await supabase.auth.resetPasswordForEmail(
         parsed.data,
         { redirectTo }

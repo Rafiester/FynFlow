@@ -2,6 +2,8 @@
 
 Panduan ini dirancang untuk developer maupun pengguna Vercel pertama kali agar dapat men-deploy **FynFlow** ke lingkungan produksi secara aman, lengkap dengan analisis batasan runtime serverless aktual.
 
+Altare.gg adalah target utama FynFlow. Vercel tetap merupakan alternatif untuk fitur yang memakai Supabase. Impor timeline dan migrasi workspace membutuhkan direktori snapshot privat yang persisten. Filesystem runtime standar Vercel tidak memenuhi syarat tersebut. Gunakan FynFlow pada host dengan direktori persisten untuk operasi ini. [Panduan Altare](ALTARE_DEPLOYMENT.md)
+
 ## Daftar Isi
 
 - [1. Persiapan Sebelum Deployment](#1-persiapan-sebelum-deployment)
@@ -43,7 +45,7 @@ Pastikan seluruh prasyarat berikut terpenuhi sebelum mengimpor repository ke Ver
      - **Install Command:** `npm install`
      - **Build Command:** `npm run build`
      - **Output Directory:** `.next` (default Next.js)
-   - **Node.js Version:** Pastikan di **Project Settings → General → Node.js Version** terpilih **22.x** (atau 20.x).
+   - **Node.js Version:** Pastikan di **Project Settings → General → Node.js Version** terpilih **24.x**.
 5. Sebelum menekan **Deploy**, buka bagian **Environment Variables** dan masukkan variabel produksi (lihat Bagian 3).
 6. Klik **Deploy** dan pantau log build hingga muncul status **Ready** beserta URL deployment (`https://<project-name>.vercel.app`).
 
@@ -57,8 +59,6 @@ Buka **Project Settings → Environment Variables** di Vercel. Pisahkan nilai **
 
 | Variabel | Scope Environment | Contoh Nilai | Keterangan |
 |---|---|---|---|
-| `NEXT_PUBLIC_APP_NAME` | Production, Preview | `FynFlow` | Nama tampilan aplikasi. |
-| `NEXT_PUBLIC_APP_TIMEZONE` | Production, Preview | `Asia/Jakarta` | Zona waktu pelaporan (WIB). |
 | `NEXT_PUBLIC_APP_URL` | Production | `https://fynflow.perusahaan-anda.com` | **Wajib** diisi URL produksi sebenarnya (tanpa trailing slash). Dipakai API undangan admin & reset password. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Production | `https://<project-ref>.supabase.co` | URL project Supabase produksi. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Production | `sb_publishable_...` | Publishable key Supabase produksi. |
