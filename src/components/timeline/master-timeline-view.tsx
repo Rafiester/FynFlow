@@ -6,7 +6,6 @@ import { useSearchParams } from "next/navigation";
 import {
   ArrowUpDown,
   Trash2,
-  ChevronDown,
   ChevronRight,
   FileSpreadsheet,
   GripVertical,
@@ -504,6 +503,12 @@ export function MasterTimelineView() {
   const { settings } = dataset;
   const [importOpen,setImportOpen] = useState(false);
   const [collapsedGroups,setCollapsedGroups] = useState(new Set<string>());
+  const [animatedProjects, setAnimatedProjects] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [animatedGroups, setAnimatedGroups] = useState<Set<string>>(
+    () => new Set()
+  );
   const rowGroups = useMemo(() => new Map(dataset.timelineRows.map(r => [r.id,r.groupId ?? null])),[dataset.timelineRows]);
   const yearOptions = useMemo(() => Array.from(new Set([...YEAR_OPTIONS,...dataset.timelineEntries.map(e => e.year),...dataset.importBatches.flatMap(b => b.details ? [Number(b.details.start.slice(0,4)),Number(b.details.end.slice(0,4))] : [])])).sort((a,b)=>a-b),[dataset.timelineEntries,dataset.importBatches]);
 
@@ -902,14 +907,47 @@ export function MasterTimelineView() {
     return proj ? getDisplayProjectName(proj) : "";
   }, [notesDialogRow, dataset.projects]);
 
-  const toggleProject = useCallback((projectId: string) => {
-    setCollapsedProjects((prev) => {
-      const next = new Set(prev);
-      if (next.has(projectId)) next.delete(projectId);
-      else next.add(projectId);
-      return next;
-    });
-  }, []);
+  const toggleProject = useCallback(
+    (projectId: string) => {
+      const willExpand = collapsedProjects.has(projectId);
+      setCollapsedProjects((prev) => {
+        const next = new Set(prev);
+        if (next.has(projectId)) next.delete(projectId);
+        else next.add(projectId);
+        return next;
+      });
+      if (willExpand) {
+        setAnimatedProjects((prev) => {
+          if (prev.has(projectId)) return prev;
+          const next = new Set(prev);
+          next.add(projectId);
+          return next;
+        });
+      }
+    },
+    [collapsedProjects]
+  );
+
+  const toggleGroup = useCallback(
+    (groupId: string) => {
+      const willExpand = collapsedGroups.has(groupId);
+      setCollapsedGroups((prev) => {
+        const next = new Set(prev);
+        if (next.has(groupId)) next.delete(groupId);
+        else next.add(groupId);
+        return next;
+      });
+      if (willExpand) {
+        setAnimatedGroups((prev) => {
+          if (prev.has(groupId)) return prev;
+          const next = new Set(prev);
+          next.add(groupId);
+          return next;
+        });
+      }
+    },
+    [collapsedGroups]
+  );
 
   const handleSelectCell = useCallback((cell: TimelineCell) => {
     setEditDialogCellKey(cell.cellKey);
@@ -1353,6 +1391,7 @@ export function MasterTimelineView() {
               });
               const isCollapsed =
                 !isReorderMode && collapsedProjects.has(project.id);
+              const animateProjectExpand = animatedProjects.has(project.id);
               const projectCb =
                 isDeletingActivities && deletionSelection
                   ? getProjectCheckboxState(dataset, deletionSelection, project.id)
@@ -1363,7 +1402,7 @@ export function MasterTimelineView() {
                   {/* Project Header Row */}
                   <tr
                     className={cn(
-                      "h-[40px] bg-primary-pastel text-primary-deep transition-colors",
+                      "h-[40px] bg-primary-pastel text-[#18181b] dark:text-foreground transition-colors",
                       projectCb.checked &&
                         "[&>td]:bg-primary-soft dark:[&>td]:bg-primary-soft",
                       projectCb.indeterminate &&
@@ -1372,7 +1411,7 @@ export function MasterTimelineView() {
                   >
                     <td
                       className={cn(
-                        "sticky left-0 z-10 h-[40px] border-b border-r border-primary-soft/80 bg-primary-pastel px-2.5 py-2 text-primary-deep",
+                        "sticky left-0 z-10 h-[40px] border-b border-r border-primary-soft/80 bg-primary-pastel px-2.5 py-2 text-[#18181b] dark:text-foreground",
                         projectCb.indeterminate
                           ? "shadow-[inset_3px_0_0_var(--primary),inset_0_-2px_0_var(--primary)]"
                           : "shadow-[inset_3px_0_0_var(--primary)]"
@@ -1401,20 +1440,16 @@ export function MasterTimelineView() {
                           type="button"
                           onClick={() => toggleProject(project.id)}
                           aria-expanded={!isCollapsed}
-                          className="group/proj flex min-w-0 flex-1 items-center gap-2 rounded text-left font-semibold text-primary-deep hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 cursor-pointer"
+                          className="group/proj flex min-w-0 flex-1 items-center gap-2 rounded text-left font-semibold text-[#18181b] dark:text-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 cursor-pointer"
                         >
-                          {isCollapsed ? (
-                            <ChevronRight
-                              className="h-4 w-4 shrink-0 text-primary-deep/75 transition-colors group-hover/proj:text-primary-deep"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <ChevronDown
-                              className="h-4 w-4 shrink-0 text-primary-deep/75 transition-colors group-hover/proj:text-primary-deep"
-                              aria-hidden="true"
-                            />
-                          )}
-                          <span className="truncate text-[14.5px] font-semibold leading-tight text-primary-deep">
+                          <ChevronRight
+                            className={cn(
+                              "h-4 w-4 shrink-0 text-[#525252] transition-[transform,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-hover/proj:text-[#18181b] dark:text-muted-foreground dark:group-hover/proj:text-foreground",
+                              !isCollapsed && "rotate-90"
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate text-[14.5px] font-semibold leading-tight text-[#18181b] dark:text-foreground">
                             {getDisplayProjectName(project)}
                           </span>
                         </button>
@@ -1425,7 +1460,7 @@ export function MasterTimelineView() {
                               <Button
                                 variant="ghost"
                                 size="icon-sm"
-                                className="h-6 w-6 shrink-0 rounded-[6px] text-primary-deep/75 hover:bg-primary-soft/50 hover:text-primary-deep"
+                                className="h-6 w-6 shrink-0 rounded-[6px] text-[#525252] hover:bg-primary-soft/50 hover:text-[#18181b] dark:text-muted-foreground dark:hover:bg-primary-soft/50 dark:hover:text-foreground"
                                 aria-label={`Add activity row to ${getDisplayProjectName(project)}`}
                                 onClick={() => setAddRowProject(project)}
                               >
@@ -1470,9 +1505,15 @@ export function MasterTimelineView() {
                             return (
                               <td
                                 key={`${project.id}-hdr-${m.key}-W${w}`}
-                                className="h-[40px] border-b border-r border-primary-soft/65 bg-primary-pastel px-1 py-2 text-center tabular-nums-mono text-[11px] font-medium text-primary-deep/85 last:border-r-0"
+                                className="h-[40px] border-b border-r border-primary-soft/65 bg-primary-pastel px-1 py-2 text-center tabular-nums-mono text-[11px] font-medium text-[#18181b]/80 dark:text-foreground/80 last:border-r-0"
                               >
-                                {isCollapsed ? (val > 0 ? val : "–") : ""}
+                                {isCollapsed ? (
+                                  <span className="pm-timeline-summary-enter inline-block">
+                                    {val > 0 ? val : "–"}
+                                  </span>
+                                ) : (
+                                  ""
+                                )}
                               </td>
                             );
                           })
@@ -1485,9 +1526,15 @@ export function MasterTimelineView() {
                           return (
                             <td
                               key={`${project.id}-hdr-${m.key}`}
-                              className="h-[40px] border-b border-r border-primary-soft/65 bg-primary-pastel px-2 py-2 text-center tabular-nums-mono text-[11px] font-medium text-primary-deep/85 last:border-r-0"
+                              className="h-[40px] border-b border-r border-primary-soft/65 bg-primary-pastel px-2 py-2 text-center tabular-nums-mono text-[11px] font-medium text-[#18181b]/80 dark:text-foreground/80 last:border-r-0"
                             >
-                              {isCollapsed ? (val > 0 ? val : "–") : ""}
+                              {isCollapsed ? (
+                                <span className="pm-timeline-summary-enter inline-block">
+                                  {val > 0 ? val : "–"}
+                                </span>
+                              ) : (
+                                ""
+                              )}
                             </td>
                           );
                         })}
@@ -1511,12 +1558,13 @@ export function MasterTimelineView() {
                               key={item.id}
                               className={cn(
                                 "h-[30px] bg-muted transition-colors",
+                                animateProjectExpand && "pm-timeline-row-enter",
                                 groupCb.checked &&
                                   "[&>td]:bg-error/12 dark:[&>td]:bg-error/15"
                               )}
                             >
                               <td className="sticky left-0 z-10 h-[30px] border-b border-r border-border bg-muted pl-5 pr-2 py-1">
-                                <div className="flex items-center gap-1.5 min-w-0">
+                                <div className="pm-timeline-row-content flex items-center gap-1.5 min-w-0">
                                   {isDeletingActivities ? (
                                     <TriStateCheckbox
                                       checked={groupCb.checked}
@@ -1538,27 +1586,16 @@ export function MasterTimelineView() {
                                   <button
                                     type="button"
                                     aria-expanded={!folded}
-                                    className="group/grp flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[12.5px] font-medium text-foreground hover:text-primary-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                                    onClick={() =>
-                                      setCollapsedGroups((prev) => {
-                                        const next = new Set(prev);
-                                        if (next.has(item.id)) next.delete(item.id);
-                                        else next.add(item.id);
-                                        return next;
-                                      })
-                                    }
+                                    className="group/grp flex min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[12.5px] font-medium text-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                                    onClick={() => toggleGroup(item.id)}
                                   >
-                                    {folded ? (
-                                      <ChevronRight
-                                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary-deep"
-                                        aria-hidden="true"
-                                      />
-                                    ) : (
-                                      <ChevronDown
-                                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover/grp:text-primary-deep"
-                                        aria-hidden="true"
-                                      />
-                                    )}
+                                    <ChevronRight
+                                      className={cn(
+                                        "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-[transform,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-hover/grp:text-foreground",
+                                        !folded && "rotate-90"
+                                      )}
+                                      aria-hidden="true"
+                                    />
                                     <span className="truncate">{item.name}</span>
                                   </button>
                                 </div>
@@ -1587,6 +1624,9 @@ export function MasterTimelineView() {
                           );
                         }
                         const row=item;
+                        const animateRowEnter =
+                          animateProjectExpand ||
+                          (row.groupId ? animatedGroups.has(row.groupId) : false);
                         const selected =
                           isDeletingActivities &&
                           Boolean(deletionSelection?.activityIds.has(row.id));
@@ -1672,6 +1712,7 @@ export function MasterTimelineView() {
                             }}
                             className={cn(
                               "group transition-colors",
+                              animateRowEnter && "pm-timeline-row-enter",
                               isDragging
                                 ? "bg-muted/60 opacity-60"
                                 : "hover:bg-[#f0f0f0] dark:hover:bg-[#292929]",
@@ -1692,7 +1733,7 @@ export function MasterTimelineView() {
                                     : "pl-5"
                               )}
                             >
-                              <div className="flex items-center gap-1.5 min-w-0">
+                              <div className="pm-timeline-row-content flex items-center gap-1.5 min-w-0">
                                 {isDeletingActivities && (
                                   <input
                                     type="checkbox"
@@ -1978,9 +2019,9 @@ export function MasterTimelineView() {
 
                   {/* Empty State for Projects Without Activity Rows */}
                   {!isCollapsed && blocks.length === 0 ? (
-                    <tr>
+                    <tr className={cn(animateProjectExpand && "pm-timeline-row-enter")}>
                       <td className="sticky left-0 z-10 border-b border-r border-border bg-surface pl-7 pr-3 py-2">
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <div className="pm-timeline-row-content flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                           <span>No activities yet</span>
                           <Button
                             variant="outline"
