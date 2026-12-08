@@ -365,6 +365,55 @@ describe("weekly workbook import", () => {
       plan.next.timelineEntries.filter((value) => value.excel),
     ).toHaveLength(5);
   });
+  it("automatically registers missing projects with empty aliases, reuses them on repeat import, and blocks ambiguous matches", async () => {
+    const book = await parseTimeline(await fixture(), "test.xlsx");
+    const first = planImport(
+      emptyWorkspace(),
+      book,
+      importOptions.parse({}),
+      "administrator",
+      "tester",
+    );
+    expect(first.issues).toEqual([]);
+    expect(first.counts.projectsCreated).toBe(2);
+    expect(first.counts.projectsMatched).toBe(0);
+    expect(first.next.projects.map((p) => p.name)).toEqual(["Orchard", "Other"]);
+    for (const p of first.next.projects) {
+      expect(p.aliases).toEqual([]);
+      expect(p.inMasterTimeline).toBe(true);
+      expect(p.primarySource).toBe("excel");
+    }
+
+    const repeat = planImport(
+      first.next,
+      book,
+      importOptions.parse({}),
+      "administrator",
+      "tester",
+    );
+    expect(repeat.issues).toEqual([]);
+    expect(repeat.counts.projectsCreated).toBe(0);
+    expect(repeat.counts.projectsMatched).toBe(2);
+    expect(repeat.next.projects.map((p) => p.id)).toEqual(
+      first.next.projects.map((p) => p.id),
+    );
+
+    const ambiguousBase: ReportingDataset = {
+      ...emptyWorkspace(),
+      projects: [
+        { ...first.next.projects[0]!, id: "dup-1", name: "Orchard", code: "ORC1" },
+        { ...first.next.projects[0]!, id: "dup-2", name: "Orchard", code: "ORC2" },
+      ],
+    };
+    const ambiguous = planImport(
+      ambiguousBase,
+      book,
+      importOptions.parse({}),
+      "administrator",
+      "tester",
+    );
+    expect(ambiguous.issues.some((i) => i.includes("Ambiguous project match"))).toBe(true);
+  });
   it("blocks unsupported XML and missing cached formulas before any merge", async () => {
     const zip = await JSZip.loadAsync(await fixture());
     const file = "xl/worksheets/sheet2.xml";

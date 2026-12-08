@@ -29,6 +29,7 @@ import {
   useReportingStore,
 } from "@/hooks/use-reporting-store";
 import {
+  defaultProjectSelection,
   importOptions,
   planImport,
   previousMappings,
@@ -492,27 +493,46 @@ export default function ExcelImportDialog({
             </section>
 
             <section className="space-y-2">
-              <h3 className="text-[13px] font-semibold text-foreground">
-                Project Mapping
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[13px] font-semibold text-foreground">
+                  Project Mapping
+                </h3>
+                <span className="text-[11px] text-muted-foreground">
+                  Missing projects register automatically
+                </span>
+              </div>
               <div className="divide-y divide-border/70 rounded-[8px] border border-border">
                 {book.projects.map((p) => {
                   const matches = projectMatches(base.projects, p);
+                  const selectedValue =
+                    options.projects[p] ??
+                    defaultProjectSelection(base.projects, p, admin);
+                  const isAutoCreate =
+                    matches.length === 0 && selectedValue === "new";
+                  const isAmbiguous = matches.length > 1 && !options.projects[p];
                   return (
                     <div
                       key={p}
                       className="grid grid-cols-1 items-center gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]"
                     >
-                      <span className="truncate font-medium text-foreground">
-                        {p}
-                      </span>
+                      <div className="min-w-0">
+                        <span className="block truncate font-medium text-foreground">
+                          {p.trim()}
+                        </span>
+                        {isAutoCreate ? (
+                          <span className="text-[11px] text-muted-foreground">
+                            Will auto-register in Workspace Settings
+                          </span>
+                        ) : isAmbiguous ? (
+                          <span className="text-[11px] text-warning">
+                            Ambiguous match — confirm target project
+                          </span>
+                        ) : null}
+                      </div>
                       <NativeSelect
                         aria-label={`Project for ${p}`}
                         className="h-8 rounded-[6px] text-xs"
-                        value={
-                          options.projects[p] ??
-                          (matches.length === 1 ? matches[0]!.id : "")
-                        }
+                        value={selectedValue}
                         onChange={(e) => choose("projects", p, e.target.value)}
                       >
                         <option value="">Select project</option>
@@ -526,7 +546,11 @@ export default function ExcelImportDialog({
                           ))}
                         {admin &&
                           (matches.length !== 1 || matches[0]?.isArchived) && (
-                            <option value="new">Create new project</option>
+                            <option value="new">
+                              {matches.length === 0
+                                ? "Create new project (auto)"
+                                : "Create new project"}
+                            </option>
                           )}
                       </NativeSelect>
                       {admin && (
@@ -539,7 +563,7 @@ export default function ExcelImportDialog({
                           <span>Save alias</span>
                         </label>
                       )}
-                      {options.projects[p] === "new" && (
+                      {selectedValue === "new" && (
                         <label className="col-span-full grid grid-cols-[auto_1fr] items-center gap-2 pt-1">
                           <span className="text-muted-foreground">
                             New project name

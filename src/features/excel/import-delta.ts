@@ -23,11 +23,11 @@ export function importDelta(
       in_master_timeline: p.inMasterTimeline,
     })),
     aliases: changed(base.projects, next.projects)
-      .filter(
-        (p) =>
-          p.aliases &&
-          p.aliases !== base.projects.find((old) => old.id === p.id)?.aliases,
-      )
+      .filter((p) => {
+        const oldAliases = base.projects.find((old) => old.id === p.id)?.aliases;
+        if (!p.aliases || p.aliases === oldAliases) return false;
+        return p.aliases.length > 0 || (oldAliases?.length ?? 0) > 0;
+      })
       .map((p) => ({ project_id: p.id, aliases: aliasRecords(p.aliases!) })),
     statuses: changed(base.statuses, next.statuses).map((s) => ({
       id: s.id,

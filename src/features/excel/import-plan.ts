@@ -49,6 +49,20 @@ export function projectMatches(projects: Project[], label: string) {
     ),
   );
 }
+export function defaultProjectSelection(
+  projects: Project[],
+  label: string,
+  canCreate: boolean,
+): string {
+  const matches = projectMatches(projects, label);
+  if (matches.length === 1 && !matches[0]!.isArchived) {
+    return matches[0]!.id;
+  }
+  if (matches.length === 0 && canCreate) {
+    return "new";
+  }
+  return "";
+}
 export function validateAliases(
   projects: Project[],
   projectId: string,
@@ -209,7 +223,8 @@ export function planImport(
   for (const source of book.projects) {
     const match = projectMatches(next.projects, source);
     const selected =
-      options.projects[source] ?? (match.length === 1 ? match[0]!.id : "");
+      options.projects[source] ??
+      defaultProjectSelection(next.projects, source, admin);
     if (selected === "skip") {
       skipped.push(`Skipped project ${source} and its activities by request.`);
       continue;
@@ -229,6 +244,7 @@ export function planImport(
         id: crypto.randomUUID(),
         code: name,
         name,
+        aliases: [],
         department: "IT Department",
         status: "active",
         integrationMode: "standalone",
@@ -279,7 +295,11 @@ export function planImport(
       if (Object.keys(changes).length)
         next.projects[next.projects.indexOf(p)] = { ...p, ...changes };
     } else {
-      issues.push(`Resolve project: ${source}.`);
+      issues.push(
+        match.length > 1
+          ? `Ambiguous project match for ${source.trim()}. Select an existing project or create a new one.`
+          : `Resolve project: ${source.trim()}.`,
+      );
       continue;
     }
     projectIds.set(source.trim(), p.id);

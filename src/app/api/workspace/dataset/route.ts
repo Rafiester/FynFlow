@@ -1,12 +1,37 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireActiveUser } from "@/lib/supabase/server";
 import {
+  allowsLocalWorkspace,
+  loadLocalWorkspaceDataset,
+  saveLocalWorkspaceDataset,
+} from "@/services/local/local-workspace-dataset";
+import {
   loadSharedWorkspaceDataset,
   saveSharedWorkspaceDataset,
 } from "@/services/supabase/workspace-service";
 import type { ReportingDataset } from "@/types/domain";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  if (allowsLocalWorkspace(request.headers)) {
+    try {
+      const dataset = await loadLocalWorkspaceDataset();
+      return NextResponse.json(
+        { dataset, source: "local_file" },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Failed to load local workspace dataset.",
+        },
+        { status: 500 }
+      );
+    }
+  }
+
   const auth = await requireActiveUser();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -29,8 +54,11 @@ export async function GET() {
 }
 
 export async function PUT(request: NextRequest) {
-  const auth = await requireActiveUser(["administrator", "project_manager"]);
-  if (!auth.ok) {
+  const isLocalWorkspace = allowsLocalWorkspace(request.headers);
+  const auth = isLocalWorkspace
+    ? null
+    : await requireActiveUser(["administrator", "project_manager"]);
+  if (auth && !auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
@@ -54,10 +82,29 @@ export async function PUT(request: NextRequest) {
     );
   }
 
+  if (isLocalWorkspace) {
+    try {
+      const saved = await saveLocalWorkspaceDataset(body.dataset);
+      return NextResponse.json({
+        workspaceUpdatedAt: saved.workspaceUpdatedAt,
+      });
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Failed to save local workspace dataset.",
+        },
+        { status: 500 }
+      );
+    }
+  }
+
   const result = await saveSharedWorkspaceDataset({
-    supabase: auth.supabase,
+    supabase: auth!.supabase,
     dataset: body.dataset,
-    user: auth.user,
+    user: auth!.user,
     expectedWorkspaceUpdatedAt: body.expectedWorkspaceUpdatedAt,
   });
 

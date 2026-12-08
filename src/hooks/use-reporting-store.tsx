@@ -113,12 +113,41 @@ export function reviewLocalWorkspace() {
   return {base,revision};
 }
 
+const LOCAL_BACKUP_KEY = "pm-cortex:dataset:v2:backup-pre-restore";
+
+function backupBrowserDatasetOnce(): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (window.localStorage.getItem(LOCAL_BACKUP_KEY)) return;
+    const existing = mockReportingRepository.getStorageRevision();
+    if (existing) {
+      window.localStorage.setItem(LOCAL_BACKUP_KEY, existing);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+async function persistLocalWorkspaceFile(dataset: ReportingDataset): Promise<void> {
+  if (getSupabaseBoundaryStatus().configured) return;
+  try {
+    await fetch("/api/workspace/dataset", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dataset }),
+    });
+  } catch {
+    // Keep browser localStorage authoritative if local server sync is unavailable
+  }
+}
+
 export async function commitLocalImport(base: ReportingDataset, next: ReportingDataset, expected: string | null) {
   if (getSupabaseBoundaryStatus().configured) throw Error("Shared workspace requires server confirmation.");
-  await navigator.locks.request("pm-cortex-workspace-import", () => {
+  await navigator.locks.request("pm-cortex-workspace-import", async () => {
     if (getClientDatasetSnapshot() !== base) throw Error("Local workspace changed. Review again.");
     mockReportingRepository.saveReviewedDataset(next, expected);
     setClientDataset(next);
+    await persistLocalWorkspaceFile(next);
   });
 }
 
@@ -221,12 +250,20 @@ export function ReportingStoreProvider({
   const remoteActiveRef = useRef(false);
 
   const reloadWorkspace = useCallback(async (strict = false) => {
-    if (!getSupabaseBoundaryStatus().configured) return;
+    const supabaseConfigured = getSupabaseBoundaryStatus().configured;
     try {
       const res = await fetch("/api/workspace/dataset", { cache: "no-store" });
-      if (!res.ok) throw Error("Workspace reload failed.");
-      const payload = (await res.json()) as { dataset?: ReportingDataset };
-      if (!payload.dataset) throw Error("Workspace data missing.");
+      if (!res.ok) {
+        if (supabaseConfigured) throw Error("Workspace reload failed.");
+        return;
+      }
+      const payload = (await res.json()) as {
+        dataset?: ReportingDataset | null;
+      };
+      if (!payload.dataset) {
+        if (supabaseConfigured) throw Error("Workspace data missing.");
+        return;
+      }
       const prefs = loadPersonalUiPrefs();
       const merged: ReportingDataset = prefs
         ? {
@@ -237,7 +274,12 @@ export function ReportingStoreProvider({
             },
           }
         : payload.dataset;
-      remoteActiveRef.current = true;
+      if (supabaseConfigured) {
+        remoteActiveRef.current = true;
+      } else {
+        backupBrowserDatasetOnce();
+        mockReportingRepository.saveDataset(merged);
+      }
       setClientDataset(merged);
     } catch (error) {
       if (strict) throw error;
@@ -246,9 +288,7 @@ export function ReportingStoreProvider({
   }, []);
 
   useEffect(() => {
-    if (getSupabaseBoundaryStatus().configured) {
-      void reloadWorkspace();
-    }
+    void reloadWorkspace();
   }, [reloadWorkspace]);
 
   // Sync theme class on <html>
@@ -328,6 +368,7 @@ export function ReportingStoreProvider({
 
       mockReportingRepository.saveDataset(next);
       setClientDataset(next);
+      void persistLocalWorkspaceFile(next);
     },
     [reloadWorkspace]
   );
