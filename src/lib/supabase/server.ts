@@ -172,7 +172,7 @@ export async function getAuthenticatedUserContext(): Promise<AuthSessionContext>
     }
   }
 
-  if (profile.status === "deactivated") {
+  if (profile.status !== "active") {
     return {
       authenticated: false,
       supabaseConfigured: true,
