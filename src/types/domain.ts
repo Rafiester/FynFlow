@@ -342,6 +342,7 @@ export type AuditActionType =
   | "user_invited"
   | "user_updated"
   | "user_deactivated"
+  | "user_deleted"
   | "user_reactivated"
   | "workspace_migrated";
 

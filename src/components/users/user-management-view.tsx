@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Trash2,
   UserCheck,
   UserX,
 } from "lucide-react";
@@ -22,10 +23,20 @@ import { Input, NativeSelect } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+
+async function loadUsers(): Promise<UserProfile[]> {
+  const response = await fetch("/api/admin/users", { cache: "no-store" });
+  const data = (await response.json()) as { users?: UserProfile[]; error?: string };
+  if (!response.ok || !data.users) {
+    throw Error(data.error ?? "Unable to load users.");
+  }
+  return data.users;
+}
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -76,28 +87,27 @@ export function UserManagementView() {
   // Action busy tracker
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
 
+  const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
+  const [deleteEmail, setDeleteEmail] = useState("");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const deleteConfirmed =
+    deleteTarget !== null &&
+    deleteEmail.trim().toLowerCase() === deleteTarget.email.toLowerCase();
+
   useEffect(() => {
     if (!supabaseConfigured) return;
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/admin/users", { cache: "no-store" });
-        const data = (await res.json()) as {
-          users?: UserProfile[];
-          error?: string;
-        };
-        if (cancelled) return;
-        if (!res.ok) {
+        const loaded = await loadUsers();
+        if (!cancelled) setUsers(loaded);
+      } catch (error) {
+        if (!cancelled) {
           setNotice({
             type: "error",
-            message: data.error ?? "Unable to load users.",
+            message: error instanceof Error ? error.message : "Unable to load users.",
           });
-          return;
-        }
-        setUsers(data.users ?? []);
-      } catch {
-        if (!cancelled) {
-          setNotice({ type: "error", message: "Unable to load users." });
         }
       } finally {
         if (!cancelled) {
@@ -109,6 +119,51 @@ export function UserManagementView() {
       cancelled = true;
     };
   }, [supabaseConfigured]);
+
+  const handleDeleteUser = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!deleteTarget || !deleteConfirmed || deleting) return;
+
+    setDeleting(true);
+    setDeleteError(null);
+    setNotice(null);
+    try {
+      const response = await fetch(`/api/admin/users/${deleteTarget.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: deleteEmail.trim() }),
+      });
+      const data = (await response.json()) as {
+        deleted?: boolean;
+        warning?: string;
+        error?: string;
+      };
+      if (!response.ok || !data.deleted) {
+        setDeleteError(data.error ?? "Could not confirm deletion. Try again.");
+        return;
+      }
+
+      setDeleteTarget(null);
+      setUsers((previous) => previous.filter((user) => user.id !== deleteTarget.id));
+      try {
+        setUsers(await loadUsers());
+        setNotice(data.warning
+          ? { type: "error", message: data.warning }
+          : { type: "success", message: `Deleted ${deleteTarget.fullName}.` });
+      } catch {
+        setNotice({
+          type: "error",
+          message: data.warning
+            ? `${data.warning} Reload the user list.`
+            : "The account was deleted. Reload the page to refresh the user list.",
+        });
+      }
+    } catch {
+      setDeleteError("Could not confirm deletion. Try again or reload the user list.");
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -480,6 +535,22 @@ export function UserManagementView() {
                                 Deactivate
                               </Button>
                             )}
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              className="text-error hover:text-error"
+                              aria-label={`Delete user ${profile.fullName}`}
+                              title={isSelf ? "You cannot delete your own account" : "Delete user"}
+                              disabled={busy || isSelf || deleting}
+                              onClick={() => {
+                                setDeleteEmail("");
+                                setDeleteError(null);
+                                setDeleteTarget(profile);
+                              }}
+                            >
+                              <Trash2 className="h-3 w-3" aria-hidden="true" />
+                              Delete User
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -491,6 +562,44 @@ export function UserManagementView() {
           </div>
         </CardContent>
       </Card>
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && !deleting && setDeleteTarget(null)}
+      >
+        <DialogContent className="max-w-sm rounded-[10px]" aria-busy={deleting}>
+          <DialogHeader>
+            <DialogTitle>Delete User Permanently?</DialogTitle>
+            <DialogDescription>
+              This action permanently removes the user&apos;s account and access to FynFlow.
+              Existing reporting data and historical activity records will be preserved.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleDeleteUser} className="space-y-3">
+            <label htmlFor="delete-user-email" className="block text-xs font-medium">
+              Enter {deleteTarget?.email} to confirm
+            </label>
+            <Input
+              id="delete-user-email"
+              type="email"
+              autoComplete="off"
+              value={deleteEmail}
+              onChange={(event) => setDeleteEmail(event.target.value)}
+              disabled={deleting}
+              required
+            />
+            {deleteError && <p role="alert" className="text-xs text-error">{deleteError}</p>}
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={deleting} onClick={() => setDeleteTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="destructive" disabled={!deleteConfirmed || deleting}>
+                {deleting ? "Deleting…" : "Delete User"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Add User Dialog */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>

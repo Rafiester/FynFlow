@@ -56,6 +56,88 @@ async function countOtherActiveAdmins(
   return count ?? 0;
 }
 
+const deleteUserSchema = z.object({
+  email: z.string().trim().email(),
+});
+
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ userId: string }> }
+) {
+  const auth = await requireActiveUser(["administrator"]);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  const { userId } = await context.params;
+  if (!z.string().uuid().safeParse(userId).success || userId.toLowerCase() === auth.user.id) {
+    return NextResponse.json(
+      { error: "Choose a valid account other than your own." },
+      { status: 400 }
+    );
+  }
+  const confirmation = deleteUserSchema.safeParse(await request.json().catch(() => null));
+  if (!confirmation.success) {
+    return NextResponse.json({ error: "Enter the user's email address." }, { status: 400 });
+  }
+
+  try {
+    const admin = createSupabaseAdminClient();
+    const readTarget = () => admin.from("user_profiles")
+      .select("email, role, status")
+      .eq("id", userId)
+      .maybeSingle();
+    const { data: target, error } = await readTarget();
+    if (error) throw error;
+    if (!target) return NextResponse.json({ deleted: true });
+    if (target.email.toLowerCase() !== confirmation.data.email.toLowerCase()) {
+      return NextResponse.json({ error: "The email address does not match." }, { status: 400 });
+    }
+    const isActiveAdmin = target.role === "administrator" && target.status === "active";
+    if (isActiveAdmin && (await countOtherActiveAdmins(admin, userId)) === 0) {
+      return NextResponse.json(
+        { error: "Cannot delete the last active Administrator." },
+        { status: 409 }
+      );
+    }
+
+    // A single hard delete lets Auth and PostgreSQL remove credentials, sessions
+    // and the profile together. A lost response can be checked via the profile FK.
+    const deletion = await admin.auth.admin.deleteUser(userId, false).catch(() => null);
+    if (!deletion || deletion.error) {
+      const remaining = await readTarget();
+      if (remaining.error) throw remaining.error;
+      if (remaining.data) {
+        if (isActiveAdmin && (await countOtherActiveAdmins(admin, userId)) === 0) {
+          return NextResponse.json(
+            { error: "Cannot delete the last active Administrator." },
+            { status: 409 }
+          );
+        }
+        throw Error("Account deletion could not be confirmed.");
+      }
+    }
+
+    const audit = await admin.from("audit_logs").insert({
+      actor: auth.user.fullName,
+      actor_user_id: auth.user.id,
+      action: "user_deleted",
+      entity_type: "user",
+      entity_id: userId,
+      summary: "Permanently deleted a user account.",
+    }).then(({ error: auditError }) => !auditError, () => false);
+    return NextResponse.json({
+      deleted: true,
+      warning: audit ? undefined : "The account was deleted, but the audit entry could not be saved.",
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Could not confirm deletion. Reload the user list or try again." },
+      { status: 503 }
+    );
+  }
+}
+
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ userId: string }> }
@@ -172,11 +254,6 @@ export async function PATCH(
         }
       }
 
-      // Ban login and update user_profiles status immediately (RLS blocks all reads/writes)
-      await admin.auth.admin.updateUserById(userId, {
-        ban_duration: "876000h",
-      });
-
       const { data: updated, error: updateErr } = await admin
         .from("user_profiles")
         .update({ status: "deactivated" })
@@ -190,6 +267,12 @@ export async function PATCH(
           { status: 500 }
         );
       }
+
+      // Commit the guarded status change before banning the account in Auth.
+      // FynFlow denies access through the inactive profile even if banning fails.
+      await admin.auth.admin.updateUserById(userId, {
+        ban_duration: "876000h",
+      });
 
       await admin.from("audit_logs").insert({
         actor: auth.user.fullName,
