@@ -1,5 +1,9 @@
 "use client";
 
+import { Avatar } from "@/components/ui/avatar";
+import { SectionMessage } from "@/components/ui/feedback";
+import { DataTable, SortableTableHeader, TableViewport, type SortDirection } from "@/components/ui/table";
+import { SearchInput } from "@/components/ui/input";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   KeyRound,
@@ -7,14 +11,12 @@ import {
   Mail,
   Pencil,
   Plus,
-  Search,
   Trash2,
   UserCheck,
   UserX,
 } from "lucide-react";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { getRoleDisplayLabel } from "@/lib/auth/permissions";
-import { cn } from "@/lib/utils/cn";
 import type { UserProfile, UserRole } from "@/types/domain";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -165,16 +167,24 @@ export function UserManagementView() {
     }
   };
 
+  const [nameSort, setNameSort] = useState<SortDirection>();
+
   const filteredUsers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
-      (u) =>
-        u.fullName.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        getRoleDisplayLabel(u.role).toLowerCase().includes(q)
+    const query = search.trim().toLowerCase();
+    const matches = query
+      ? users.filter((profile) =>
+          profile.fullName.toLowerCase().includes(query) ||
+          profile.email.toLowerCase().includes(query) ||
+          getRoleDisplayLabel(profile.role).toLowerCase().includes(query)
+        )
+      : users;
+    if (!nameSort) return matches;
+
+    const multiplier = nameSort === "ascending" ? 1 : -1;
+    return matches.toSorted((left, right) =>
+      multiplier * left.fullName.localeCompare(right.fullName, undefined, { sensitivity: "base" })
     );
-  }, [users, search]);
+  }, [users, search, nameSort]);
 
   const handleInviteUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -317,30 +327,24 @@ export function UserManagementView() {
   return (
     <div className="w-full min-w-0 space-y-5">
       {!supabaseConfigured ? (
-        <div className="rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+        <SectionMessage tone="warning">
           Supabase credentials are not configured in this environment. User
           invitations, role assignments, and password resets require{" "}
           <span className="font-medium">NEXT_PUBLIC_SUPABASE_URL</span>,{" "}
           <span className="font-medium">NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</span>
           , and <span className="font-medium">SUPABASE_SECRET_KEY</span>.
-        </div>
+        </SectionMessage>
       ) : null}
 
       {/* Compact Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-border bg-surface p-3">
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            aria-label="Search users"
-            placeholder="Search users…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-64 pl-9"
-          />
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-panel border border-border bg-surface p-3">
+        <SearchInput
+          aria-label="Search users"
+          placeholder="Search users…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full sm:w-64"
+        />
 
         <Button
           size="sm"
@@ -359,32 +363,34 @@ export function UserManagementView() {
       </div>
 
       {notice ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className={cn(
-            "rounded-[10px] border px-3 py-2 text-xs",
-            notice.type === "error"
-              ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
-              : "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
-          )}
+        <SectionMessage
+          tone={notice.type === "error" ? "danger" : "success"}
+          role={notice.type === "error" ? "alert" : "status"}
         >
           {notice.message}
-        </div>
+        </SectionMessage>
       ) : null}
 
       {/* Compact Users Table */}
       <Card>
         <CardContent className="p-0">
-          <div data-lenis-prevent-horizontal className="overflow-x-auto">
-            <table className="w-full border-collapse text-[13.5px]">
+          <TableViewport label="User management table">
+            <DataTable caption="Workspace users" className="min-w-[44rem]">
               <thead>
-                <tr className="border-b border-border bg-muted/40 text-xs font-semibold text-muted-foreground">
-                  <th className="w-[26%] px-5 py-3 text-left">User</th>
-                  <th className="w-[28%] px-5 py-3 text-left">Email</th>
-                  <th className="w-[15%] px-5 py-3 text-left">Role</th>
-                  <th className="w-[13%] px-5 py-3 text-left">Status</th>
-                  <th className="w-[18%] px-5 py-3 text-right">Actions</th>
+                <tr className="h-row border-b border-border bg-table-header text-table font-medium text-text-secondary">
+                  {users.length > 0 ? (
+                    <SortableTableHeader
+                      className="w-[26%] pl-2"
+                      direction={nameSort}
+                      onSort={() => setNameSort((current) => current === "ascending" ? "descending" : "ascending")}
+                    >
+                      User
+                    </SortableTableHeader>
+                  ) : <th scope="col" className="w-[26%] px-3 py-2 text-left">User</th>}
+                  <th scope="col" className="w-[28%] px-3 py-2 text-left">Email</th>
+                  <th scope="col" className="w-[15%] px-3 py-2 text-left">Role</th>
+                  <th scope="col" className="w-[13%] px-3 py-2 text-left">Status</th>
+                  <th scope="col" className="w-[18%] px-3 py-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -418,28 +424,23 @@ export function UserManagementView() {
                     return (
                       <tr
                         key={profile.id}
-                        className={cn(
-                          "hover:bg-muted/30",
-                          profile.status === "deactivated" && "opacity-65"
-                        )}
+                        className="h-row hover:bg-table-row-hover"
                       >
-                        <td className="px-4 py-2.5">
+                        <td className="px-3 py-2">
                           <div className="flex items-center gap-2.5">
-                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground">
-                              {getInitials(profile.fullName)}
-                            </span>
+                            <Avatar>{getInitials(profile.fullName)}</Avatar>
                             <span className="font-medium text-foreground">
                               {profile.fullName}
                             </span>
                           </div>
                         </td>
-                        <td className="px-4 py-2.5 text-muted-foreground">
+                        <td className="px-3 py-2 text-muted-foreground">
                           {profile.email}
                         </td>
-                        <td className="px-4 py-2.5 text-foreground">
+                        <td className="px-3 py-2 text-foreground">
                           {getRoleDisplayLabel(profile.role)}
                         </td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-3 py-2">
                           <Badge
                             variant={getStatusBadgeVariant(profile.status)}
                             className="capitalize"
@@ -447,7 +448,7 @@ export function UserManagementView() {
                             {profile.status}
                           </Badge>
                         </td>
-                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             <Button
                               variant="ghost"
@@ -536,9 +537,8 @@ export function UserManagementView() {
                               </Button>
                             )}
                             <Button
-                              variant="ghost"
+                              variant="destructive-outline"
                               size="xs"
-                              className="text-error hover:text-error"
                               aria-label={`Delete user ${profile.fullName}`}
                               title={isSelf ? "You cannot delete your own account" : "Delete user"}
                               disabled={busy || isSelf || deleting}
@@ -558,8 +558,8 @@ export function UserManagementView() {
                   })
                 )}
               </tbody>
-            </table>
-          </div>
+            </DataTable>
+          </TableViewport>
         </CardContent>
       </Card>
 
@@ -567,7 +567,7 @@ export function UserManagementView() {
         open={deleteTarget !== null}
         onOpenChange={(open) => !open && !deleting && setDeleteTarget(null)}
       >
-        <DialogContent className="max-w-sm rounded-[10px]" aria-busy={deleting}>
+        <DialogContent className="max-w-sm" aria-busy={deleting}>
           <DialogHeader>
             <DialogTitle>Delete User Permanently?</DialogTitle>
             <DialogDescription>

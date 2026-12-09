@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Dialog as RadixDialog } from "radix-ui";
 import { X } from "lucide-react";
+import { IconButton } from "@/components/ui/controls";
 import { cn } from "@/lib/utils/cn";
 
 export const Dialog = RadixDialog.Root;
@@ -16,21 +17,20 @@ export function DialogContent({
 }: React.ComponentPropsWithoutRef<typeof RadixDialog.Content>) {
   return (
     <RadixDialog.Portal>
-      <RadixDialog.Overlay className="pm-dialog-overlay fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px]" />
+      <RadixDialog.Overlay className="pm-dialog-overlay fixed inset-0 z-50 bg-(--scrim)" />
       <RadixDialog.Content
         data-lenis-prevent
         className={cn(
-          "pm-dialog-content fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-[12px] border border-border bg-surface p-6 text-foreground shadow-lg focus-visible:outline-none max-h-[85vh] overflow-y-auto overscroll-contain",
+          "pm-dialog-content fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-dialog border border-border bg-dialog-surface p-4 text-foreground shadow-overlay focus-visible:outline-none max-h-[85dvh] sm:p-6 overflow-y-auto overscroll-contain",
           className
         )}
         {...props}
       >
         {children}
-        <RadixDialog.Close
-          aria-label="Close dialog"
-          className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-[7px] text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
+        <RadixDialog.Close asChild>
+          <IconButton label="Close dialog" className="absolute top-3 right-3 sm:top-4 sm:right-4">
+            <X className="size-4" aria-hidden="true" />
+          </IconButton>
         </RadixDialog.Close>
       </RadixDialog.Content>
     </RadixDialog.Portal>
@@ -50,7 +50,7 @@ export function DialogTitle({
 }: React.ComponentPropsWithoutRef<typeof RadixDialog.Title>) {
   return (
     <RadixDialog.Title
-      className={cn("text-[16px] font-semibold leading-snug text-foreground", className)}
+      className={cn("text-subsection font-semibold text-foreground", className)}
       {...props}
     />
   );
@@ -62,7 +62,7 @@ export function DialogDescription({
 }: React.ComponentPropsWithoutRef<typeof RadixDialog.Description>) {
   return (
     <RadixDialog.Description
-      className={cn("text-[13px] leading-relaxed text-muted-foreground", className)}
+      className={cn("text-body text-muted-foreground", className)}
       {...props}
     />
   );
@@ -75,7 +75,7 @@ export function DialogFooter({
   return (
     <div
       className={cn(
-        "mt-5 flex items-center justify-end gap-2.5 border-t border-border pt-4",
+        "mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4",
         className
       )}
       {...props}
@@ -90,11 +90,11 @@ export function SheetContent({
 }: React.ComponentPropsWithoutRef<typeof RadixDialog.Content>) {
   return (
     <RadixDialog.Portal>
-      <RadixDialog.Overlay className="fixed inset-0 z-50 bg-black/35" />
+      <RadixDialog.Overlay className="fixed inset-0 z-50 bg-(--scrim)" />
       <RadixDialog.Content
         data-lenis-prevent
         className={cn(
-          "fixed inset-y-0 right-0 z-50 flex w-full max-w-[560px] flex-col border-l border-border bg-surface text-foreground shadow-sm focus-visible:outline-none overscroll-contain",
+          "fixed inset-y-0 right-0 z-50 flex w-full max-w-[560px] flex-col border-l border-border bg-dialog-surface text-foreground shadow-overlay focus-visible:outline-none overscroll-contain",
           className
         )}
         {...props}

@@ -6,9 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
   CalendarRange,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsUpDown,
+  ChevronDown,
   Database,
   Info,
   KeyRound,
@@ -40,11 +38,15 @@ import {
   getNextDailySyncJakarta,
 } from "@/lib/utils/date";
 import { Button } from "@/components/ui/button";
+import { Avatar } from "@/components/ui/avatar";
+import { SectionMessage } from "@/components/ui/feedback";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogTrigger,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -53,8 +55,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  IconButton,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -75,7 +79,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/workload", label: "Team Workload", icon: Users, section: "REPORTING" },
   { href: "/tools/push-notification-report", label: "Push Notification Report", icon: Bell, section: "TOOLS" },
   { href: "/tools/email-marketing-report", label: "Email Marketing Report", icon: Mail, section: "TOOLS" },
-  { href: "/integration", label: "Integration", icon: Plug, section: "SYSTEM" },
+  { href: "/integration", label: "Integration Center", icon: Plug, section: "SYSTEM" },
   {
     href: "/users",
     label: "User Management",
@@ -112,7 +116,7 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
     description: "Browse and analyze email campaign performance.",
   },
   "/integration": {
-    title: "Integration",
+    title: "Integration Center",
     description: "Manage connected projects and synchronization.",
   },
   "/users": {
@@ -149,6 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useReportingStore();
 
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [changePwOpen, setChangePwOpen] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -236,13 +241,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     !isHydrated || isToolsRoute || isIntegrationRoute || isSettingsRoute;
   const isAdmin = canManageUsers(effectiveRole);
   const canSync = canTriggerSync(effectiveRole);
-  const reportingNav = NAV_ITEMS.filter(
-    (item) => item.section === "REPORTING" && (!item.adminOnly || isAdmin)
-  );
-  const toolsNav = NAV_ITEMS.filter((item) => item.section === "TOOLS");
-  const systemNav = NAV_ITEMS.filter(
-    (item) => item.section === "SYSTEM" && (!item.adminOnly || isAdmin)
-  );
   const compactSidebar = dataset.settings.appearance.sidebarDensity === "compact";
 
   const {
@@ -253,259 +251,80 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <TooltipProvider delayDuration={180}>
-      <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
+      <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-primary-foreground"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-control focus:bg-background focus:px-3 focus:py-2 focus:text-body focus:font-medium focus:text-link"
         >
           Skip to main content
         </a>
 
-        {/* Collapsible Sidebar */}
         <aside
-          aria-label="Primary navigation"
+          id="desktop-sidebar"
           className={cn(
-            "sticky top-0 flex h-screen shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-            collapsed ? "w-[68px]" : "w-[256px]"
+            "hidden h-full shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-(--motion-layout) ease-interface lg:flex",
+            collapsed ? "w-sidebar-collapsed" : "w-sidebar",
           )}
         >
-          <div
-            className={cn(
-              "flex min-h-[60px] items-center border-b border-border py-2.5",
-              collapsed ? "justify-center px-2" : "justify-between px-4"
-            )}
-          >
-            <Link
-              href="/overview"
-              className="flex min-w-0 items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              translate="no"
-            >
-              <BrandLogo
-                compact={collapsed}
-                subtitle="Less Chaos. More Flow."
-              />
+          <div className={cn("flex min-h-shell-header items-center border-b border-border", collapsed ? "justify-center" : "px-4")}>
+            <Link href="/overview" aria-label="FynFlow dashboard" className="flex min-w-0 rounded-control" translate="no">
+              <BrandLogo compact={collapsed} subtitle="Less Chaos. More Flow." />
             </Link>
-            {!collapsed ? (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Collapse sidebar"
-                onClick={() => setCollapsed(true)}
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            ) : null}
           </div>
-
-          <nav
-            data-lenis-prevent
-            className={cn(
-              "flex-1 overflow-y-auto py-4 space-y-6",
-              collapsed ? "px-2" : "px-3"
-            )}
-          >
-            {[
-              { title: "REPORTING", items: reportingNav },
-              { title: "TOOLS", items: toolsNav },
-              { title: "SYSTEM", items: systemNav },
-            ].map((group) => (
-              <div key={group.title} className="space-y-1">
-                {!collapsed ? (
-                  <div className="px-3 pb-1.5 text-[11.5px] font-medium tracking-wider text-muted-foreground/85">
-                    {group.title}
-                  </div>
-                ) : (
-                  <div className="mx-auto my-1.5 h-px w-6 bg-border" />
-                )}
-
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = pathname.startsWith(item.href);
-
-                  const linkEl = (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "flex items-center rounded-[8px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        collapsed
-                          ? "h-10 w-10 justify-center mx-auto text-xs"
-                          : compactSidebar
-                          ? "h-[34px] gap-2.5 px-2.5 text-[13px]"
-                          : "h-[38px] gap-3 px-3 text-[14px]",
-                        active
-                          ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-                          : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-                      )}
-                    >
-                      <Icon
-                        className={cn(
-                          "shrink-0",
-                          collapsed
-                            ? "h-[18px] w-[18px]"
-                            : compactSidebar
-                            ? "h-4 w-4"
-                            : "h-[18px] w-[18px]"
-                        )}
-                        aria-hidden="true"
-                      />
-                      {!collapsed ? (
-                        <span className="truncate">{item.label}</span>
-                      ) : null}
-                    </Link>
-                  );
-
-                  if (collapsed) {
-                    return (
-                      <Tooltip key={item.href}>
-                        <TooltipTrigger asChild>{linkEl}</TooltipTrigger>
-                        <TooltipContent side="right">{item.label}</TooltipContent>
-                      </Tooltip>
-                    );
-                  }
-
-                  return linkEl;
-                })}
-              </div>
-            ))}
-          </nav>
-
-          <div className={cn("border-t border-border", collapsed ? "p-2 space-y-1.5" : "p-3")}>
-            {collapsed ? (
-              <>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={`Account menu for ${displayName}`}
-                      className="mx-auto flex h-8 w-8 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                    >
-                      {displayInitials}
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent side="right" align="end">
-                    <DropdownMenuItem onSelect={() => router.push("/settings")}>
-                      <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-                      Account Settings
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        setPwError(null);
-                        setPwSuccess(false);
-                        setChangePwOpen(true);
-                      }}
-                    >
-                      <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                      Change Password
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onSelect={() => void handleSignOut()}
-                      className="text-error focus:text-error"
-                    >
-                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                      Sign Out
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="mx-auto flex"
-                      aria-label="Expand sidebar"
-                      onClick={() => setCollapsed(false)}
-                    >
-                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">Expand Sidebar</TooltipContent>
-                </Tooltip>
-              </>
-            ) : (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className="flex w-full items-center justify-between gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">
-                        {displayInitials}
-                      </span>
-                      <div className="min-w-0 leading-tight">
-                        <div className="truncate text-[13px] font-medium text-foreground">
-                          {displayName}
-                        </div>
-                        <div className="truncate text-[12px] text-muted-foreground">
-                          {displayRole}
-                        </div>
-                      </div>
-                    </div>
-                    <ChevronsUpDown
-                      className="h-4 w-4 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="start" className="w-56">
-                  <DropdownMenuItem onSelect={() => router.push("/settings")}>
-                    <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-                    Account Settings
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      setPwError(null);
-                      setPwSuccess(false);
-                      setChangePwOpen(true);
-                    }}
-                  >
-                    <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                    Change Password
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onSelect={() => void handleSignOut()}
-                    className="text-error focus:text-error"
-                  >
-                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                    Sign Out
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-          </div>
+          <SidebarNavigation pathname={pathname} collapsed={collapsed} compact={compactSidebar} isAdmin={isAdmin} />
         </aside>
 
-        {/* Main workspace column */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Standardized Global Top Navigation Bar */}
-          <header className="sticky top-0 z-30 flex min-h-[60px] shrink-0 items-center justify-between gap-4 border-b border-border bg-surface/95 px-5 py-2.5 backdrop-blur-xs md:px-7">
-            <div className="flex min-w-0 items-center gap-3">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          <header className="relative z-30 flex min-h-shell-header shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-raised px-gutter py-1.5">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+              <IconButton
+                className="hidden lg:inline-flex"
+                label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                aria-controls="desktop-sidebar"
+                aria-expanded={!collapsed}
                 onClick={() => setCollapsed((prev) => !prev)}
               >
-                <PanelLeft className="h-[18px] w-[18px] text-muted-foreground" aria-hidden="true" />
-              </Button>
-              <nav aria-label="Breadcrumb" className="min-w-0">
-                <div className="truncate text-[15.5px] font-semibold leading-tight text-foreground">
+                <PanelLeft className="size-[18px]" aria-hidden="true" />
+              </IconButton>
+              <Dialog open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+                <DialogTrigger asChild>
+                  <IconButton label="Open navigation" className="lg:hidden">
+                    <PanelLeft className="size-[18px]" aria-hidden="true" />
+                  </IconButton>
+                </DialogTrigger>
+                <DialogContent
+                  className="top-0 left-0 flex h-dvh max-h-dvh w-[min(19rem,calc(100vw-2rem))] translate-x-0 translate-y-0 flex-col rounded-none p-0 sm:p-0"
+                  aria-describedby={undefined}
+                  onOpenAutoFocus={(event) => {
+                    if (!(event.currentTarget instanceof HTMLElement)) return;
+                    const currentLink = event.currentTarget.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
+                    if (currentLink) {
+                      event.preventDefault();
+                      currentLink.focus();
+                    }
+                  }}
+                >
+                  <DialogTitle className="sr-only">Main navigation</DialogTitle>
+                  <div className="flex min-h-shell-header items-center border-b border-border px-4 pr-12">
+                    <BrandLogo subtitle="Less Chaos. More Flow." />
+                  </div>
+                  <SidebarNavigation pathname={pathname} compact={compactSidebar} isAdmin={isAdmin} onNavigate={() => setMobileNavOpen(false)} />
+                </DialogContent>
+              </Dialog>
+              <div className="min-w-0">
+                <h1 className="text-body font-semibold text-foreground sm:text-subsection">
                   {currentRouteMeta.title}
-                </div>
-                <p className="truncate text-[12.5px] leading-snug text-muted-foreground">
+                </h1>
+                <p className="hidden truncate text-support text-muted-foreground xl:block">
                   {currentRouteMeta.description}
                 </p>
-              </nav>
+              </div>
             </div>
 
+            <div className="flex shrink-0 items-center gap-2">
             {!hideGlobalSync ? (
-              <div className="flex shrink-0 items-center gap-3">
-                <div className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground">
+              <div className="flex shrink-0 items-center gap-2">
+                <div className="hidden lg:flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Database className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                   <span>Last Sync:</span>
                   <span
@@ -517,13 +336,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label="Synchronization schedule details"
-                        className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                      >
-                        <Info className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
+                      <Button variant="ghost" size="icon-sm" aria-label="Synchronization schedule details">
+                        <Info className="size-4" aria-hidden="true" />
+                      </Button>
                     </TooltipTrigger>
                     <TooltipContent
                       side="bottom"
@@ -562,9 +377,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
                 {canSync ? (
                   <Button
-                    variant="default"
+                    variant="secondary"
                     size="xs"
-                    className="rounded-md"
                     disabled={isSyncing}
                     onClick={() => {
                       void simulateSync();
@@ -582,6 +396,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 ) : null}
               </div>
             ) : null}
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconButton label={`Account menu for ${displayName}`} tooltip="Account menu" className="size-control lg:w-auto lg:gap-1.5 lg:px-1.5">
+                    <Avatar className="size-7">{displayInitials}</Avatar>
+                    <ChevronDown className="hidden size-4 lg:block" aria-hidden="true" />
+                  </IconButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuLabel>
+                    <div className="truncate text-body font-medium text-foreground">{displayName}</div>
+                    <div className="truncate">{displayRole}</div>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <Link href="/settings">
+                      <Settings className="size-4" aria-hidden="true" />
+                      Account Settings
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setPwError(null);
+                      setPwSuccess(false);
+                      setChangePwOpen(true);
+                    }}
+                  >
+                    <KeyRound className="size-4" aria-hidden="true" />
+                    Change Password
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => void handleSignOut()}>
+                    <LogOut className="size-4" aria-hidden="true" />
+                    Sign Out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </header>
 
           {/* Polite Live Sync / Action Feedback Banner */}
@@ -595,23 +447,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Badge variant="info">Mock Mode</Badge>
                 <span className="truncate">{lastSyncBanner}</span>
               </div>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Dismiss status notice"
-                onClick={dismissSyncBanner}
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
+              <IconButton label="Dismiss status notice" onClick={dismissSyncBanner}>
+                <X className="size-4" aria-hidden="true" />
+              </IconButton>
             </div>
           ) : null}
 
           <main
             id="main-content"
+            tabIndex={-1}
             className="flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden"
           >
             <SmoothScrollProvider
-              className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden px-5 py-5 md:px-7 md:py-6 lg:px-8 [&>*]:min-w-0"
+              className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden px-gutter py-4 sm:py-6 [&>*]:min-w-0"
             >
               {children}
             </SmoothScrollProvider>
@@ -621,15 +469,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Change Password Dialog */}
       <Dialog open={changePwOpen} onOpenChange={setChangePwOpen}>
-        <DialogContent className="max-w-sm rounded-[10px]">
+        <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>Change Password</DialogTitle>
+            <DialogDescription>Update the password for your FynFlow account.</DialogDescription>
           </DialogHeader>
           {pwSuccess ? (
             <div className="space-y-3">
-              <p className="rounded-[8px] border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
-                Your password has been updated.
-              </p>
+              <SectionMessage tone="success" role="status">Your password has been updated.</SectionMessage>
               <DialogFooter>
                 <Button onClick={() => setChangePwOpen(false)}>Close</Button>
               </DialogFooter>
@@ -639,13 +486,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="space-y-1">
                 <label
                   htmlFor="shell-new-pw"
-                  className="block text-[11px] font-medium"
+                  className="block text-body font-medium"
                 >
                   New Password
                 </label>
                 <Input
                   id="shell-new-pw"
                   type="password"
+                  autoComplete="new-password"
                   placeholder="Minimum 8 characters"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
@@ -655,13 +503,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="space-y-1">
                 <label
                   htmlFor="shell-confirm-pw"
-                  className="block text-[11px] font-medium"
+                  className="block text-body font-medium"
                 >
                   Confirm Password
                 </label>
                 <Input
                   id="shell-confirm-pw"
                   type="password"
+                  autoComplete="new-password"
                   placeholder="Re-enter password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
@@ -669,9 +518,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 />
               </div>
               {pwError ? (
-                <p role="alert" className="text-xs text-error">
-                  {pwError}
-                </p>
+                <SectionMessage tone="danger" role="alert">{pwError}</SectionMessage>
               ) : null}
               <DialogFooter>
                 <Button
@@ -691,5 +538,73 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </DialogContent>
       </Dialog>
     </TooltipProvider>
+  );
+}
+
+
+const navigationGroups = [
+  { id: "REPORTING", label: "Reporting" },
+  { id: "TOOLS", label: "Tools" },
+  { id: "SYSTEM", label: "System" },
+] as const;
+
+function SidebarNavigation({
+  pathname,
+  compact,
+  isAdmin,
+  collapsed = false,
+  onNavigate,
+}: {
+  pathname: string;
+  compact: boolean;
+  isAdmin: boolean;
+  collapsed?: boolean;
+  onNavigate?: () => void;
+}) {
+  return (
+    <nav aria-label="Primary navigation" data-lenis-prevent className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-3">
+      {navigationGroups.map((group) => (
+        <div key={group.id} role="group" aria-label={group.label} className="space-y-1">
+          {collapsed ? (
+            <div aria-hidden="true" className="mx-auto mb-2 h-px w-6 bg-border" />
+          ) : (
+            <div aria-hidden="true" className="px-2 pb-1 text-support font-semibold text-muted-foreground">
+              {group.label}
+            </div>
+          )}
+          {NAV_ITEMS.filter((item) => item.section === group.id && (!item.adminOnly || isAdmin)).map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const link = (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={onNavigate}
+                aria-label={collapsed ? item.label : undefined}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "relative flex items-center rounded-control font-medium transition-colors duration-(--motion-control) focus-visible:outline-offset-[-2px]",
+                  collapsed ? "mx-auto size-control-large justify-center" : "gap-2 px-2.5 py-1.5",
+                  !collapsed && (compact ? "min-h-control-compact text-table" : "min-h-control text-body"),
+                  active
+                    ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground before:absolute before:start-0 before:inset-y-2 before:w-0.5 before:rounded-full before:bg-navigation-indicator"
+                    : "text-text-secondary hover:bg-muted hover:text-foreground active:bg-hover-surface",
+                )}
+              >
+                <Icon className="size-[18px] shrink-0" aria-hidden={true} />
+                {!collapsed ? <span>{item.label}</span> : null}
+              </Link>
+            );
+
+            return collapsed ? (
+              <Tooltip key={item.href}>
+                <TooltipTrigger asChild>{link}</TooltipTrigger>
+                <TooltipContent side="right">{item.label}</TooltipContent>
+              </Tooltip>
+            ) : link;
+          })}
+        </div>
+      ))}
+    </nav>
   );
 }

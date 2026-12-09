@@ -1,9 +1,11 @@
+import { Skeleton } from "@/components/ui/feedback";
+
 export default function LoadingDashboardSection() {
   return (
-    <div className="space-y-4 py-6" role="status">
+    <div className="space-y-4" role="status">
       <span className="sr-only">Loading page…</span>
-      <div className="h-10 w-1/3 rounded-md bg-muted" />
-      <div className="h-48 rounded-md border border-border bg-muted/50" />
+      <Skeleton className="h-control w-1/3 max-w-60" />
+      <Skeleton className="h-48" />
     </div>
   );
 }

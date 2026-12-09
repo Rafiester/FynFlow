@@ -3,10 +3,11 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { z } from "zod";
-import { AuthShell } from "@/components/auth/auth-shell";
+import { AuthHeading, AuthShell } from "@/components/auth/auth-shell";
+import { PasswordVisibility } from "@/components/auth/password-visibility";
 import { Button } from "@/components/ui/button";
+import { SectionMessage } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -28,14 +29,21 @@ export default function ResetPasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [invalidField, setInvalidField] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMessage(null);
+    setInvalidField(null);
 
     const parsed = passwordSchema.safeParse({ password, confirmPassword });
     if (!parsed.success) {
+      const field = parsed.error.issues[0]?.path[0];
+      if (typeof field === "string") {
+        setInvalidField(field);
+        (e.currentTarget.elements.namedItem(field) as HTMLInputElement | null)?.focus();
+      }
       setErrorMessage(
         parsed.error.issues[0]?.message ?? "Please check your password."
       );
@@ -73,26 +81,24 @@ export default function ResetPasswordPage() {
 
   return (
     <AuthShell>
-      <div className="mb-4">
-        <h1 className="text-base font-semibold tracking-tight text-foreground">
-          Set password
-        </h1>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Choose a password for your FynFlow account.
-        </p>
-      </div>
+      <AuthHeading title="Set password">
+        Choose a password for your FynFlow account.
+      </AuthHeading>
 
-      <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
-        <div className="space-y-1">
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <div className="space-y-1.5">
           <label
             htmlFor="new-password"
-            className="block text-xs font-medium text-foreground"
+            className="block text-body font-medium text-foreground"
           >
             New password
           </label>
           <div className="relative">
             <Input
               id="new-password"
+              name="password"
+              aria-invalid={invalidField === "password" || undefined}
+              aria-describedby={invalidField === "password" ? "reset-password-error" : undefined}
               type={showPassword ? "text" : "password"}
               autoComplete="new-password"
               placeholder="Minimum 8 characters"
@@ -101,30 +107,26 @@ export default function ResetPasswordPage() {
               disabled={isSubmitting}
               className="pr-9"
             />
-            <button
-              type="button"
-              aria-label={showPassword ? "Hide password" : "Show password"}
-              onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-            >
-              {showPassword ? (
-                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-            </button>
+            <PasswordVisibility
+              visible={showPassword}
+              controls="new-password confirm-password"
+              onToggle={() => setShowPassword((prev) => !prev)}
+            />
           </div>
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <label
             htmlFor="confirm-password"
-            className="block text-xs font-medium text-foreground"
+            className="block text-body font-medium text-foreground"
           >
             Confirm password
           </label>
           <Input
             id="confirm-password"
+            name="confirmPassword"
+            aria-invalid={invalidField === "confirmPassword" || undefined}
+            aria-describedby={invalidField === "confirmPassword" ? "reset-password-error" : undefined}
             type={showPassword ? "text" : "password"}
             autoComplete="new-password"
             placeholder="Re-enter password"
@@ -135,30 +137,24 @@ export default function ResetPasswordPage() {
         </div>
 
         {errorMessage ? (
-          <p
-            role="alert"
-            className="rounded-[8px] border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
-          >
+          <SectionMessage id="reset-password-error" tone="danger" role="alert">
             {errorMessage}
-          </p>
+          </SectionMessage>
         ) : null}
 
         <Button
           type="submit"
           size="md"
-          disabled={isSubmitting}
-          className="w-full rounded-[8px]"
+          loading={isSubmitting}
+          className="w-full"
         >
-          {isSubmitting ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          ) : null}
           <span>{isSubmitting ? "Saving…" : "Save password"}</span>
         </Button>
 
         <div className="pt-1 text-center">
           <Link
             href="/login"
-            className="text-xs font-medium text-muted-foreground hover:text-foreground"
+            className="text-body font-medium text-link underline-offset-2 hover:underline"
           >
             Return to Sign in
           </Link>

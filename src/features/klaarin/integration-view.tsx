@@ -1,5 +1,8 @@
 "use client";
 
+import { DataTable, TableViewport } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Toast } from "@/components/ui/feedback";
 import React, { useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -12,9 +15,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Search,
   Unplug,
-  X,
 } from "lucide-react";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { useReportingStore } from "@/hooks/use-reporting-store";
@@ -38,7 +39,7 @@ import type {
 } from "@/types/domain";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, NativeSelect } from "@/components/ui/input";
+import { Input, NativeSelect, SearchInput } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -472,41 +473,25 @@ export function KlaarinWorkspace({
   ];
 
   return (
-    <div className="space-y-4">
+    <Tabs
+      value={activeTab}
+      activationMode="manual"
+      onValueChange={(value) => {
+        const tab = tabs.find((item) => item.id === value);
+        if (tab) setActiveTab(tab.id);
+      }}
+      className="space-y-4"
+    >
       {syncToast ? (
-        <div
-          role={syncToast.kind === "error" ? "alert" : "status"}
-          className={cn(
-            "fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-[8px] border bg-surface px-3.5 py-2.5 text-xs shadow-md transition-opacity duration-150 motion-reduce:transition-none",
-            syncToast.kind === "error"
-              ? "border-error/40 text-error"
-              : "border-border text-foreground",
-          )}
-        >
-          {syncToast.kind === "error" ? (
-            <AlertCircle className="size-4 shrink-0 text-error" aria-hidden="true" />
-          ) : (
-            <CheckCircle2
-              className="size-4 shrink-0 text-success"
-              aria-hidden="true"
-            />
-          )}
-          <span className="flex-1">{syncToast.text}</span>
-          <button
-            type="button"
-            aria-label="Dismiss notification"
-            onClick={() => setSyncToast(null)}
-            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-          >
-            <X className="size-3.5" aria-hidden="true" />
-          </button>
-        </div>
+        <Toast tone={syncToast.kind === "error" ? "danger" : "success"} onDismiss={() => setSyncToast(null)}>
+          {syncToast.text}
+        </Toast>
       ) : null}
 
       {/* Klaarin Workspace Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold text-foreground">
+          <h2 className="text-subsection font-semibold text-foreground">
             Klaarin Workspace
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -554,65 +539,31 @@ export function KlaarinWorkspace({
         </div>
       ) : null}
 
-      {/* Underline Contextual Tabs */}
-      <div
-        role="tablist"
-        aria-label="Klaarin workspace sections"
-        className="flex items-center gap-5 overflow-x-auto border-b border-border"
-      >
-        {tabs.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(
-                "relative inline-flex shrink-0 items-center gap-1.5 border-b-2 pb-2.5 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-                isActive
-                  ? "border-primary font-medium text-foreground"
-                  : "border-transparent font-normal text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <span>{tab.label}</span>
-              {tab.count !== undefined ? (
-                <span
-                  className={cn(
-                    "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[11px] font-medium tabular-nums",
-                    isActive
-                      ? "bg-primary/12 text-primary"
-                      : "bg-warning/15 text-warning",
-                  )}
-                >
-                  {tab.count}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
-
+      <TabsList aria-label="Klaarin workspace sections" className="flex-wrap gap-y-0">
+        {tabs.map((tab) => (
+          <TabsTrigger key={tab.id} value={tab.id} className="gap-2">
+            {tab.label}
+            {tab.count !== undefined ? (
+              <span className="rounded-compact bg-status-warning-surface px-1.5 text-support text-status-warning-foreground tabular-nums">
+                {tab.count}
+              </span>
+            ) : null}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      <TabsContent value={activeTab}>
       {/* Tab 1: Projects */}
       {activeTab === "projects" ? (
         <Card className="min-w-0 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <div className="relative w-full sm:w-[240px]">
-                <Search
-                  className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <Input
-                  type="search"
-                  aria-label="Search projects"
-                  value={projectSearch}
-                  onChange={(e) => setProjectSearch(e.target.value)}
-                  placeholder="Search projects…"
-                  className="h-[34px] rounded-[7px] pl-8 text-[12.5px]"
-                />
-              </div>
+              <SearchInput
+                aria-label="Search projects"
+                value={projectSearch}
+                onChange={(e) => setProjectSearch(e.target.value)}
+                placeholder="Search projects…"
+                className="w-full sm:w-60"
+              />
               <NativeSelect
                 aria-label="Filter by connection mode"
                 value={modeFilter}
@@ -646,8 +597,8 @@ export function KlaarinWorkspace({
             </div>
           </div>
 
-          <div data-lenis-prevent-horizontal className="overflow-x-auto">
-            <table className="w-full min-w-[44rem] border-collapse text-[13px]">
+          <TableViewport label="Klaarin connections scroll area">
+            <DataTable caption="Klaarin project connections" className="min-w-[44rem]">
               <thead>
                 <tr className="h-[36px] border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
                   <th className="px-3.5 text-left font-medium">
@@ -864,8 +815,8 @@ export function KlaarinWorkspace({
                   </tr>
                 )}
               </tbody>
-            </table>
-          </div>
+            </DataTable>
+          </TableViewport>
         </Card>
       ) : null}
 
@@ -894,8 +845,8 @@ export function KlaarinWorkspace({
               </Button>
             ) : null}
           </CardHeader>
-          <div data-lenis-prevent-horizontal className="overflow-x-auto">
-            <table className="w-full min-w-[38rem] border-collapse text-[13px]">
+          <TableViewport label="Klaarin rules scroll area">
+            <DataTable caption="Klaarin mapping rules" className="min-w-[38rem]">
               <thead>
                 <tr className="h-[36px] border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
                   <th className="px-4 text-left font-medium">Project</th>
@@ -948,8 +899,8 @@ export function KlaarinWorkspace({
                   </tr>
                 )}
               </tbody>
-            </table>
-          </div>
+            </DataTable>
+          </TableViewport>
         </Card>
       ) : null}
 
@@ -1061,8 +1012,8 @@ export function KlaarinWorkspace({
               Mock history
             </span>
           </CardHeader>
-          <div data-lenis-prevent-horizontal className="overflow-x-auto">
-            <table className="w-full min-w-[42rem] border-collapse text-[13px]">
+          <TableViewport label="Klaarin sync history scroll area">
+            <DataTable caption="Klaarin synchronization runs" className="min-w-[42rem]">
               <thead>
                 <tr className="h-[36px] border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
                   <th className="w-8 pl-3 pr-1" />
@@ -1188,8 +1139,8 @@ export function KlaarinWorkspace({
                   </tr>
                 )}
               </tbody>
-            </table>
-          </div>
+            </DataTable>
+          </TableViewport>
         </Card>
       ) : null}
 
@@ -1390,6 +1341,8 @@ export function KlaarinWorkspace({
           </Card>
         </div>
       ) : null}
+
+      </TabsContent>
 
       {/* Add / Edit Project Mapping Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -1815,7 +1768,7 @@ export function KlaarinWorkspace({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   );
 }
 

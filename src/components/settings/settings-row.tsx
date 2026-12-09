@@ -27,21 +27,21 @@ export function SettingsRow({
 
   return (
     <div
+      data-disabled={disabled || undefined}
       className={cn(
-        "flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6",
-        disabled && "opacity-60",
+        "flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6",
         className,
       )}
     >
       <div className="min-w-0 flex-1 space-y-0.5">
         <LabelTag
           {...(htmlFor ? { htmlFor } : {})}
-          className="block text-[14px] font-medium leading-snug text-foreground"
+          className="block text-body font-medium text-foreground"
         >
           {label}
         </LabelTag>
         {description ? (
-          <p className="text-[13px] font-normal leading-relaxed text-muted-foreground">
+          <p className="text-table text-muted-foreground">
             {description}
           </p>
         ) : null}
@@ -75,11 +75,11 @@ export function SettingsSectionHeader({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0">
-        <h2 className="text-[16px] font-semibold leading-snug text-foreground">
+        <h2 className="text-subsection font-semibold text-foreground">
           {title}
         </h2>
         {description ? (
-          <p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p>
+          <p className="mt-0.5 text-table text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
@@ -89,38 +89,19 @@ export function SettingsSectionHeader({
 
 type ThemeOption = "light" | "dark" | "system";
 
-function LightPreviewSurface() {
+function ThemePreviewSurface({ theme }: { theme: Exclude<ThemeOption, "system"> }) {
   return (
-    <div className="flex h-full w-full overflow-hidden rounded-[6px] border border-[#e5e5e5] bg-[#fafafa]">
-      <div className="flex w-7 shrink-0 flex-col gap-1.5 border-r border-[#e5e5e5] bg-white p-1.5">
-        <span className="h-2.5 w-2.5 rounded-[3px] bg-[#ef4444]" />
-        <span className="h-1 w-full rounded-full bg-[#e5e5e5]" />
-        <span className="h-1 w-3/4 rounded-full bg-[#e5e5e5]" />
+    <div data-preview-theme={theme} className="flex size-full overflow-hidden rounded-control border border-border bg-background">
+      <div className="flex w-7 shrink-0 flex-col gap-1.5 border-r border-border bg-sidebar p-1.5">
+        <span className="size-2.5 rounded-compact bg-brand" />
+        <span className="h-1 w-full rounded-full bg-border" />
+        <span className="h-1 w-3/4 rounded-full bg-border" />
       </div>
       <div className="flex flex-1 flex-col gap-1.5 p-2">
-        <div className="h-2 w-1/2 rounded-full bg-[#171717]/80" />
-        <div className="flex-1 rounded-[4px] border border-[#e5e5e5] bg-white p-1.5">
-          <div className="h-1.5 w-2/3 rounded-full bg-[#d4d4d4]" />
-          <div className="mt-1 h-1.5 w-1/2 rounded-full bg-[#e5e5e5]" />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function DarkPreviewSurface() {
-  return (
-    <div className="flex h-full w-full overflow-hidden rounded-[6px] border border-[#2e2e2e] bg-[#121212]">
-      <div className="flex w-7 shrink-0 flex-col gap-1.5 border-r border-[#2e2e2e] bg-[#171717] p-1.5">
-        <span className="h-2.5 w-2.5 rounded-[3px] bg-[#ef4444]" />
-        <span className="h-1 w-full rounded-full bg-[#2e2e2e]" />
-        <span className="h-1 w-3/4 rounded-full bg-[#2e2e2e]" />
-      </div>
-      <div className="flex flex-1 flex-col gap-1.5 p-2">
-        <div className="h-2 w-1/2 rounded-full bg-[#fafafa]/80" />
-        <div className="flex-1 rounded-[4px] border border-[#2e2e2e] bg-[#1c1c1c] p-1.5">
-          <div className="h-1.5 w-2/3 rounded-full bg-[#404040]" />
-          <div className="mt-1 h-1.5 w-1/2 rounded-full bg-[#2e2e2e]" />
+        <div className="h-2 w-1/2 rounded-full bg-text-secondary" />
+        <div className="flex-1 rounded-compact border border-border bg-card p-1.5">
+          <div className="h-1.5 w-2/3 rounded-full bg-border-strong" />
+          <div className="mt-1 h-1.5 w-1/2 rounded-full bg-border" />
         </div>
       </div>
     </div>
@@ -141,67 +122,47 @@ export function ThemePreviewSelector({
   ];
 
   return (
-    <div
-      role="radiogroup"
-      aria-label="Theme preference"
-      className="grid grid-cols-1 gap-3 sm:grid-cols-3"
-    >
-      {options.map((opt) => {
-        const selected = value === opt.id;
-        return (
-          <button
-            key={opt.id}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => onChange(opt.id)}
-            className={cn(
-              "group flex flex-col rounded-[8px] border p-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-              selected
-                ? "border-primary bg-primary/[0.03] ring-1 ring-primary/30 dark:bg-primary/[0.06]"
-                : "border-border bg-surface hover:border-border-strong hover:bg-muted/35",
-            )}
-          >
-            <div className="h-20 w-full overflow-hidden rounded-[6px]">
-              {opt.id === "light" ? (
-                <LightPreviewSurface />
-              ) : opt.id === "dark" ? (
-                <DarkPreviewSurface />
-              ) : (
-                <div className="grid h-full w-full grid-cols-2 overflow-hidden rounded-[6px] border border-border">
-                  <div className="overflow-hidden">
-                    <LightPreviewSurface />
-                  </div>
-                  <div className="overflow-hidden">
-                    <DarkPreviewSurface />
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="mt-2.5 flex items-center justify-between gap-2">
-              <div>
-                <div className="text-[13px] font-medium text-foreground">
-                  {opt.label}
-                </div>
-                <div className="text-[11.5px] text-muted-foreground">
-                  {opt.description}
-                </div>
-              </div>
-              <span
-                className={cn(
-                  "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
-                  selected
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-surface",
-                )}
-                aria-hidden="true"
-              >
-                {selected ? <Check className="size-2.5" /> : null}
+    <fieldset>
+      <legend className="sr-only">Theme preference</legend>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {options.map((option) => (
+          <label key={option.id} className="relative min-w-0 cursor-pointer">
+            <input
+              type="radio"
+              name="theme"
+              value={option.id}
+              checked={value === option.id}
+              onChange={() => onChange(option.id)}
+              className="peer sr-only"
+            />
+            <span className="flex h-full flex-col rounded-panel border border-border bg-card p-2.5 transition-colors duration-(--motion-control) hover:bg-muted peer-checked:border-link peer-checked:bg-status-info-surface peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring">
+              <span aria-hidden="true" className="block h-20 w-full">
+                {option.id === "system" ? (
+                  <span className="grid size-full grid-cols-2 gap-px">
+                    <ThemePreviewSurface theme="light" />
+                    <ThemePreviewSurface theme="dark" />
+                  </span>
+                ) : <ThemePreviewSurface theme={option.id} />}
               </span>
-            </div>
-          </button>
-        );
-      })}
-    </div>
+              <span className="mt-2 flex items-center justify-between gap-2">
+                <span>
+                  <span className="block text-body font-medium text-foreground">{option.label}</span>
+                  <span className="block text-support text-muted-foreground">{option.description}</span>
+                </span>
+                <span
+                  className={cn(
+                    "inline-flex size-4 shrink-0 items-center justify-center rounded-full border",
+                    value === option.id ? "border-link bg-link text-background" : "border-input",
+                  )}
+                  aria-hidden="true"
+                >
+                  {value === option.id ? <Check className="size-2.5" /> : null}
+                </span>
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }

@@ -1,10 +1,8 @@
 "use client";
 
 import {
-  AlertCircle,
   Bell,
   Check,
-  CheckCircle2,
   ClipboardCopy,
   ClipboardPaste,
   Columns3,
@@ -12,7 +10,6 @@ import {
   Percent,
   Plus,
   Send,
-  X,
 } from "lucide-react";
 import {
   useCallback,
@@ -24,6 +21,7 @@ import {
 } from "react";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { SectionMessage, Skeleton, Toast } from "@/components/ui/feedback";
 import { Card } from "@/components/ui/card";
 import {
   DropdownMenu,
@@ -51,7 +49,6 @@ import {
   calculatePushReport,
   CTR_DESCRIPTION,
 } from "@/lib/calculations/push-notification-report";
-import { cn } from "@/lib/utils/cn";
 import {
   FIELDS,
   LABELS,
@@ -299,36 +296,9 @@ function PeriodReport({
   return (
     <div className="w-full min-w-0 space-y-5">
       {toast ? (
-        <div
-          role={toast.kind === "error" ? "alert" : "status"}
-          className={cn(
-            "fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-[8px] border bg-surface px-3.5 py-2.5 text-xs shadow-md transition-opacity duration-150 motion-reduce:transition-none",
-            toast.kind === "error"
-              ? "border-error/40 text-error"
-              : "border-border text-foreground",
-          )}
-        >
-          {toast.kind === "error" ? (
-            <AlertCircle
-              className="size-4 shrink-0 text-error"
-              aria-hidden="true"
-            />
-          ) : (
-            <CheckCircle2
-              className="size-4 shrink-0 text-success"
-              aria-hidden="true"
-            />
-          )}
-          <span className="flex-1">{toast.text}</span>
-          <button
-            type="button"
-            aria-label="Dismiss notification"
-            onClick={() => setToast(null)}
-            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-          >
-            <X className="size-3.5" aria-hidden="true" />
-          </button>
-        </div>
+        <Toast tone={toast.kind === "error" ? "danger" : "success"} onDismiss={() => setToast(null)}>
+          {toast.text}
+        </Toast>
       ) : null}
 
       {/* Unified Page Header */}
@@ -341,7 +311,7 @@ function PeriodReport({
               <Button
                 variant="outline"
                 size="sm"
-                className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+                className="gap-1.5"
                 disabled={!edit}
                 onClick={addRow}
               >
@@ -350,7 +320,7 @@ function PeriodReport({
               </Button>
               <Button
                 size="sm"
-                className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+                className="gap-1.5"
                 disabled={!edit}
                 onClick={openPasteDialog}
               >
@@ -363,44 +333,31 @@ function PeriodReport({
       />
 
       {status.error ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-error/30 bg-error/5 px-3.5 py-2 text-xs text-error"
-        >
-          <span>{status.error}</span>
-          <Button
-            variant="outline"
-            size="xs"
-            onClick={() => {
-              if (status.conflict) setConfirmReload(true);
-              else if (status.phase === "load-error") reload();
-              else write(rows);
-            }}
-          >
-            {status.conflict ? "Load latest" : "Retry"}
-          </Button>
-        </div>
+        <SectionMessage tone="danger" role="alert">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{status.error}</span>
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => {
+                if (status.conflict) setConfirmReload(true);
+                else if (status.phase === "load-error") reload();
+                else write(rows);
+              }}
+            >
+              {status.conflict ? "Load latest" : "Retry"}
+            </Button>
+          </div>
+        </SectionMessage>
       ) : null}
 
       {!loaded ? (
-        <div className="space-y-4">
+        <div className="space-y-4" role="status">
+          <span className="sr-only">Loading notification report…</span>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {[0, 1, 2, 3].map((slot) => (
-              <div
-                key={slot}
-                className="h-[92px] rounded-[10px] border border-border bg-surface p-3.5 motion-safe:animate-pulse"
-              >
-                <div className="h-3 w-24 rounded bg-muted" />
-                <div className="mt-4 h-6 w-16 rounded bg-muted" />
-              </div>
-            ))}
+            {[0, 1, 2, 3].map((slot) => <Skeleton key={slot} className="h-24" />)}
           </div>
-          <div
-            role="status"
-            className="h-44 rounded-[10px] border border-border bg-surface p-4 text-xs text-muted-foreground"
-          >
-            Loading notification report…
-          </div>
+          <Skeleton className="h-44" />
         </div>
       ) : (
         <>

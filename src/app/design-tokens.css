@@ -1,0 +1,326 @@
+/* Primitives are raw palette values and dimensions. Use semantic roles in UI. */
+:root {
+  --palette-n-0: #ffffff;
+  --palette-n-50: #fafafa;
+  --palette-n-100: #f4f4f5;
+  --palette-n-150: #e4e4e7;
+  --palette-n-200: #d4d4d8;
+  --palette-n-300: #a1a1aa;
+  --palette-n-400: #71717a;
+  --palette-n-450: #65656f;
+  --palette-n-500: #52525b;
+  --palette-n-550: #484852;
+  --palette-n-600: #3f3f46;
+  --palette-n-650: #34343b;
+  --palette-n-700: #27272a;
+  --palette-n-750: #202024;
+  --palette-n-800: #18181b;
+  --palette-n-900: #09090b;
+  --palette-red-50: #fef2f2;
+  --palette-red-100: #fee2e2;
+  --palette-red-200: #fecaca;
+  --palette-red-300: #fca5a5;
+  --palette-red-500: #ef4444;
+  --palette-red-600: #dc2626;
+  --palette-red-700: #b91c1c;
+  --palette-red-800: #991b1b;
+  --palette-red-850: #63282b;
+  --palette-red-900: #3a2024;
+  --palette-red-950: #301c20;
+  --palette-blue-200: #bfdbfe;
+  --palette-blue-300: #93c5fd;
+  --palette-blue-600: #2563eb;
+  --palette-blue-700: #1d4ed8;
+  --palette-blue-800: #1e40af;
+
+  --palette-success-light-foreground: #166534;
+  --palette-success-light-surface: #f0fdf4;
+  --palette-success-light-border: #bbf7d0;
+  --palette-success-light-icon: #15803d;
+  --palette-success-light-hover: #dcfce7;
+  --palette-success-dark-foreground: #bbf7d0;
+  --palette-success-dark-surface: #142c22;
+  --palette-success-dark-border: #2d6045;
+  --palette-success-dark-icon: #86efac;
+  --palette-success-dark-hover: #1b3a2b;
+
+  --palette-warning-light-foreground: #854d0e;
+  --palette-warning-light-surface: #fffbeb;
+  --palette-warning-light-border: #fde68a;
+  --palette-warning-light-icon: #a16207;
+  --palette-warning-light-hover: #fef3c7;
+  --palette-warning-dark-foreground: #fde68a;
+  --palette-warning-dark-surface: #332719;
+  --palette-warning-dark-border: #76572c;
+  --palette-warning-dark-icon: #fcd34d;
+  --palette-warning-dark-hover: #45331d;
+
+  --palette-danger-light-foreground: #991b1b;
+  --palette-danger-light-surface: #fff1f2;
+  --palette-danger-light-border: #fecdd3;
+  --palette-danger-light-icon: #b91c1c;
+  --palette-danger-light-hover: #ffe4e6;
+  --palette-danger-dark-foreground: #fecdd3;
+  --palette-danger-dark-surface: #3d2029;
+  --palette-danger-dark-border: #844052;
+  --palette-danger-dark-icon: #fda4af;
+  --palette-danger-dark-hover: #502a36;
+
+  --palette-info-light-foreground: #1e40af;
+  --palette-info-light-surface: #eff6ff;
+  --palette-info-light-border: #bfdbfe;
+  --palette-info-light-icon: #1d4ed8;
+  --palette-info-light-hover: #dbeafe;
+  --palette-info-dark-foreground: #bfdbfe;
+  --palette-info-dark-surface: #192941;
+  --palette-info-dark-border: #3c597f;
+  --palette-info-dark-icon: #93c5fd;
+  --palette-info-dark-hover: #213854;
+
+  --palette-neutral-light-foreground: #3f3f46;
+  --palette-neutral-light-surface: #f4f4f5;
+  --palette-neutral-light-border: #d4d4d8;
+  --palette-neutral-light-icon: #52525b;
+  --palette-neutral-light-hover: #e4e4e7;
+  --palette-neutral-dark-foreground: #e4e4e7;
+  --palette-neutral-dark-surface: #27272a;
+  --palette-neutral-dark-border: #52525b;
+  --palette-neutral-dark-icon: #d4d4d8;
+  --palette-neutral-dark-hover: #34343b;
+
+  --palette-discovery-light-foreground: #5b21b6;
+  --palette-discovery-light-surface: #f5f3ff;
+  --palette-discovery-light-border: #ddd6fe;
+  --palette-discovery-light-icon: #6d28d9;
+  --palette-discovery-light-hover: #ede9fe;
+  --palette-discovery-dark-foreground: #ddd6fe;
+  --palette-discovery-dark-surface: #2c2445;
+  --palette-discovery-dark-border: #634d8b;
+  --palette-discovery-dark-icon: #c4b5fd;
+  --palette-discovery-dark-hover: #3a2c58;
+
+  --space-0: 0;
+  --space-2: 0.125rem;
+  --space-4: 0.25rem;
+  --space-6: 0.375rem;
+  --space-8: 0.5rem;
+  --space-12: 0.75rem;
+  --space-16: 1rem;
+  --space-20: 1.25rem;
+  --space-24: 1.5rem;
+  --space-32: 2rem;
+  --space-40: 2.5rem;
+  --space-48: 3rem;
+  --space-64: 4rem;
+  --space-80: 5rem;
+
+  --corner-compact: 0.25rem;
+  --corner-control: 0.375rem;
+  --corner-panel: 0.5rem;
+  --corner-dialog: 0.75rem;
+  --control-compact: 2rem;
+  --control-standard: 2.25rem;
+  --control-large: 2.5rem;
+  --target-min: 1.5rem;
+  --row-standard: 2.5rem;
+  --shell-header: 3.5rem;
+  --sidebar-width: 15.5rem;
+  --sidebar-collapsed: 3.75rem;
+  --page-gutter: var(--space-16);
+  --focus-width: 2px;
+  --focus-offset: 2px;
+  --motion-control: 125ms;
+  --motion-popover: 150ms;
+  --motion-dialog: 180ms;
+  --motion-layout: 200ms;
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Theme-dependent semantic roles and status palettes. */
+:root,
+[data-preview-theme="light"] {
+  color-scheme: light;
+  --background: var(--palette-n-0);
+  --foreground: var(--palette-n-800);
+  --surface: var(--palette-n-50);
+  --surface-raised: var(--palette-n-0);
+  --surface-overlay: var(--palette-n-0);
+  --secondary: var(--palette-n-100);
+  --muted: var(--palette-n-100);
+  --muted-foreground: var(--palette-n-450);
+  --text-secondary: var(--palette-n-500);
+  --text-supporting: var(--palette-n-400);
+  --text-disabled: var(--palette-n-400);
+  --text-inverse: var(--palette-n-0);
+  --hover-surface: var(--palette-n-150);
+  --pressed-surface: var(--palette-n-200);
+  --selected-surface: var(--palette-n-150);
+  --border: var(--palette-n-150);
+  --border-strong: var(--palette-n-200);
+  --input: var(--palette-n-400);
+  --primary-soft: var(--palette-red-200);
+  --primary-pastel: var(--palette-red-100);
+  --primary-subtle: var(--palette-red-50);
+  --primary-deep: var(--palette-red-800);
+  --destructive: var(--palette-red-800);
+  --destructive-hover: var(--palette-red-700);
+  --destructive-pressed: var(--palette-red-800);
+  --ring: var(--palette-blue-600);
+  --link: var(--palette-blue-700);
+  --link-hover: var(--palette-blue-800);
+  --scrim: rgb(9 9 11 / 44%);
+  --overlay-shadow: 0 8px 24px rgb(9 9 11 / 14%), 0 2px 5px rgb(9 9 11 / 8%);
+
+  --status-success-foreground: var(--palette-success-light-foreground);
+  --status-success-surface: var(--palette-success-light-surface);
+  --status-success-border: var(--palette-success-light-border);
+  --status-success-icon: var(--palette-success-light-icon);
+  --status-success-hover: var(--palette-success-light-hover);
+
+  --status-warning-foreground: var(--palette-warning-light-foreground);
+  --status-warning-surface: var(--palette-warning-light-surface);
+  --status-warning-border: var(--palette-warning-light-border);
+  --status-warning-icon: var(--palette-warning-light-icon);
+  --status-warning-hover: var(--palette-warning-light-hover);
+
+  --status-danger-foreground: var(--palette-danger-light-foreground);
+  --status-danger-surface: var(--palette-danger-light-surface);
+  --status-danger-border: var(--palette-danger-light-border);
+  --status-danger-icon: var(--palette-danger-light-icon);
+  --status-danger-hover: var(--palette-danger-light-hover);
+
+  --status-info-foreground: var(--palette-info-light-foreground);
+  --status-info-surface: var(--palette-info-light-surface);
+  --status-info-border: var(--palette-info-light-border);
+  --status-info-icon: var(--palette-info-light-icon);
+  --status-info-hover: var(--palette-info-light-hover);
+
+  --status-neutral-foreground: var(--palette-neutral-light-foreground);
+  --status-neutral-surface: var(--palette-neutral-light-surface);
+  --status-neutral-border: var(--palette-neutral-light-border);
+  --status-neutral-icon: var(--palette-neutral-light-icon);
+  --status-neutral-hover: var(--palette-neutral-light-hover);
+
+  --status-discovery-foreground: var(--palette-discovery-light-foreground);
+  --status-discovery-surface: var(--palette-discovery-light-surface);
+  --status-discovery-border: var(--palette-discovery-light-border);
+  --status-discovery-icon: var(--palette-discovery-light-icon);
+  --status-discovery-hover: var(--palette-discovery-light-hover);
+}
+
+.dark,
+[data-preview-theme="dark"] {
+  color-scheme: dark;
+  --background: var(--palette-n-800);
+  --foreground: var(--palette-n-50);
+  --surface: var(--palette-n-750);
+  --surface-raised: var(--palette-n-700);
+  --surface-overlay: var(--palette-n-700);
+  --secondary: var(--palette-n-700);
+  --muted: var(--palette-n-700);
+  --muted-foreground: var(--palette-n-300);
+  --text-secondary: var(--palette-n-200);
+  --text-supporting: var(--palette-n-300);
+  --text-disabled: var(--palette-n-400);
+  --text-inverse: var(--palette-n-900);
+  --hover-surface: var(--palette-n-650);
+  --pressed-surface: var(--palette-n-550);
+  --selected-surface: var(--palette-n-650);
+  --border: var(--palette-n-600);
+  --border-strong: var(--palette-n-500);
+  --input: var(--palette-n-400);
+  --primary-soft: var(--palette-red-850);
+  --primary-pastel: var(--palette-red-900);
+  --primary-subtle: var(--palette-red-950);
+  --primary-deep: var(--palette-red-300);
+  --destructive: var(--palette-red-800);
+  --destructive-hover: var(--palette-red-700);
+  --destructive-pressed: var(--palette-red-800);
+  --ring: var(--palette-blue-300);
+  --link: var(--palette-blue-300);
+  --link-hover: var(--palette-blue-200);
+  --scrim: rgb(9 9 11 / 70%);
+  --overlay-shadow: 0 8px 24px rgb(0 0 0 / 42%), 0 2px 6px rgb(0 0 0 / 24%);
+
+  --status-success-foreground: var(--palette-success-dark-foreground);
+  --status-success-surface: var(--palette-success-dark-surface);
+  --status-success-border: var(--palette-success-dark-border);
+  --status-success-icon: var(--palette-success-dark-icon);
+  --status-success-hover: var(--palette-success-dark-hover);
+
+  --status-warning-foreground: var(--palette-warning-dark-foreground);
+  --status-warning-surface: var(--palette-warning-dark-surface);
+  --status-warning-border: var(--palette-warning-dark-border);
+  --status-warning-icon: var(--palette-warning-dark-icon);
+  --status-warning-hover: var(--palette-warning-dark-hover);
+
+  --status-danger-foreground: var(--palette-danger-dark-foreground);
+  --status-danger-surface: var(--palette-danger-dark-surface);
+  --status-danger-border: var(--palette-danger-dark-border);
+  --status-danger-icon: var(--palette-danger-dark-icon);
+  --status-danger-hover: var(--palette-danger-dark-hover);
+
+  --status-info-foreground: var(--palette-info-dark-foreground);
+  --status-info-surface: var(--palette-info-dark-surface);
+  --status-info-border: var(--palette-info-dark-border);
+  --status-info-icon: var(--palette-info-dark-icon);
+  --status-info-hover: var(--palette-info-dark-hover);
+
+  --status-neutral-foreground: var(--palette-neutral-dark-foreground);
+  --status-neutral-surface: var(--palette-neutral-dark-surface);
+  --status-neutral-border: var(--palette-neutral-dark-border);
+  --status-neutral-icon: var(--palette-neutral-dark-icon);
+  --status-neutral-hover: var(--palette-neutral-dark-hover);
+
+  --status-discovery-foreground: var(--palette-discovery-dark-foreground);
+  --status-discovery-surface: var(--palette-discovery-dark-surface);
+  --status-discovery-border: var(--palette-discovery-dark-border);
+  --status-discovery-icon: var(--palette-discovery-dark-icon);
+  --status-discovery-hover: var(--palette-discovery-dark-hover);
+}
+
+/* Shared aliases and component roles resolve against the active theme. */
+:root,
+.dark,
+[data-preview-theme] {
+  --card: var(--surface-raised);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface-overlay);
+  --popover-foreground: var(--foreground);
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: var(--selected-surface);
+  --sidebar-accent-foreground: var(--foreground);
+  --secondary-foreground: var(--foreground);
+  --brand: var(--palette-red-500);
+  --brand-ink: var(--palette-n-900);
+  --primary: var(--palette-red-600);
+  --primary-hover: var(--palette-red-700);
+  --primary-pressed: var(--palette-red-700);
+  --primary-foreground: var(--palette-n-0);
+  --accent: var(--selected-surface);
+  --accent-foreground: var(--foreground);
+  --destructive-foreground: var(--palette-n-0);
+  --success: var(--status-success-foreground);
+  --warning: var(--status-warning-foreground);
+  --error: var(--status-danger-foreground);
+  --info: var(--status-info-foreground);
+  --icon: var(--text-secondary);
+  --table-header: var(--surface);
+  --table-row-hover: var(--muted);
+  --field-surface: var(--background);
+  --field-border: var(--input);
+  --navigation-indicator: var(--brand);
+  --dialog-surface: var(--surface-overlay);
+  --tooltip-surface: var(--foreground);
+  --tooltip-text: var(--background);
+  --checkbox-accent: var(--link);
+}
+
+@media (min-width: 48rem) {
+  :root { --page-gutter: var(--space-24); }
+}
+
+@media (min-width: 80rem) {
+  :root { --page-gutter: var(--space-32); }
+}

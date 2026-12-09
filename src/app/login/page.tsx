@@ -3,10 +3,11 @@
 import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { z } from "zod";
-import { AuthShell } from "@/components/auth/auth-shell";
+import { AuthHeading, AuthShell } from "@/components/auth/auth-shell";
+import { PasswordVisibility } from "@/components/auth/password-visibility";
 import { Button } from "@/components/ui/button";
+import { SectionMessage } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -36,6 +37,7 @@ function LoginForm() {
     return Boolean(window.localStorage.getItem(REMEMBER_EMAIL_KEY));
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [invalidField, setInvalidField] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(() => {
     if (errorParam === "deactivated") {
       return "This account has been deactivated. Contact an Administrator.";
@@ -46,12 +48,18 @@ function LoginForm() {
     return null;
   });
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMessage(null);
+    setInvalidField(null);
 
     const parsed = loginSchema.safeParse({ email, password });
     if (!parsed.success) {
+      const field = parsed.error.issues[0]?.path[0];
+      if (typeof field === "string") {
+        setInvalidField(field);
+        (e.currentTarget.elements.namedItem(field) as HTMLInputElement | null)?.focus();
+      }
       setErrorMessage(
         parsed.error.issues[0]?.message ?? "Check your email and password."
       );
@@ -103,36 +111,35 @@ function LoginForm() {
 
   return (
     <AuthShell>
-      <div className="mb-4">
-        <h1 className="text-base font-semibold tracking-tight text-foreground">
-          Welcome back
-        </h1>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Sign in to your account to access FynFlow.
-        </p>
-      </div>
+      <AuthHeading title="Welcome back">
+        Sign in to your account to access FynFlow.
+      </AuthHeading>
 
       {!boundary.configured ? (
-        <div className="mb-4 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+        <SectionMessage tone="warning" className="mb-4">
           Supabase credentials are not configured yet. Local demo workspace
           remains accessible at{" "}
           <Link href="/overview" className="font-semibold underline">
             Dashboard
           </Link>
           .
-        </div>
+        </SectionMessage>
       ) : null}
 
-      <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
-        <div className="space-y-1">
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <div className="space-y-1.5">
           <label
             htmlFor="login-email"
-            className="block text-xs font-medium text-foreground"
+            className="block text-body font-medium text-foreground"
           >
             Email address
           </label>
           <Input
             id="login-email"
+            name="email"
+            aria-invalid={invalidField === "email" || undefined}
+            aria-describedby={invalidField === "email" ? "login-error" : undefined}
+            spellCheck={false}
             type="email"
             autoComplete="email"
             placeholder="name@company.com"
@@ -142,17 +149,17 @@ function LoginForm() {
           />
         </div>
 
-        <div className="space-y-1">
-          <div className="flex items-center justify-between">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-1">
             <label
               htmlFor="login-password"
-              className="block text-xs font-medium text-foreground"
+              className="block text-body font-medium text-foreground"
             >
               Password
             </label>
             <Link
               href="/forgot-password"
-              className="text-[11px] font-medium text-primary hover:underline"
+              className="text-support font-medium text-link underline-offset-2 hover:underline"
             >
               Forgot password?
             </Link>
@@ -160,6 +167,9 @@ function LoginForm() {
           <div className="relative">
             <Input
               id="login-password"
+              name="password"
+              aria-invalid={invalidField === "password" || undefined}
+              aria-describedby={invalidField === "password" ? "login-error" : undefined}
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
               placeholder="••••••••"
@@ -168,49 +178,37 @@ function LoginForm() {
               disabled={isSubmitting}
               className="pr-9"
             />
-            <button
-              type="button"
-              aria-label={showPassword ? "Hide password" : "Show password"}
-              onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-            >
-              {showPassword ? (
-                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-            </button>
+            <PasswordVisibility
+              visible={showPassword}
+              controls="login-password"
+              onToggle={() => setShowPassword((prev) => !prev)}
+            />
           </div>
         </div>
 
-        <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+        <label className="flex min-h-target cursor-pointer items-center gap-2 text-body text-text-secondary select-none">
           <input
             type="checkbox"
+            name="rememberEmail"
             checked={rememberMe}
             onChange={(e) => setRememberMe(e.target.checked)}
-            className="h-3.5 w-3.5 rounded border-border accent-primary"
+            className="size-4 rounded-compact"
           />
           <span>Remember me</span>
         </label>
 
         {errorMessage ? (
-          <p
-            role="alert"
-            className="rounded-[8px] border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
-          >
+          <SectionMessage id="login-error" tone="danger" role="alert">
             {errorMessage}
-          </p>
+          </SectionMessage>
         ) : null}
 
         <Button
           type="submit"
           size="md"
-          disabled={isSubmitting}
-          className="w-full rounded-[8px]"
+          loading={isSubmitting}
+          className="w-full"
         >
-          {isSubmitting ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          ) : null}
           <span>{isSubmitting ? "Signing in…" : "Sign in"}</span>
         </Button>
       </form>
@@ -223,7 +221,7 @@ export default function LoginPage() {
     <Suspense
       fallback={
         <AuthShell>
-          <div className="py-6 text-center text-xs text-muted-foreground">
+          <div role="status" className="py-6 text-center text-body text-muted-foreground">
             Loading…
           </div>
         </AuthShell>

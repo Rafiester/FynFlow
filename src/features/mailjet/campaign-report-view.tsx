@@ -19,7 +19,6 @@ import {
   RefreshCw,
   Search,
   Send,
-  X,
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -34,7 +33,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/controls";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/input";
+import { SectionMessage, Toast } from "@/components/ui/feedback";
+import { DataTable, TableViewport } from "@/components/ui/table";
 import {
   ReportEmptyState,
   ReportMonthPicker,
@@ -312,33 +313,9 @@ export function CampaignReportView({
       : null;
 
   const toastBanner = activeToast ? (
-    <div
-      role={activeToast.kind === "error" ? "alert" : "status"}
-      className={cn(
-        "fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-[8px] border bg-surface px-3.5 py-2.5 text-xs shadow-md transition-opacity duration-150 motion-reduce:transition-none",
-        activeToast.kind === "error"
-          ? "border-error/40 text-error"
-          : "border-border text-foreground",
-      )}
-    >
-      {activeToast.kind === "error" ? (
-        <AlertCircle className="size-4 shrink-0 text-error" aria-hidden="true" />
-      ) : (
-        <CheckCircle2
-          className="size-4 shrink-0 text-success"
-          aria-hidden="true"
-        />
-      )}
-      <span className="flex-1">{activeToast.text}</span>
-      <button
-        type="button"
-        aria-label="Dismiss notification"
-        onClick={activeToast.dismiss}
-        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-      >
-        <X className="size-3.5" aria-hidden="true" />
-      </button>
-    </div>
+    <Toast tone={activeToast.kind === "error" ? "danger" : "success"} onDismiss={activeToast.dismiss}>
+      {activeToast.text}
+    </Toast>
   ) : null;
 
   if (active) {
@@ -406,7 +383,7 @@ export function CampaignReportView({
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <h2 className="text-[22px] font-semibold leading-tight tracking-tight text-foreground wrap-anywhere">
+              <h2 className="text-section font-semibold text-foreground wrap-anywhere">
                 {title(active)}
               </h2>
               {active.subject && active.subject !== title(active) ? (
@@ -423,7 +400,7 @@ export function CampaignReportView({
               <Button
                 variant="outline"
                 size="sm"
-                className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+                className="gap-1.5"
                 disabled={reportExport.open}
                 onClick={() => void reportExport.start("preview", [active])}
               >
@@ -434,7 +411,7 @@ export function CampaignReportView({
                 <DropdownMenuTrigger asChild>
                   <Button
                     size="sm"
-                    className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+                    className="gap-1.5"
                     disabled={reportExport.open}
                   >
                     <Download className="size-[15px]" aria-hidden="true" />
@@ -482,7 +459,7 @@ export function CampaignReportView({
             return (
               <div
                 key={kpi.label}
-                className="flex min-h-[92px] flex-col justify-between gap-1 rounded-[10px] border border-border bg-surface p-3.5"
+                className="flex min-h-[92px] flex-col justify-between gap-1 rounded-panel border border-border bg-card p-3.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">
@@ -545,7 +522,7 @@ export function CampaignReportView({
               <Button
                 variant="outline"
                 size="sm"
-                className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+                className="gap-1.5"
                 disabled={preparing || Boolean(busy)}
                 onClick={() => void preparePreviews()}
               >
@@ -562,7 +539,7 @@ export function CampaignReportView({
             {canSync && status && hasKeys ? (
               <Button
                 size="sm"
-                className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+                className="gap-1.5"
                 disabled={Boolean(
                   busy ||
                   reportExport.open ||
@@ -597,12 +574,10 @@ export function CampaignReportView({
       />
 
       {status && !status.encryptionReady ? (
-        <p className="text-xs text-muted-foreground">
-          A server encryption key is required to sync Mailjet.
-        </p>
+        <SectionMessage tone="warning">A server encryption key is required to sync Mailjet.</SectionMessage>
       ) : null}
       {error || query.error ? (
-        <p role="alert" className="text-xs text-error">
+        <SectionMessage tone="danger" role="alert">
           {error || query.error?.message}
           {query.error ? (
             <Button
@@ -613,25 +588,18 @@ export function CampaignReportView({
               Retry
             </Button>
           ) : null}
-        </p>
+        </SectionMessage>
       ) : null}
       {message ? (
-        <p role="status" className="text-xs text-foreground">
-          {message}
-        </p>
+        <SectionMessage tone="success" role="status">{message}</SectionMessage>
       ) : null}
 
       <Card className="min-w-0 overflow-hidden">
         {/* Integrated Filter & Selection Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-[260px]">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                type="search"
+            <div className="w-full sm:w-64">
+              <SearchInput
                 aria-label="Search campaigns"
                 value={search}
                 maxLength={200}
@@ -640,7 +608,6 @@ export function CampaignReportView({
                   setPage(1);
                 }}
                 placeholder="Search campaigns…"
-                className="h-[34px] rounded-[7px] pl-8 text-[12.5px]"
               />
             </div>
 
@@ -700,17 +667,14 @@ export function CampaignReportView({
 
         {campaigns.length ? (
           <>
-            <div className="overflow-x-auto" data-lenis-prevent>
-              <table
-                aria-label="Mailjet campaigns"
-                className="w-full min-w-[46rem] text-[13px]"
-              >
+            <TableViewport label="Campaign table scroll area">
+              <DataTable caption="Mailjet campaigns" className="min-w-[46rem]">
                 <thead>
-                  <tr className="h-[36px] border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
+                  <tr className="h-row border-b border-border bg-table-header text-table font-medium text-text-secondary">
                     <th scope="col" className="w-10 px-3 text-center">
                       <input
                         type="checkbox"
-                        className="size-3.5 align-middle accent-primary"
+                        className="size-4 align-middle"
                         aria-label="Select All filtered campaigns"
                         checked={allFiltered}
                         onChange={(event) =>
@@ -750,10 +714,10 @@ export function CampaignReportView({
                         key={campaign.id}
                         onClick={() => openCampaign(campaign.id)}
                         className={cn(
-                          "group h-10 cursor-pointer transition-colors duration-150",
+                          "group h-row cursor-pointer transition-colors duration-(--motion-control)",
                           isChecked
-                            ? "bg-primary-subtle hover:bg-primary-pastel/60"
-                            : "hover:bg-muted/40",
+                            ? "bg-selected-surface hover:bg-hover-surface"
+                            : "hover:bg-table-row-hover",
                         )}
                       >
                         <td
@@ -762,7 +726,7 @@ export function CampaignReportView({
                         >
                           <input
                             type="checkbox"
-                            className="size-3.5 align-middle accent-primary"
+                            className="size-4 align-middle"
                             aria-label={`Select ${title(campaign)}`}
                             checked={isChecked}
                             onChange={(event) =>
@@ -827,9 +791,9 @@ export function CampaignReportView({
                     );
                   })}
                 </tbody>
-              </table>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3.5 py-2 text-xs text-muted-foreground tabular-nums">
+              </DataTable>
+            </TableViewport>
+            <nav aria-label="Campaign pagination" className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-support text-muted-foreground tabular-nums">
               <span>
                 Showing {numbers.format(rangeStart)}–{numbers.format(rangeEnd)}{" "}
                 of {numbers.format(campaigns.length)}{" "}
@@ -862,7 +826,7 @@ export function CampaignReportView({
                   </Button>
                 </div>
               ) : null}
-            </div>
+            </nav>
           </>
         ) : query.isPending ? (
           <div role="status" aria-label="Loading campaigns" className="space-y-2 p-4">
@@ -987,12 +951,9 @@ function CampaignDetails({ campaign }: { campaign: SavedMailjetCampaign }) {
         </DropdownMenu>
       </CardHeader>
       <CardContent className="space-y-3 p-4">
-        <table
-          aria-label="Campaign statistics"
-          className="w-full text-[12.5px]"
-        >
+        <DataTable caption="Campaign statistics">
           <thead>
-            <tr className="border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
+            <tr className="border-b border-border text-support text-text-secondary">
               <th scope="col" className="py-2 pr-2 text-left font-medium">
                 Metric
               </th>
@@ -1033,7 +994,7 @@ function CampaignDetails({ campaign }: { campaign: SavedMailjetCampaign }) {
               ),
             )}
           </tbody>
-        </table>
+        </DataTable>
         <div className="space-y-1 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
           <p className="leading-relaxed">
             Opens and clicks count messages. A dash indicates unavailable data,

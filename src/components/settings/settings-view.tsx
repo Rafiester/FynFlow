@@ -1,12 +1,13 @@
 "use client";
 
+import { DataTable } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SectionMessage, Toast } from "@/components/ui/feedback";
 import React, { useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  AlertCircle,
   Archive,
   ArchiveRestore,
-  CheckCircle2,
   ChevronDown,
   Download,
   Eye,
@@ -18,7 +19,6 @@ import {
   Search,
   Trash2,
   Upload,
-  X,
 } from "lucide-react";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { useReportingStore } from "@/hooks/use-reporting-store";
@@ -542,50 +542,33 @@ export function SettingsView() {
       : "Connected workspace";
 
   const readOnlyNotice = !isAdmin ? (
-    <p className="rounded-[8px] border border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
+    <SectionMessage>
       Workspace settings are managed by Administrators. You can customize your
       personal interface preferences in the Appearance tab.
-    </p>
+    </SectionMessage>
   ) : null;
 
   return (
-    <div className="w-full min-w-0 space-y-5">
+    <Tabs
+      value={activeTab}
+      activationMode="manual"
+      onValueChange={(value) => {
+        if (isValidTab(value)) selectTab(value);
+      }}
+      className="w-full min-w-0 space-y-5"
+    >
       {toast ? (
-        <div
-          role={toast.kind === "error" ? "alert" : "status"}
-          className={cn(
-            "fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-[8px] border bg-surface px-3.5 py-2.5 text-xs shadow-md transition-opacity duration-150 motion-reduce:transition-none",
-            toast.kind === "error"
-              ? "border-error/40 text-error"
-              : "border-border text-foreground"
-          )}
-        >
-          {toast.kind === "error" ? (
-            <AlertCircle className="size-4 shrink-0 text-error" aria-hidden="true" />
-          ) : (
-            <CheckCircle2
-              className="size-4 shrink-0 text-success"
-              aria-hidden="true"
-            />
-          )}
-          <span className="flex-1">{toast.text}</span>
-          <button
-            type="button"
-            aria-label="Dismiss notification"
-            onClick={() => setToast(null)}
-            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-          >
-            <X className="size-3.5" aria-hidden="true" />
-          </button>
-        </div>
+        <Toast tone={toast.kind === "error" ? "danger" : "success"} onDismiss={() => setToast(null)}>
+          {toast.text}
+        </Toast>
       ) : null}
 
       {/* Workspace Heading */}
       <header className="space-y-1.5">
-        <h1 className="text-[24px] font-semibold leading-tight tracking-tight text-foreground">
+        <h2 className="text-section font-semibold text-foreground">
           Workspace settings
-        </h1>
-        <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-muted-foreground">
+        </h2>
+        <div className="flex flex-wrap items-center gap-2 text-body text-muted-foreground">
           <span>Configure FynFlow to match your workflow.</span>
           <span className="text-border" aria-hidden="true">
             ·
@@ -605,38 +588,12 @@ export function SettingsView() {
         </div>
       </header>
 
-      {/* Underline Tab Navigation */}
-      <div className="-mt-1 border-b border-border">
-        <nav
-          role="tablist"
-          aria-label="Settings sections"
-          className="flex items-center gap-5 overflow-x-auto"
-        >
-          {SETTINGS_TABS.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => selectTab(tab.id)}
-                className={cn(
-                  "shrink-0 border-b-2 pb-3 text-[14px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-                  active
-                    ? "border-primary font-medium text-foreground"
-                    : "border-transparent font-normal text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </nav>
-      </div>
-
-      {/* Tab Content */}
-      <div role="tabpanel" className="space-y-5">
+      <TabsList aria-label="Settings sections" className="flex-wrap gap-y-0">
+        {SETTINGS_TABS.map((tab) => (
+          <TabsTrigger key={tab.id} value={tab.id}>{tab.label}</TabsTrigger>
+        ))}
+      </TabsList>
+      <TabsContent value={activeTab} className="space-y-5">
         {/* TAB 1: GENERAL */}
         {activeTab === "general" ? (
           <div className="space-y-4">
@@ -836,7 +793,7 @@ export function SettingsView() {
               </div>
 
               <div data-lenis-prevent-horizontal className="overflow-x-auto">
-                <table className="w-full min-w-[40rem] border-collapse text-[13.5px]">
+                <DataTable caption="Project aliases" className="w-full min-w-[40rem] border-collapse text-[13.5px]">
                   <thead>
                     <tr className="h-[38px] border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
                       <th className="min-w-[240px] px-5 text-left font-medium">
@@ -1044,7 +1001,7 @@ export function SettingsView() {
                       </tr>
                     )}
                   </tbody>
-                </table>
+                </DataTable>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 py-2.5 text-xs text-muted-foreground tabular-nums">
@@ -1092,7 +1049,7 @@ export function SettingsView() {
               </div>
 
               <div data-lenis-prevent-horizontal className="overflow-x-auto">
-                <table className="w-full min-w-[34rem] border-collapse text-[13px]">
+                <DataTable caption="Activity statuses" className="w-full min-w-[34rem] border-collapse text-[13px]">
                   <thead>
                     <tr className="h-[34px] border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
                       <th
@@ -1253,7 +1210,7 @@ export function SettingsView() {
                       );
                     })}
                   </tbody>
-                </table>
+                </DataTable>
               </div>
             </Card>
           </div>
@@ -1370,7 +1327,7 @@ export function SettingsView() {
 
               <Card className="min-w-0 overflow-hidden">
                 <div data-lenis-prevent-horizontal className="overflow-x-auto">
-                  <table className="w-full min-w-[28rem] border-collapse text-[13px]">
+                  <DataTable caption="Working holidays" className="w-full min-w-[28rem] border-collapse text-[13px]">
                     <thead>
                       <tr className="h-[34px] border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
                         <th className="w-36 px-4 text-left font-medium">
@@ -1426,7 +1383,7 @@ export function SettingsView() {
                         </tr>
                       )}
                     </tbody>
-                  </table>
+                  </DataTable>
                 </div>
               </Card>
             </div>
@@ -1733,7 +1690,7 @@ export function SettingsView() {
             </div>
           </div>
         ) : null}
-      </div>
+      </TabsContent>
 
       {/* Add Project Dialog */}
       <Dialog open={addProjectOpen} onOpenChange={setAddProjectOpen}>
@@ -1755,7 +1712,6 @@ export function SettingsView() {
               <Input
                 id="settings-new-project-name"
                 placeholder="Enter project name…"
-                className="h-[34px] rounded-[7px]"
                 value={newProjectName}
                 onChange={(e) => {
                   setNewProjectName(e.target.value);
@@ -1773,7 +1729,6 @@ export function SettingsView() {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-[34px] rounded-[7px]"
                 onClick={() => setAddProjectOpen(false)}
               >
                 Cancel
@@ -1781,7 +1736,6 @@ export function SettingsView() {
               <Button
                 type="submit"
                 size="sm"
-                className="h-[34px] rounded-[7px]"
               >
                 Add Project
               </Button>
@@ -1938,7 +1892,6 @@ export function SettingsView() {
               <Input
                 id="settings-status-name"
                 placeholder="Enter status name…"
-                className="h-[34px] rounded-[7px]"
                 value={statusNameInput}
                 onChange={(e) => {
                   setStatusNameInput(e.target.value);
@@ -2020,7 +1973,6 @@ export function SettingsView() {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-[34px] rounded-[7px]"
                 onClick={() => setStatusDialogOpen(false)}
               >
                 Cancel
@@ -2028,7 +1980,6 @@ export function SettingsView() {
               <Button
                 type="submit"
                 size="sm"
-                className="h-[34px] rounded-[7px]"
               >
                 {editingStatus ? "Save Changes" : "Add Status"}
               </Button>
@@ -2076,7 +2027,6 @@ export function SettingsView() {
               <Input
                 id="holiday-name-input"
                 placeholder="e.g., National Holiday"
-                className="h-[34px] rounded-[7px]"
                 value={newHolidayName}
                 onChange={(e) => {
                   setNewHolidayName(e.target.value);
@@ -2094,7 +2044,6 @@ export function SettingsView() {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-[34px] rounded-[7px]"
                 onClick={() => setHolidayDialogOpen(false)}
               >
                 Cancel
@@ -2102,7 +2051,6 @@ export function SettingsView() {
               <Button
                 type="submit"
                 size="sm"
-                className="h-[34px] rounded-[7px]"
               >
                 Add Holiday
               </Button>
@@ -2110,6 +2058,6 @@ export function SettingsView() {
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   );
 }

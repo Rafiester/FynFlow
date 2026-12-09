@@ -1,5 +1,9 @@
 import * as React from "react";
+import { Search } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+
+export const fieldClassName =
+  "rounded-control border border-field-border bg-field-surface px-3 text-body text-foreground transition-colors duration-(--motion-control) placeholder:text-muted-foreground hover:enabled:border-icon aria-invalid:border-status-danger-icon disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-text-disabled";
 
 export const Input = React.forwardRef<
   HTMLInputElement,
@@ -9,7 +13,7 @@ export const Input = React.forwardRef<
     ref={ref}
     type={type}
     className={cn(
-      "flex h-9 w-full rounded-[7px] border border-border bg-surface px-3 text-[13.5px] text-foreground placeholder:text-muted-foreground transition-colors duration-150 focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50",
+      fieldClassName, "flex h-control w-full",
       className
     )}
     {...props}
@@ -24,7 +28,7 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     className={cn(
-      "flex min-h-[84px] w-full rounded-[7px] border border-border bg-surface px-3 py-2.5 text-[13.5px] text-foreground placeholder:text-muted-foreground transition-colors duration-150 focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50",
+      fieldClassName, "flex min-h-24 w-full py-2",
       className
     )}
     {...props}
@@ -39,10 +43,20 @@ export const NativeSelect = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      "h-9 rounded-[7px] border border-border bg-surface px-3 text-[13.5px] text-foreground transition-colors duration-150 focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50",
+      fieldClassName, "h-control",
       className
     )}
     {...props}
   />
 ));
 NativeSelect.displayName = "NativeSelect";
+
+
+export function SearchInput({ className, ...props }: React.ComponentProps<typeof Input>) {
+  return (
+    <div className="relative min-w-0">
+      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-icon" aria-hidden="true" />
+      <Input {...props} type="search" className={cn("pl-9", className)} />
+    </div>
+  );
+}

@@ -4,10 +4,11 @@ import { configuredAppOrigin } from "@/lib/auth/app-origin";
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { z } from "zod";
-import { AuthShell } from "@/components/auth/auth-shell";
+import { AuthHeading, AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
+import { SectionMessage } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -18,15 +19,19 @@ export default function ForgotPasswordPage() {
   const boundary = getSupabaseBoundaryStatus();
   const [email, setEmail] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [invalidField, setInvalidField] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMessage(null);
+    setInvalidField(null);
 
     const parsed = emailSchema.safeParse(email);
     if (!parsed.success) {
+      setInvalidField("email");
+      (e.currentTarget.elements.namedItem("email") as HTMLInputElement | null)?.focus();
       setErrorMessage(parsed.error.issues[0]?.message ?? "Invalid email.");
       return;
     }
@@ -64,40 +69,39 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthShell>
-      <div className="mb-4">
-        <h1 className="text-base font-semibold tracking-tight text-foreground">
-          Reset password
-        </h1>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Enter your work email and we will send a password recovery link.
-        </p>
-      </div>
+      <AuthHeading title="Reset password">
+        Enter your work email and we will send a password recovery link.
+      </AuthHeading>
 
       {sent ? (
         <div className="space-y-4">
-          <div className="rounded-[8px] border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+          <SectionMessage tone="success" role="status">
             If an account exists for <span className="font-medium">{email}</span>,
             a recovery link has been sent.
-          </div>
+          </SectionMessage>
           <Link
             href="/login"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+            className="inline-flex items-center gap-1.5 text-body font-medium text-link underline-offset-2 hover:underline"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             Back to Sign in
           </Link>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
-          <div className="space-y-1">
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          <div className="space-y-1.5">
             <label
               htmlFor="forgot-email"
-              className="block text-xs font-medium text-foreground"
+              className="block text-body font-medium text-foreground"
             >
               Email address
             </label>
             <Input
               id="forgot-email"
+              name="email"
+              aria-invalid={invalidField === "email" || undefined}
+              aria-describedby={invalidField === "email" ? "forgot-password-error" : undefined}
+              spellCheck={false}
               type="email"
               autoComplete="email"
               placeholder="name@company.com"
@@ -108,23 +112,17 @@ export default function ForgotPasswordPage() {
           </div>
 
           {errorMessage ? (
-            <p
-              role="alert"
-              className="rounded-[8px] border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
-            >
+            <SectionMessage id="forgot-password-error" tone="danger" role="alert">
               {errorMessage}
-            </p>
+            </SectionMessage>
           ) : null}
 
           <Button
             type="submit"
             size="md"
-            disabled={isSubmitting}
-            className="w-full rounded-[8px]"
+            loading={isSubmitting}
+            className="w-full"
           >
-            {isSubmitting ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : null}
             <span>
               {isSubmitting ? "Sending link…" : "Send recovery link"}
             </span>
@@ -133,7 +131,7 @@ export default function ForgotPasswordPage() {
           <div className="pt-1 text-center">
             <Link
               href="/login"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+              className="inline-flex items-center gap-1.5 text-body font-medium text-link underline-offset-2 hover:underline"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Back to Sign in

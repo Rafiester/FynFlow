@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable } from "@/components/ui/table";
 import { AlertCircle, AlertTriangle, Bell, ClipboardPaste, Trash2 } from "lucide-react";
 import { useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -227,9 +228,9 @@ export function ReportGrid({
       onPaste={paste}
       onKeyDown={navigate}
     >
-      <table className="w-full min-w-max table-fixed border-separate border-spacing-0 text-[13px]">
-        <thead className="sticky top-0 z-10 bg-muted/60 text-xs font-medium text-muted-foreground">
-          <tr className="h-[36px]">
+      <DataTable caption="Push notification reporting data" className="min-w-max table-fixed border-separate border-spacing-0">
+        <thead className="sticky top-0 z-10 bg-table-header text-table font-medium text-text-secondary">
+          <tr className="h-row">
             <th
               scope="col"
               className="w-10 border-b border-border px-2 text-center font-medium"
@@ -264,7 +265,7 @@ export function ReportGrid({
             const detail = report.details[index];
             if (!detail) return null;
             return (
-              <tr key={row.id} className="group hover:bg-muted/40">
+              <tr key={row.id} className="group hover:bg-table-row-hover">
                 <th
                   scope="row"
                   className="tabular-nums-mono border-b border-border px-2 py-1 text-center font-normal text-muted-foreground"
@@ -358,7 +359,7 @@ export function ReportGrid({
             );
           })}
         </tbody>
-      </table>
+      </DataTable>
     </div>
   );
 }

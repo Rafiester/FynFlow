@@ -11,9 +11,10 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
+  IconButton,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -60,11 +61,11 @@ export function ReportPageHeader({
   return (
     <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
-        <h2 className="text-[24px] font-semibold leading-tight tracking-tight text-foreground">
+        <h2 className="text-section font-semibold text-foreground">
           {title}
         </h2>
         {subtitle ? (
-          <div className="mt-1 text-[13.5px] font-normal text-muted-foreground">
+          <div className="mt-1 text-body text-muted-foreground">
             {subtitle}
           </div>
         ) : null}
@@ -94,12 +95,12 @@ export function ReportSectionHeader({
       <div className="min-w-0">
         <h3
           id={headingId}
-          className="text-[16.5px] font-semibold leading-snug tracking-tight text-foreground"
+          className="text-subsection font-semibold text-foreground"
         >
           {title}
         </h3>
         {description ? (
-          <p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p>
+          <p className="mt-0.5 text-table text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {actions ? (
@@ -127,10 +128,10 @@ export function ReportMetricCard({
   tooltipLabel?: string;
 }) {
   return (
-    <div className="flex min-h-[104px] flex-col justify-between gap-2 rounded-[10px] border border-border bg-surface p-4 sm:p-5">
+    <div className="flex min-h-24 flex-col justify-between gap-2 rounded-panel border border-border bg-card p-3 sm:p-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-[13px] font-medium text-muted-foreground">
+          <span className="text-table font-medium text-muted-foreground">
             {label}
           </span>
           {tooltip ? (
@@ -139,7 +140,7 @@ export function ReportMetricCard({
                 <button
                   type="button"
                   aria-label={tooltipLabel ?? `${label} formula`}
-                  className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                  className="inline-flex size-target shrink-0 cursor-pointer items-center justify-center rounded-compact text-icon hover:bg-muted hover:text-foreground"
                 >
                   <Info className="size-3.5" aria-hidden="true" />
                 </button>
@@ -149,12 +150,12 @@ export function ReportMetricCard({
           ) : null}
         </div>
         <Icon
-          className="size-4 shrink-0 text-muted-foreground/75"
+          className="size-4 shrink-0 text-icon"
           aria-hidden={true}
         />
       </div>
       <div className="space-y-1">
-        <p className="text-[26px] font-semibold leading-none tracking-tight text-foreground tabular-nums">
+        <p className="text-title font-semibold text-foreground tabular-nums">
           {value}
         </p>
         {supporting ? (
@@ -190,7 +191,7 @@ export function ReportMonthPicker({
   const selectedMonthNum = Number(period.slice(5, 7));
 
   return (
-    <DropdownMenu
+    <Popover
       open={open}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen);
@@ -201,12 +202,12 @@ export function ReportMonthPicker({
         }
       }}
     >
-      <DropdownMenuTrigger asChild>
+      <PopoverTrigger asChild>
         <Button
           variant="outline"
           size="sm"
-          aria-label={ariaLabel}
-          className="h-[34px] gap-1.5 rounded-[7px] px-3 text-[12.5px] font-medium"
+          aria-label={`${ariaLabel}: ${allMonths ? "All Months" : formatMonthYearLabel(period)}`}
+          className="gap-1.5"
         >
           <Calendar
             className="size-3.5 text-muted-foreground"
@@ -218,28 +219,24 @@ export function ReportMonthPicker({
             aria-hidden="true"
           />
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64 p-3">
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64" aria-label={ariaLabel}>
         <div className="mb-2.5 flex items-center justify-between">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Previous year"
+          <IconButton
+            label="Previous year"
             onClick={() => setPickerYear((y) => y - 1)}
           >
             <ChevronLeft className="size-3.5" aria-hidden="true" />
-          </Button>
+          </IconButton>
           <span className="text-xs font-semibold tabular-nums text-foreground">
             {pickerYear}
           </span>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Next year"
+          <IconButton
+            label="Next year"
             onClick={() => setPickerYear((y) => y + 1)}
           >
             <ChevronRight className="size-3.5" aria-hidden="true" />
-          </Button>
+          </IconButton>
         </div>
         <div className="grid grid-cols-3 gap-1">
           {MONTHS_SHORT.map((label, index) => {
@@ -252,6 +249,7 @@ export function ReportMonthPicker({
               <button
                 key={label}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => {
                   const mm = String(monthNumber).padStart(2, "0");
                   onSelectPeriod(`${pickerYear}-${mm}`);
@@ -260,7 +258,7 @@ export function ReportMonthPicker({
                 className={cn(
                   "h-8 rounded-md text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
                   isSelected
-                    ? "bg-primary text-primary-foreground"
+                    ? "bg-status-info-surface font-semibold text-status-info-foreground"
                     : "text-foreground hover:bg-muted",
                 )}
               >
@@ -273,6 +271,7 @@ export function ReportMonthPicker({
           <div className="mt-2.5 border-t border-border pt-2">
             <button
               type="button"
+              aria-pressed={allMonths}
               onClick={() => {
                 onSelectAllMonths();
                 setOpen(false);
@@ -280,7 +279,7 @@ export function ReportMonthPicker({
               className={cn(
                 "flex h-8 w-full items-center justify-between rounded-md px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
                 allMonths
-                  ? "bg-primary/10 text-primary"
+                  ? "bg-status-info-surface font-semibold text-status-info-foreground"
                   : "text-foreground hover:bg-muted",
               )}
             >
@@ -291,8 +290,8 @@ export function ReportMonthPicker({
             </button>
           </div>
         ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -316,10 +315,10 @@ export function ReportEmptyState({
         className,
       )}
     >
-      <span className="inline-flex h-9 w-9 items-center justify-center rounded-[8px] border border-border bg-muted/50 text-muted-foreground">
+      <span className="inline-flex h-9 w-9 items-center justify-center rounded-panel bg-muted text-icon">
         <Icon className="size-4" aria-hidden={true} />
       </span>
-      <h4 className="mt-2.5 text-[13.5px] font-medium text-foreground">
+      <h4 className="mt-2.5 text-body font-medium text-foreground">
         {title}
       </h4>
       {description ? (

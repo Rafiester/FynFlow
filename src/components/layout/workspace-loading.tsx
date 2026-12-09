@@ -1,14 +1,14 @@
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { cn } from "@/lib/utils/cn";
 
-const milestones = {
-  authenticating: { percent: 0, text: "Authenticating your session…" },
-  connecting: { percent: 25, text: "Connecting to your workspace…" },
-  preparing: { percent: 75, text: "Preparing reporting data…" },
-  ready: { percent: 100, text: "Workspace ready" },
+const stageLabels = {
+  authenticating: "Authenticating your session…",
+  connecting: "Connecting to your workspace…",
+  preparing: "Preparing reporting data…",
+  ready: "Workspace ready",
 };
 
-export type WorkspaceLoadingStage = keyof typeof milestones;
+export type WorkspaceLoadingStage = keyof typeof stageLabels;
 
 export function WorkspaceLoading({
   stage,
@@ -17,7 +17,7 @@ export function WorkspaceLoading({
   stage: WorkspaceLoadingStage;
   onComplete?: () => void;
 }) {
-  const { percent, text } = milestones[stage];
+  const text = stageLabels[stage];
   const ready = stage === "ready";
   return (
     <div
@@ -25,26 +25,20 @@ export function WorkspaceLoading({
       onAnimationEnd={ready ? onComplete : undefined}
       className={cn(
         "fixed inset-0 z-[70] grid place-items-center bg-background px-6 font-sans",
-        ready && "pointer-events-none invisible motion-safe:visible motion-safe:animate-[workspace-loader-exit_180ms_ease-out_forwards]",
+        ready && "pointer-events-none invisible motion-safe:visible animate-[workspace-loader-exit_180ms_ease-out_forwards]",
       )}
     >
       <div className="w-full max-w-xs text-center">
         <BrandLogo size="lg" subtitle="Less Chaos. More Flow." className="text-left" />
-        <div className="mt-8 flex items-center justify-between gap-3 text-left text-xs text-muted-foreground">
-          <span role="status">{text}</span>
-          <span className="tabular-nums" aria-hidden="true">{percent}%</span>
-        </div>
+        <p className="mt-8 text-left text-body text-muted-foreground" role="status">{text}</p>
         <div
           className="mt-2 h-1 overflow-hidden rounded-full bg-muted"
           role="progressbar"
           aria-label="Workspace initialization"
-          aria-valuenow={percent}
+          aria-valuenow={ready ? 100 : undefined}
           aria-valuetext={text}
         >
-          <div
-            className="h-full rounded-full bg-[#EF4444] motion-safe:transition-[width] motion-safe:duration-200"
-            style={{ width: `${percent}%` }}
-          />
+          <div className={cn("h-full rounded-full bg-brand", ready ? "w-full" : "w-1/3 motion-safe:animate-[workspace-loader-progress_1.3s_ease-in-out_infinite_alternate]")} />
         </div>
       </div>
     </div>

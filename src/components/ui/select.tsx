@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Select as RadixSelect } from "radix-ui";
 import { Check, ChevronDown } from "lucide-react";
+import { fieldClassName } from "@/components/ui/input";
 import { cn } from "@/lib/utils/cn";
 
 export const Select = RadixSelect.Root;
@@ -12,12 +13,15 @@ export const SelectValue = RadixSelect.Value;
 export function SelectTrigger({
   className,
   children,
+  density = "standard",
   ...props
-}: React.ComponentPropsWithoutRef<typeof RadixSelect.Trigger>) {
+}: React.ComponentPropsWithoutRef<typeof RadixSelect.Trigger> & { density?: "standard" | "compact" }) {
   return (
     <RadixSelect.Trigger
       className={cn(
-        "flex h-[26px] w-full items-center justify-between gap-1 rounded-[6px] border border-border bg-surface px-2 text-[11.5px] font-medium text-foreground transition-colors duration-150 focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate",
+        fieldClassName,
+        "flex h-control w-full items-center justify-between gap-2 text-left [&>span]:truncate",
+        density === "compact" && "h-control-compact px-2 text-support",
         className
       )}
       {...props}
@@ -25,7 +29,7 @@ export function SelectTrigger({
       {children}
       <RadixSelect.Icon asChild>
         <ChevronDown
-          className="h-3 w-3 shrink-0 opacity-65"
+          className="size-4 shrink-0 text-icon"
           aria-hidden="true"
         />
       </RadixSelect.Icon>
@@ -47,7 +51,7 @@ export function SelectContent({
         position={position}
         sideOffset={sideOffset}
         className={cn(
-          "pm-dropdown-content z-50 max-h-64 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[8px] border border-border bg-surface text-foreground shadow-md",
+          "pm-dropdown-content z-50 max-h-[min(16rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-panel border border-border bg-popover text-popover-foreground shadow-overlay",
           position === "popper" &&
             "data-[side=bottom]:translate-y-0.5 data-[side=top]:-translate-y-0.5",
           className
@@ -68,7 +72,7 @@ export function SelectItem({
   return (
     <RadixSelect.Item
       className={cn(
-        "relative flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-[5px] py-1.5 pl-2.5 pr-7 text-xs font-medium text-foreground outline-none transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground focus:bg-accent/70 focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "relative flex w-full cursor-pointer select-none items-center justify-between gap-2 min-h-control-compact rounded-control py-1.5 pl-2.5 pr-7 text-table text-foreground outline-none transition-colors duration-(--motion-control) data-[highlighted]:bg-hover-surface data-[state=checked]:font-medium data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className
       )}
       {...props}

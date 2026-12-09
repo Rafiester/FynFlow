@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable, TableViewport } from "@/components/ui/table";
 import React, { useMemo, useState } from "react";
 import {
   Bar,
@@ -204,28 +205,30 @@ export function TeamWorkloadView() {
         <div
           role="group"
           aria-label="Workload metric basis"
-          className="inline-flex rounded-[8px] border border-border bg-surface p-0.5"
+          className="inline-flex max-w-full flex-wrap gap-1 rounded-panel border border-border bg-surface p-1"
         >
           <button
             type="button"
+            aria-pressed={metricView === "actual"}
             onClick={() => setMetricView("actual")}
             className={cn(
-              "rounded-[6px] px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "min-h-control-compact rounded-control px-3 py-1.5 text-table font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               metricView === "actual"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
+                ? "bg-selected-surface text-foreground"
+                : "text-text-secondary hover:bg-muted hover:text-foreground"
             )}
           >
             Actual Tracked Hours
           </button>
           <button
             type="button"
+            aria-pressed={metricView === "estimated"}
             onClick={() => setMetricView("estimated")}
             className={cn(
-              "rounded-[6px] px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "min-h-control-compact rounded-control px-3 py-1.5 text-table font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               metricView === "estimated"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
+                ? "bg-selected-surface text-foreground"
+                : "text-text-secondary hover:bg-muted hover:text-foreground"
             )}
           >
             Estimated Assigned Hours
@@ -234,7 +237,7 @@ export function TeamWorkloadView() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2.5 rounded-[10px] border border-border bg-surface p-3">
+      <div className="flex flex-wrap items-center gap-2 rounded-panel border border-border bg-surface p-3 [&>select]:max-w-full">
         <NativeSelect
           aria-label="Select reporting month"
           value={periodKey}
@@ -342,7 +345,7 @@ export function TeamWorkloadView() {
                 ? "Actual Tracked Hours"
                 : "Estimated Assigned Hours"}
             </CardTitle>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-support text-muted-foreground">
               Click any team member row to open cross-project breakdown and
               unestimated tasks. Bucket capacities reflect real working days and
               configured holidays (never assuming fixed 5-day buckets).
@@ -352,38 +355,39 @@ export function TeamWorkloadView() {
             {formatMonthLabel(year, month, "long")}
           </Badge>
         </CardHeader>
-        <div data-lenis-prevent-horizontal className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs">
+        <TableViewport label="Team workload heatmap">
+          <DataTable caption="Weekly team workload and capacity" className="min-w-[48rem]">
             <thead>
-              <tr className="border-b border-border bg-muted/50 text-[11px] font-semibold text-muted-foreground">
-                <th className="px-3 py-2 text-left">Team Member</th>
-                <th className="px-3 py-2 text-left">Role</th>
+              <tr className="h-row border-b border-border bg-table-header text-table font-medium text-text-secondary">
+                <th scope="col" className="px-3 py-2 text-left">Team Member</th>
+                <th scope="col" className="px-3 py-2 text-left">Role</th>
                 {weekHeaders.map((wh) => (
                   <th
+                    scope="col"
                     key={wh.week}
                     className="px-3 py-2 text-center whitespace-nowrap"
                   >
                     <div>{wh.label}</div>
-                    <div className="text-[10px] font-normal tabular-nums-mono">
+                    <div className="text-support font-normal tabular-nums-mono">
                       {wh.workingDays}d · {wh.capacityHours}h
                     </div>
                   </th>
                 ))}
-                <th className="px-3 py-2 text-right">
+                <th scope="col" className="px-3 py-2 text-right">
                   {metricView === "actual" ? "Actual Total" : "Est. Total"}
                 </th>
-                <th className="px-3 py-2 text-right">
+                <th scope="col" className="px-3 py-2 text-right">
                   {metricView === "actual" ? "Est. Assigned" : "Actual Tracked"}
                 </th>
-                <th className="px-3 py-2 text-right">Capacity</th>
-                <th className="px-3 py-2 text-left">Status</th>
+                <th scope="col" className="px-3 py-2 text-right">Capacity</th>
+                <th scope="col" className="px-3 py-2 text-left">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {workload.members.map((row) => (
                 <tr
                   key={row.member.id}
-                  className="transition-colors hover:bg-muted/35"
+                  className="h-row transition-colors hover:bg-table-row-hover"
                 >
                   <td className="px-3 py-2 font-medium text-foreground whitespace-nowrap">
                     <button
@@ -434,8 +438,8 @@ export function TeamWorkloadView() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+          </DataTable>
+        </TableViewport>
       </Card>
 
       {/* Cross-Project Stacked Bar Chart */}
@@ -446,12 +450,12 @@ export function TeamWorkloadView() {
               Cross-Project Workload Distribution (
               {metricView === "actual" ? "Actual Hours" : "Estimated Hours"})
             </CardTitle>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-support text-muted-foreground">
               Estimated assigned effort and actual tracked hours are strictly
               separated and never summed together.
             </p>
           </div>
-          <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1 text-support text-muted-foreground">
             <Info className="h-3.5 w-3.5" aria-hidden="true" />
             Click a member row above for detail drawer
           </span>
@@ -585,12 +589,12 @@ export function TeamWorkloadView() {
                   </h3>
                   <table className="w-full border-collapse rounded-md border border-border text-xs">
                     <thead>
-                      <tr className="border-b border-border bg-muted/50 text-[11px] text-muted-foreground">
-                        <th className="px-2.5 py-1.5 text-left">Bucket</th>
-                        <th className="px-2.5 py-1.5 text-right">Work Days</th>
-                        <th className="px-2.5 py-1.5 text-right">Capacity</th>
-                        <th className="px-2.5 py-1.5 text-right">Estimated</th>
-                        <th className="px-2.5 py-1.5 text-right">Actual</th>
+                      <tr className="border-b border-border bg-muted/50 text-support text-muted-foreground">
+                        <th scope="col" className="px-2.5 py-1.5 text-left">Bucket</th>
+                        <th scope="col" className="px-2.5 py-1.5 text-right">Work Days</th>
+                        <th scope="col" className="px-2.5 py-1.5 text-right">Capacity</th>
+                        <th scope="col" className="px-2.5 py-1.5 text-right">Estimated</th>
+                        <th scope="col" className="px-2.5 py-1.5 text-right">Actual</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border tabular-nums-mono">
@@ -677,7 +681,7 @@ export function TeamWorkloadView() {
                         <p className="font-medium text-foreground">
                           {task.title}
                         </p>
-                        <div className="flex flex-wrap items-center justify-between text-[11px] text-muted-foreground tabular-nums-mono">
+                        <div className="flex flex-wrap items-center justify-between text-support text-muted-foreground tabular-nums-mono">
                           <span>
                             {formatShortDate(task.startDate)} –{" "}
                             {formatShortDate(task.deadline)}
@@ -709,7 +713,7 @@ export function TeamWorkloadView() {
                         >
                           <div className="flex items-center justify-between">
                             <DataSourceBadge source={ent.source} />
-                            <span className="tabular-nums-mono text-[11px] text-muted-foreground">
+                            <span className="tabular-nums-mono text-support text-muted-foreground">
                               Est:{" "}
                               {ent.estimatedHours !== null
                                 ? `${ent.estimatedHours}h`

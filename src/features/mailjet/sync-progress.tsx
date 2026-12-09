@@ -4,16 +4,6 @@ import { Button } from "@/components/ui/button";
 import type { MailjetStatus, MailjetSyncProgress } from "./model";
 import type { ManualSyncState } from "./use-mailjet";
 
-function percentage(progress?: MailjetSyncProgress) {
-  if (progress?.stage === "statistics")
-    return Math.floor((100 * (progress.completed + 2)) / (progress.total + 4));
-  if (progress?.stage === "saving")
-    return Math.floor((100 * (progress.total + 2)) / (progress.total + 4));
-  if (progress?.stage === "finalizing")
-    return Math.floor((100 * (progress.total + 3)) / (progress.total + 4));
-  return undefined;
-}
-
 function operation(progress?: MailjetSyncProgress) {
   switch (progress?.stage) {
     case "campaigns":
@@ -47,7 +37,11 @@ export function MailjetSyncProgressView({
 
   const progress =
     state?.type === "progress" ? state.progress : status?.progress;
-  const percent = complete ? 100 : percentage(progress);
+  const percent = complete
+    ? 100
+    : progress?.stage === "statistics" && progress.total > 0
+      ? Math.floor((100 * progress.completed) / progress.total)
+      : undefined;
   const count =
     progress?.stage === "statistics"
       ? `${progress.completed} of ${progress.total} campaigns`
@@ -58,7 +52,7 @@ export function MailjetSyncProgressView({
           : "";
   return (
     <div
-      className="space-y-1.5 rounded-[8px] border border-border bg-surface px-3.5 py-2.5 text-xs transition-opacity duration-150 motion-reduce:transition-none"
+      className="space-y-1.5 rounded-panel border border-border bg-card px-3 py-2 text-table transition-opacity duration-(--motion-control) motion-reduce:transition-none"
       aria-label="Mailjet synchronization"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -74,17 +68,17 @@ export function MailjetSyncProgressView({
       </div>
       <div
         role="progressbar"
-        aria-label="Mailjet synchronization progress"
+        aria-label={complete ? "Mailjet synchronization complete" : operation(progress)}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
         className="h-1.5 overflow-hidden rounded-full bg-muted"
       >
         {percent === undefined ? (
-          <div className="h-full w-1/3 rounded-full bg-primary/70 motion-safe:animate-pulse" />
+          <div className="h-full w-1/3 rounded-full bg-status-info-icon motion-safe:animate-[workspace-loader-progress_1.3s_ease-in-out_infinite_alternate]" />
         ) : (
           <div
-            className="h-full rounded-full bg-primary transition-[width] duration-200 motion-reduce:transition-none"
+            className="h-full rounded-full bg-status-info-icon transition-[width] duration-(--motion-layout) motion-reduce:transition-none"
             style={{ width: `${percent}%` }}
           />
         )}

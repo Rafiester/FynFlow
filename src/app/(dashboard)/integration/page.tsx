@@ -4,7 +4,7 @@ import { allowsLocalMailjet } from "@/services/mailjet/local-access";
 import { IntegrationCenter } from "@/features/integration/integration-center";
 
 export const metadata: Metadata = {
-  title: "Integration",
+  title: "Integration Center",
 };
 
 export default async function IntegrationPage() {

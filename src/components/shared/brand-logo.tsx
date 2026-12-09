@@ -10,15 +10,15 @@ export function BrandLogoMark({
 }) {
   const dimensions =
     size === "sm"
-      ? "h-7 w-7 rounded-[7px] text-[15px]"
+      ? "h-7 w-7 rounded-control text-subsection"
       : size === "lg"
-        ? "h-10 w-10 rounded-[9px] text-[20px]"
-        : "h-8 w-8 rounded-[8px] text-[16px]";
+        ? "h-10 w-10 rounded-panel text-section"
+        : "h-8 w-8 rounded-panel text-subsection";
 
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center justify-center bg-brand font-semibold leading-none text-white select-none",
+        "inline-flex shrink-0 items-center justify-center bg-brand font-semibold leading-none text-brand-ink select-none",
         dimensions,
         className,
       )}
@@ -45,11 +45,11 @@ export function BrandLogo({
       <BrandLogoMark size={compact ? "md" : size} />
       {!compact ? (
         <span className="min-w-0 leading-tight">
-          <span className="block truncate text-[16.5px] font-semibold tracking-tight text-foreground">
+          <span className="block truncate text-subsection font-semibold tracking-tight text-foreground">
             FynFlow
           </span>
           {subtitle ? (
-            <span className="block truncate text-[12px] font-normal text-muted-foreground">
+            <span className="block truncate text-support font-normal text-muted-foreground">
               {subtitle}
             </span>
           ) : null}

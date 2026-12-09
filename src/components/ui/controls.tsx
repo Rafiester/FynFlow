@@ -5,7 +5,9 @@ import {
   Switch as RadixSwitch,
   Tooltip as RadixTooltip,
   DropdownMenu as RadixDropdown,
+  Popover as RadixPopover,
 } from "radix-ui";
+import { Button, type ButtonProps } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
 
 export function Switch({
@@ -15,12 +17,12 @@ export function Switch({
   return (
     <RadixSwitch.Root
       className={cn(
-        "peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=checked]:bg-primary data-[state=checked]:border-primary disabled:cursor-not-allowed disabled:opacity-50",
+        "peer inline-flex h-target w-10 shrink-0 cursor-pointer items-center rounded-full border border-input bg-muted transition-colors duration-(--motion-control) data-[state=checked]:bg-checkbox-accent data-[state=checked]:border-checkbox-accent disabled:cursor-not-allowed disabled:opacity-50",
         className
       )}
       {...props}
     >
-      <RadixSwitch.Thumb className="pointer-events-none block h-3.5 w-3.5 translate-x-0.5 rounded-full bg-surface shadow-xs transition-transform data-[state=checked]:translate-x-[18px] data-[state=checked]:bg-primary-foreground" />
+      <RadixSwitch.Thumb className="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-icon transition-transform duration-(--motion-control) data-[state=checked]:translate-x-5 data-[state=checked]:bg-background" />
     </RadixSwitch.Root>
   );
 }
@@ -40,7 +42,7 @@ export function TooltipContent({
         data-lenis-prevent
         sideOffset={sideOffset}
         className={cn(
-          "pointer-events-none z-50 max-w-xs rounded-[7px] border border-border/30 bg-foreground px-2.5 py-1.5 text-xs text-surface shadow-sm",
+          "pointer-events-none z-50 max-w-xs rounded-compact bg-tooltip-surface px-2.5 py-1.5 text-support text-tooltip-text shadow-overlay",
           className
         )}
         {...props}
@@ -72,7 +74,7 @@ export function DropdownMenuContent({
         data-lenis-prevent
         sideOffset={sideOffset}
         className={cn(
-          "pm-dropdown-content z-50 min-w-[192px] rounded-[8px] border border-border bg-surface p-1.5 text-foreground shadow-md",
+          "pm-dropdown-content z-50 min-w-[192px] rounded-panel border border-border bg-popover p-1 text-popover-foreground shadow-overlay",
           className
         )}
         {...props}
@@ -88,7 +90,7 @@ export function DropdownMenuItem({
   return (
     <RadixDropdown.Item
       className={cn(
-        "relative flex cursor-pointer select-none items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-[13px] text-foreground outline-none transition-colors duration-150 hover:bg-accent/70 hover:text-accent-foreground focus:bg-accent/70 focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "relative flex cursor-pointer select-none items-center min-h-control-compact gap-2 rounded-control px-2.5 py-1.5 text-table text-foreground outline-none transition-colors duration-(--motion-control) data-[highlighted]:bg-hover-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className
       )}
       {...props}
@@ -108,5 +110,44 @@ export function DropdownMenuLabel({
       )}
       {...props}
     />
+  );
+}
+
+
+export const Popover = RadixPopover.Root;
+export const PopoverTrigger = RadixPopover.Trigger;
+
+export function PopoverContent({
+  className,
+  sideOffset = 6,
+  ...props
+}: React.ComponentProps<typeof RadixPopover.Content>) {
+  return (
+    <RadixPopover.Portal>
+      <RadixPopover.Content
+        data-lenis-prevent
+        sideOffset={sideOffset}
+        className={cn(
+          "pm-dropdown-content z-50 max-w-[calc(100vw-2rem)] rounded-panel border border-border bg-popover p-3 text-popover-foreground shadow-overlay",
+          className,
+        )}
+        {...props}
+      />
+    </RadixPopover.Portal>
+  );
+}
+
+export function IconButton({
+  label,
+  tooltip = label,
+  ...props
+}: ButtonProps & { label: string; tooltip?: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon-sm" {...props} aria-label={label} />
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
   );
 }

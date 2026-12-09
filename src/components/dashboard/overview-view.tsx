@@ -84,7 +84,7 @@ const WEEKS: WeekBucketNumber[] = [1, 2, 3, 4];
 function getHeatmapCellClasses(level: HeatmapLevel): string {
   switch (level) {
     case 1:
-      return "bg-emerald-50/75 text-emerald-900 hover:bg-emerald-100/80 dark:bg-emerald-950/35 dark:text-emerald-200 dark:hover:bg-emerald-950/55";
+      return "bg-emerald-50/75 text-emerald-900 hover:bg-emerald-100/80 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/55";
     case 2:
       return "bg-emerald-100/85 text-emerald-950 hover:bg-emerald-200/80 dark:bg-emerald-900/45 dark:text-emerald-100 dark:hover:bg-emerald-900/65";
     case 3:
@@ -299,7 +299,7 @@ export function OverviewView() {
         variant: "pop" as KpiAnimationVariant,
         delayMs: 180,
         iconWrapClass:
-          "bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400",
+          "bg-status-warning-surface text-status-warning-icon",
       },
       {
         key: "on-progress",
@@ -309,7 +309,7 @@ export function OverviewView() {
         variant: "clock" as KpiAnimationVariant,
         delayMs: 240,
         iconWrapClass:
-          "bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400",
+          "bg-status-info-surface text-status-info-icon",
       },
       {
         key: "pending",
@@ -319,7 +319,7 @@ export function OverviewView() {
         variant: "alert" as KpiAnimationVariant,
         delayMs: 300,
         iconWrapClass:
-          "bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400",
+          "bg-status-danger-surface text-status-danger-icon",
       },
     ],
     [executiveSummary]
@@ -409,10 +409,10 @@ export function OverviewView() {
         )}
       >
         <div className="min-w-0 space-y-1">
-          <h2 className="text-[24px] sm:text-[26px] font-semibold leading-tight tracking-tight text-foreground sm:whitespace-nowrap">
+          <h2 className="text-title font-semibold text-foreground wrap-anywhere">
             {displayName ? `Welcome back, ${displayName}!` : "Welcome back!"}
           </h2>
-          <p className="text-[14px] font-normal leading-snug text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             {activeDescription}
           </p>
         </div>
@@ -421,15 +421,15 @@ export function OverviewView() {
       {/* 1. KPI Summary Cards */}
       <section
         aria-label="Executive Summary"
-        className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6"
+        className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-border bg-border sm:grid-cols-3 min-[86rem]:grid-cols-6"
       >
         {kpiCards.map((card) => (
           <div
             key={card.key}
-            className="flex min-h-[108px] flex-col justify-between rounded-[10px] border border-border bg-surface p-4"
+            className="flex min-h-24 min-w-0 flex-col justify-between gap-2 bg-card p-3 sm:p-4"
           >
             <div className="flex items-start justify-between gap-2">
-              <span className="min-h-[36px] text-[13px] font-medium leading-[1.35] text-muted-foreground">
+              <span className="min-h-9 text-table font-medium text-muted-foreground">
                 {card.lines.map((line, idx) => (
                   <React.Fragment key={line}>
                     {idx > 0 ? <br /> : null}
@@ -450,7 +450,7 @@ export function OverviewView() {
                 />
               </span>
             </div>
-            <div className="text-[28px] font-semibold leading-none tracking-tight tabular-nums-mono text-foreground">
+            <div className="text-title-large font-semibold tabular-nums-mono text-foreground">
               {card.value}
             </div>
           </div>
@@ -460,10 +460,10 @@ export function OverviewView() {
       {/* 2. Activity Status Distribution */}
       <section
         aria-label="Activity Status Distribution"
-        className="rounded-[10px] border border-border bg-surface px-5 py-4 space-y-3"
+        className="rounded-panel border border-border bg-card px-5 py-4 space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[14px] font-semibold tracking-tight text-foreground">
+          <h2 className="text-subsection font-semibold text-foreground">
             Activity Status
           </h2>
           <span className="text-xs text-muted-foreground tabular-nums-mono">
@@ -512,7 +512,7 @@ export function OverviewView() {
       </section>
 
       {/* 3. Compact Single-Row Reporting Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border bg-surface p-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-panel border border-border bg-card p-2">
         <div className="flex flex-wrap items-center gap-2">
           <NativeSelect
             aria-label="Filter by project"
@@ -658,8 +658,8 @@ export function OverviewView() {
           className={cn(
             "flex items-center justify-between gap-2 rounded-[10px] border px-3 py-1.5 text-xs",
             exportNotice.type === "error"
-              ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
-              : "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
+              ? "border-status-danger-border bg-status-danger-surface text-status-danger-foreground"
+              : "border-status-success-border bg-status-success-surface text-status-success-foreground"
           )}
         >
           <span className="truncate">{exportNotice.message}</span>
@@ -678,7 +678,7 @@ export function OverviewView() {
       {/* Primary Section: Weekly Project Workload Summary */}
       <section aria-label="Weekly Project Workload Summary" className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-foreground">
+          <h2 className="text-subsection font-semibold text-foreground">
             {viewMode === "weekly"
               ? "Weekly Project Workload Summary"
               : "Monthly Project Workload Summary"}
@@ -692,7 +692,7 @@ export function OverviewView() {
           </div>
         </div>
 
-        <div className="relative overflow-hidden rounded-[10px] border border-border bg-surface">
+        <div className="relative overflow-hidden rounded-panel border border-border bg-card">
           <div data-lenis-prevent-horizontal className="overflow-x-auto">
             <table className="w-full border-separate border-spacing-0 text-xs">
               <thead>
@@ -957,10 +957,10 @@ export function OverviewView() {
       {/* Weekly / Monthly Task Distribution Chart */}
       <section
         aria-label="Weekly Task Distribution"
-        className="rounded-[10px] border border-border bg-surface p-3.5 space-y-2"
+        className="rounded-panel border border-border bg-card p-3.5 space-y-2"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-foreground">
+          <h2 className="text-subsection font-semibold text-foreground">
             {viewMode === "weekly"
               ? metric === "hours"
                 ? "Weekly Estimated Effort Distribution"
@@ -1020,7 +1020,7 @@ export function OverviewView() {
                 />
                 <Bar
                   dataKey="value"
-                  fill="var(--primary)"
+                  fill="var(--brand)"
                   radius={[4, 4, 0, 0]}
                   maxBarSize={36}
                 />

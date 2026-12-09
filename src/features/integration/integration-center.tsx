@@ -1,5 +1,6 @@
 "use client";
 
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Mail, Plug } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -112,44 +113,37 @@ export function IntegrationCenter({
   }
 
   return (
-    <div className="w-full min-w-0 space-y-6">
+    <Tabs
+      value={activeProvider}
+      activationMode="manual"
+      onValueChange={(value) => {
+        if (value === "klaarin" || value === "mailjet") handleSelectProvider(value);
+      }}
+      className="w-full min-w-0 space-y-6"
+    >
       {/* Page Heading */}
       <header>
-        <h1 className="text-[24px] font-semibold leading-tight tracking-tight text-foreground">
+        <h2 className="text-section font-semibold text-foreground">
           Integrations
-        </h1>
-        <p className="mt-1 text-[13.5px] text-muted-foreground">
+        </h2>
+        <p className="mt-1 text-body text-muted-foreground">
           Configure connected data providers and manage synchronization
           settings.
         </p>
       </header>
 
-      {/* Two Selectable Provider Overview Cards */}
-      <div
-        role="tablist"
-        aria-label="Integration providers"
-        className="grid grid-cols-1 gap-4 md:grid-cols-2"
-      >
-        {/* Klaarin Provider Card */}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeProvider === "klaarin"}
-          onClick={() => handleSelectProvider("klaarin")}
-          className={cn(
-            "flex min-h-[128px] w-full flex-col justify-between rounded-[10px] border p-4 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-            activeProvider === "klaarin"
-              ? "border-primary bg-primary/[0.03] ring-1 ring-primary/25 dark:bg-primary/[0.06]"
-              : "border-border bg-surface hover:border-border/80 hover:bg-muted/30",
-          )}
+      <TabsList aria-label="Integration providers" className="grid grid-cols-1 gap-3 overflow-visible border-0 p-0 sm:grid-cols-2">
+        <TabsTrigger
+          value="klaarin"
+          className="min-h-28 min-w-0 flex-col items-stretch justify-between rounded-panel border border-border bg-card p-3 text-left hover:bg-muted data-[state=active]:border-link data-[state=active]:bg-status-info-surface"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <span
                 className={cn(
-                  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] border",
+                  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control border",
                   activeProvider === "klaarin"
-                    ? "border-primary/25 bg-primary/10 text-primary"
+                    ? "border-status-info-border bg-status-info-surface text-status-info-icon"
                     : "border-border bg-muted/60 text-muted-foreground",
                 )}
                 aria-hidden="true"
@@ -157,7 +151,7 @@ export function IntegrationCenter({
                 <Plug className="size-4" />
               </span>
               <div>
-                <div className="text-[15.5px] font-semibold leading-snug text-foreground">
+                <div className="text-subsection font-semibold text-foreground">
                   Klaarin
                 </div>
                 <div className="text-xs text-muted-foreground">
@@ -195,28 +189,19 @@ export function IntegrationCenter({
               </dd>
             </div>
           </dl>
-        </button>
+        </TabsTrigger>
 
-        {/* Mailjet Provider Card */}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeProvider === "mailjet"}
-          onClick={() => handleSelectProvider("mailjet")}
-          className={cn(
-            "flex min-h-[128px] w-full flex-col justify-between rounded-[10px] border p-4 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
-            activeProvider === "mailjet"
-              ? "border-primary bg-primary/[0.03] ring-1 ring-primary/25 dark:bg-primary/[0.06]"
-              : "border-border bg-surface hover:border-border/80 hover:bg-muted/30",
-          )}
+        <TabsTrigger
+          value="mailjet"
+          className="min-h-28 min-w-0 flex-col items-stretch justify-between rounded-panel border border-border bg-card p-3 text-left hover:bg-muted data-[state=active]:border-link data-[state=active]:bg-status-info-surface"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <span
                 className={cn(
-                  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] border",
+                  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control border",
                   activeProvider === "mailjet"
-                    ? "border-primary/25 bg-primary/10 text-primary"
+                    ? "border-status-info-border bg-status-info-surface text-status-info-icon"
                     : "border-border bg-muted/60 text-muted-foreground",
                 )}
                 aria-hidden="true"
@@ -224,7 +209,7 @@ export function IntegrationCenter({
                 <Mail className="size-4" />
               </span>
               <div>
-                <div className="text-[15.5px] font-semibold leading-snug text-foreground">
+                <div className="text-subsection font-semibold text-foreground">
                   Mailjet
                 </div>
                 <div className="text-xs text-muted-foreground">
@@ -258,11 +243,10 @@ export function IntegrationCenter({
               </dd>
             </div>
           </dl>
-        </button>
-      </div>
+        </TabsTrigger>
+      </TabsList>
 
-      {/* Selected Provider Workspace */}
-      <div role="tabpanel">
+      <TabsContent value={activeProvider}>
         {activeProvider === "klaarin" ? (
           <KlaarinWorkspace
             activeTab={klaarinTab}
@@ -275,7 +259,7 @@ export function IntegrationCenter({
             onDirtyChange={setMailjetDirty}
           />
         )}
-      </div>
+      </TabsContent>
 
       {/* Unsaved Changes Confirmation when Switching Providers */}
       <Dialog
@@ -324,6 +308,6 @@ export function IntegrationCenter({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   );
 }

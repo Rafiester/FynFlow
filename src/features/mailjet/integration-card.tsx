@@ -1,14 +1,12 @@
 "use client";
 
+import { SectionMessage, Toast } from "@/components/ui/feedback";
 import {
-  AlertCircle,
-  CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
   RefreshCw,
   ShieldCheck,
-  X,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -195,39 +193,15 @@ export function MailjetWorkspace({
   return (
     <div id="mailjet" className="space-y-4 scroll-mt-4">
       {syncToast && toastText ? (
-        <div
-          role={syncToast.kind === "error" ? "alert" : "status"}
-          className={cn(
-            "fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-[8px] border bg-surface px-3.5 py-2.5 text-xs shadow-md transition-opacity duration-150 motion-reduce:transition-none",
-            syncToast.kind === "error"
-              ? "border-error/40 text-error"
-              : "border-border text-foreground",
-          )}
-        >
-          {syncToast.kind === "error" ? (
-            <AlertCircle className="size-4 shrink-0 text-error" aria-hidden="true" />
-          ) : (
-            <CheckCircle2
-              className="size-4 shrink-0 text-success"
-              aria-hidden="true"
-            />
-          )}
-          <span className="flex-1">{toastText}</span>
-          <button
-            type="button"
-            aria-label="Dismiss notification"
-            onClick={dismissSyncToast}
-            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-          >
-            <X className="size-3.5" aria-hidden="true" />
-          </button>
-        </div>
+        <Toast tone={syncToast.kind === "error" ? "danger" : "success"} onDismiss={dismissSyncToast}>
+          {toastText}
+        </Toast>
       ) : null}
 
       {/* Mailjet Workspace Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold text-foreground">
+          <h2 className="text-subsection font-semibold text-foreground">
             Mailjet Configuration
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -237,7 +211,7 @@ export function MailjetWorkspace({
         {(local || hasKeys) && canSync ? (
           <Button
             size="sm"
-            className="h-[34px] shrink-0 gap-1.5 rounded-[7px] px-3 text-[13px] font-medium"
+            className="shrink-0 gap-1.5"
             disabled={locked || !hasKeys || !status?.encryptionReady}
             onClick={() => void run({ action: "sync" })}
           >
@@ -257,19 +231,12 @@ export function MailjetWorkspace({
       />
 
       {query.isError ? (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-2 rounded-[8px] border border-error/30 bg-error/5 px-3.5 py-2.5 text-xs text-error"
-        >
-          <span>{query.error.message}</span>
-          <Button
-            variant="ghost"
-            size="xs"
-            onClick={() => void query.refetch()}
-          >
-            Retry
-          </Button>
-        </div>
+        <SectionMessage tone="danger" role="alert">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{query.error.message}</span>
+            <Button variant="outline" size="xs" onClick={() => void query.refetch()}>Retry</Button>
+          </div>
+        </SectionMessage>
       ) : null}
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
