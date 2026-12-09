@@ -1,6 +1,7 @@
 import { getSupabaseSecretKey } from "./secret";
 export { getSupabaseSecretKey } from "./secret";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
@@ -106,20 +107,19 @@ function mapRowToProfile(row: {
  * Authoritative server-side auth & profile lookup.
  * Never trusts client-editable user_metadata for role/status decisions.
  */
-export async function getAuthenticatedUserContext(): Promise<AuthSessionContext> {
+export const getAuthenticatedUserContext = cache(async (): Promise<AuthSessionContext> => {
   assertServerOnly();
-  const status = getSupabaseBoundaryStatus();
-  if (!status.configured) {
+  if (!getSupabaseBoundaryStatus().configured) {
     if (process.env.NODE_ENV === "production")
       throw Error("Production workspace requires Supabase configuration.");
-    return {
-      authenticated: false,
-      supabaseConfigured: false,
-      user: null,
-    };
+    return { authenticated: false, supabaseConfigured: false, user: null };
   }
+  return readUserContext(await createSupabaseServerClient());
+});
 
-  const supabase = await createSupabaseServerClient();
+async function readUserContext(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+): Promise<AuthSessionContext> {
   const {
     data: { user },
     error,
@@ -202,7 +202,8 @@ export async function requireActiveUser(
     };
   }
 
-  const ctx = await getAuthenticatedUserContext();
+  const supabase = await createSupabaseServerClient();
+  const ctx = await readUserContext(supabase);
   if (!ctx.authenticated || !ctx.user) {
     if (ctx.user?.status === "deactivated") {
       return { ok: false, status: 403, error: "Account is deactivated." };
@@ -214,6 +215,5 @@ export async function requireActiveUser(
     return { ok: false, status: 403, error: "Insufficient permissions." };
   }
 
-  const supabase = await createSupabaseServerClient();
   return { ok: true, user: ctx.user, supabase };
 }

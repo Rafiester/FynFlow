@@ -27,21 +27,25 @@ export async function readAll(
   supabase: SupabaseClient,
   table: string,
   order = "id",
-  secondary?: string
+  secondary?: string,
+  columns = "*",
 ) {
-  const pageSize = 500;
+  const pageSize = 1000;
   const page = (start: number) => {
     let query = supabase
       .from(table)
-      .select("*", start === 0 ? { count: "exact" } : {})
+      .select(columns, start === 0 ? { count: "exact" } : {})
       .order(order);
     if (secondary) query = query.order(secondary);
-    return query.range(start, start + pageSize - 1);
+    // This client has no generated database schema. The workspace mapper owns
+    // the projection and normalizes these PostgREST values into domain types.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return query.range(start, start + pageSize - 1).overrideTypes<Record<string, any>[], { merge: false }>();
   };
   const first = await page(0);
   if (first.error || !first.data) throw Error("Could not read " + table);
   const total = first.count;
-  if (total===null) throw Error("Unable to verify the complete workspace data.");
+  if (total === null) throw Error("Unable to verify the complete workspace data.");
   while (first.data.length < total) {
     const more = await page(first.data.length);
     if (more.error || !more.data) throw Error("Incomplete read of " + table);
@@ -54,6 +58,39 @@ export async function readAll(
   return first;
 }
 
+const WORKSPACE_COLUMNS = {
+  projects:
+    "id,import_order,code,name,department,status,integration_mode,klaarin_project_id,primary_source,sync_start_date,last_updated_at,is_archived,in_master_timeline,description",
+  activity_statuses:
+    "id,name,color_hex,sort_order,is_archived",
+  project_integrations:
+    "id,project_id,klaarin_project_id,klaarin_project_name,mode,sync_start_date,last_synced_at,auto_sync,default_activity_row_name,connection_status",
+  timeline_rows:
+    "id,group_id,excel_source,project_id,name,sort_order,is_additional_request,source,status_id,historical_status,notes,notes_json,notes_html,notes_updated_at,notes_updated_by",
+  timeline_entries:
+    "id,excel,project_id,row_id,source,klaarin_task_id,linked_klaarin_task_id,title,year,month,week,start_date,end_date,status,is_planned,assignee_id,estimated_hours,actual_hours,is_additional_request,notes,excel_comment_type,import_batch_id,updated_at",
+  klaarin_tasks:
+    "id,klaarin_task_id,klaarin_project_id,project_id,row_id,title,assignee_id,status,start_date,deadline,estimated_hours,actual_hours,task_url,tags,category,timeline_id,is_additional_request,updated_at",
+  task_mappings:
+    "id,project_id,rule_type,match_value,target_row_id,target_row_name,enabled",
+  team_members:
+    "id,name,role,department,daily_capacity_hours,active",
+  time_entries:
+    "id,klaarin_task_id,entry_id,team_member_id,project_id,date,hours,source",
+  manual_overrides:
+    "id,cell_key,project_id,row_id,year,month,week,overridden_count,reason,manual_comment,comment_json,comment_html,has_comment_override,comment_source_snapshot,is_locked,version,updated_by,updated_at",
+  import_batches:
+    "id,details,file_name,imported_at,imported_by,row_count,comment_format_support,status",
+  sync_logs:
+    "id,project_id,project_name,timestamp,trigger,job_name,status,tasks_processed,new_tasks,updated_tasks,unchanged_tasks,overrides_preserved,error_details,message",
+  audit_logs:
+    "id,timestamp,actor,actor_user_id,action,entity_type,entity_id,cell_key,project_id,summary",
+  activity_groups:
+    "id,project_id,name,sort_order",
+  project_aliases:
+    "key,project_id,label",
+};
+
 /**
  * Loads the authoritative shared workspace dataset from Supabase PostgreSQL.
  * Never seeds mock/demo data automatically into a production database.
@@ -61,6 +98,9 @@ export async function readAll(
 export async function loadSharedWorkspaceDataset(
   supabase: SupabaseClient
 ): Promise<ReportingDataset> {
+  function readTable(table: keyof typeof WORKSPACE_COLUMNS, order?: string) {
+    return readAll(supabase, table, order, undefined, WORKSPACE_COLUMNS[table]);
+  }
   const [
     settingsRes,
     projectsRes,
@@ -82,21 +122,21 @@ export async function loadSharedWorkspaceDataset(
       .select("last_synced_at, settings, updated_at")
       .eq("id", "default")
       .maybeSingle(),
-    readAll(supabase, "projects"),
-    readAll(supabase, "activity_statuses"),
-    readAll(supabase, "project_integrations"),
-    readAll(supabase, "timeline_rows"),
-    readAll(supabase, "timeline_entries"),
-    readAll(supabase, "klaarin_tasks"),
-    readAll(supabase, "task_mappings"),
-    readAll(supabase, "team_members"),
-    readAll(supabase, "time_entries"),
-    readAll(supabase, "manual_overrides", "cell_key"),
-    readAll(supabase, "import_batches"),
-    readAll(supabase, "sync_logs"),
-    readAll(supabase, "audit_logs"),
-    readAll(supabase, "activity_groups"),
-    readAll(supabase, "project_aliases", "key"),
+    readTable("projects"),
+    readTable("activity_statuses"),
+    readTable("project_integrations"),
+    readTable("timeline_rows"),
+    readTable("timeline_entries"),
+    readTable("klaarin_tasks"),
+    readTable("task_mappings"),
+    readTable("team_members"),
+    readTable("time_entries"),
+    readTable("manual_overrides", "cell_key"),
+    readTable("import_batches"),
+    readTable("sync_logs"),
+    readTable("audit_logs"),
+    readTable("activity_groups"),
+    readTable("project_aliases", "key"),
   ]);
 
   const firstError =

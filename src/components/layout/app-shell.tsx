@@ -233,7 +233,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isIntegrationRoute = pathname.startsWith("/integration");
   const isSettingsRoute = pathname.startsWith("/settings");
   const hideGlobalSync =
-    isToolsRoute || isIntegrationRoute || isSettingsRoute;
+    !isHydrated || isToolsRoute || isIntegrationRoute || isSettingsRoute;
   const isAdmin = canManageUsers(effectiveRole);
   const canSync = canTriggerSync(effectiveRole);
   const reportingNav = NAV_ITEMS.filter(

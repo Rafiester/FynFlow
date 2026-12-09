@@ -372,3 +372,8 @@
     transform: none !important;
   }
 }
+
+@keyframes workspace-loader-exit {
+  from { opacity: 1; }
+  to { opacity: 0; visibility: hidden; }
+}

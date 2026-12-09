@@ -30,6 +30,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // API handlers verify the user and can write refreshed cookies directly.
+  if (pathname.startsWith("/api/")) return NextResponse.next();
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -65,10 +68,6 @@ export async function proxy(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  if (pathname.startsWith("/api/")) {
-    return response;
-  }
 
   if (!user) {
     if (isPublicAuthPath(pathname)) {

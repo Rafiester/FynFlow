@@ -1,4 +1,6 @@
-import { ReportingStoreProvider } from "@/hooks/use-reporting-store";
+import { Suspense } from "react";
+import { WorkspaceLoading } from "@/components/layout/workspace-loading";
+import { ReportingStoreProvider, WorkspaceRouteContent } from "@/hooks/use-reporting-store";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { AuthProvider } from "@/hooks/use-auth-context";
@@ -11,6 +13,14 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
+  return (
+    <Suspense fallback={<WorkspaceLoading stage="authenticating" />}>
+      <AuthenticatedDashboard>{children}</AuthenticatedDashboard>
+    </Suspense>
+  );
+}
+
+async function AuthenticatedDashboard({ children }: { children: React.ReactNode }) {
   const session = await getAuthenticatedUserContext();
 
   if (session.supabaseConfigured && !session.authenticated) {
@@ -22,8 +32,8 @@ export default async function DashboardLayout({
 
   return (
     <AuthProvider session={session}>
-      <ReportingStoreProvider>
-        <AppShell>{children}</AppShell>
+      <ReportingStoreProvider key={session.user?.id ?? "local"} accountId={session.user?.id}>
+        <AppShell><WorkspaceRouteContent>{children}</WorkspaceRouteContent></AppShell>
       </ReportingStoreProvider>
     </AuthProvider>
   );

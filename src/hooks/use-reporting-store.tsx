@@ -10,6 +10,10 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
+import { usePathname } from "next/navigation";
+import { WorkspaceLoading, type WorkspaceLoadingStage } from "@/components/layout/workspace-loading";
+import { Button } from "@/components/ui/button";
+import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   activityDeletionImpact,
@@ -37,15 +41,36 @@ import type {
 } from "@/types/domain";
 
 const SERVER_SNAPSHOT: ReportingDataset = emptyWorkspace();
-let clientSnapshot: ReportingDataset | null = null;
-const storeListeners = new Set<() => void>();
-
-function subscribeDataset(listener: () => void): () => void {
-  storeListeners.add(listener);
-  return () => {
-    storeListeners.delete(listener);
+function createWorkspaceStore() {
+  let dataset = SERVER_SNAPSHOT;
+  const listeners = new Set<() => void>();
+  const state = {
+    active: false,
+    started: false,
+    savedDataset: SERVER_SNAPSHOT,
+    writable: false,
+    pendingWrites: 0,
+    writes: Promise.resolve(),
+    revision: null as string | null,
+    storedAppearance: undefined as AppSettings["appearance"] | undefined,
+    loading: null as Promise<void> | null,
+    controller: null as AbortController | null,
+    getSnapshot: () => dataset,
+    setDataset(next: ReportingDataset) {
+      dataset = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
   };
+  return { runtime: () => state, subscribe: state.subscribe, getSnapshot: state.getSnapshot };
 }
+
+// Reviewed local imports are outside React. Authenticated workspaces never use
+// this reference and each provider owns its own data and write queue.
+let localWorkspaceStore: ReturnType<ReturnType<typeof createWorkspaceStore>["runtime"]> | null = null;
 
 const UI_PREFS_STORAGE_KEY = "pm-cortex-ui-prefs-v1";
 
@@ -72,46 +97,39 @@ function savePersonalUiPrefs(appearance: AppSettings["appearance"]): void {
   }
 }
 
-function getClientDatasetSnapshot(): ReportingDataset {
-  return clientSnapshot ?? SERVER_SNAPSHOT;
-}
-
-function getServerDatasetSnapshot(): ReportingDataset {
+function getServerDatasetSnapshot() {
   return SERVER_SNAPSHOT;
 }
 
-function setClientDataset(next: ReportingDataset): void {
-  clientSnapshot = next;
-  for (const listener of storeListeners) {
-    listener();
-  }
-}
-
-let writable = false;
-let pendingWrites = 0;
-let writes: Promise<void> = Promise.resolve();
-let revision: string | null = null;
-let storedAppearance: AppSettings["appearance"] | undefined;
-
 export function reviewLocalWorkspace() {
-  if (getSupabaseBoundaryStatus().configured || !writable || pendingWrites)
+  const store = localWorkspaceStore;
+  if (getSupabaseBoundaryStatus().configured || !store?.writable || store.pendingWrites)
     throw Error("Wait for the local workspace to finish loading or saving.");
-  return { base: getClientDatasetSnapshot(), revision };
+  return { base: store.getSnapshot(), revision: store.revision };
 }
 
-async function saveWorkspace(next: ReportingDataset, expected: string | null) {
+class WorkspaceAccessError extends Error {}
+
+async function saveWorkspace(
+  next: ReportingDataset,
+  store: ReturnType<ReturnType<typeof createWorkspaceStore>["runtime"]>,
+  accountId?: string,
+) {
   const response = await fetch("/api/workspace/dataset", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       dataset: {
         ...next,
-        settings: { ...next.settings, appearance: storedAppearance ?? next.settings.appearance },
+        settings: { ...next.settings, appearance: store.storedAppearance ?? next.settings.appearance },
       },
-      expectedWorkspaceUpdatedAt: expected,
+      expectedWorkspaceUpdatedAt: store.revision,
+      expectedAccountId: accountId,
     }),
   });
   const result = await response.json();
+  if (response.status === 401 || response.status === 403)
+    throw new WorkspaceAccessError(result.error ?? "Your account cannot edit this workspace.");
   if (!response.ok || !(result.revision ?? result.workspaceUpdatedAt))
     throw Error(result.error ?? "Workspace save failed.");
   return (result.revision ?? result.workspaceUpdatedAt) as string;
@@ -123,16 +141,20 @@ export async function saveReviewedLocalEdit(
   expected: string | null
 ) {
   const current = reviewLocalWorkspace();
+  const store = localWorkspaceStore!;
   if (current.base !== base || current.revision !== expected)
     throw Error("Workspace changed. Review again.");
-  writable = false;
-  pendingWrites++;
+  store.writable = false;
+  store.pendingWrites++;
   try {
-    revision = await saveWorkspace(next, expected);
-    setClientDataset({ ...next, workspaceUpdatedAt: revision });
+    store.revision = await saveWorkspace(next, store);
+    if (store.active) {
+      store.savedDataset = { ...next, workspaceUpdatedAt: store.revision };
+      store.setDataset(store.savedDataset);
+    }
   } finally {
-    pendingWrites--;
-    writable = true;
+    store.pendingWrites--;
+    store.writable = store.active;
   }
 }
 
@@ -194,126 +216,244 @@ interface ReportingStoreValue {
 
 const ReportingStoreContext = createContext<ReportingStoreValue | null>(null);
 
+type WorkspaceState = "loading" | "ready" | "empty-shared" | "new-local" | "error";
+
+function needsReportingWorkspace(pathname: string) {
+  return pathname !== "/users" && !pathname.startsWith("/tools/");
+}
+
+const WorkspaceLoadContext = createContext<{
+  state: WorkspaceState;
+  hasDataset: boolean;
+  storageError: string;
+  reloadWorkspace: () => Promise<void>;
+  initializeWorkspace: () => Promise<void>;
+  openEmptyWorkspace: () => void;
+} | null>(null);
+
 export function ReportingStoreProvider({
   children,
+  accountId,
 }: {
   children: React.ReactNode;
+  accountId?: string;
 }) {
+  const pathname = usePathname();
+  const needsWorkspace = needsReportingWorkspace(pathname);
+  const [showIntro, setShowIntro] = useState(needsWorkspace);
+  const [workspaceStore] = useState(createWorkspaceStore);
   const [queryClient] = useState(
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: {
-            staleTime: 60_000,
-            refetchOnWindowFocus: false,
-          },
+          queries: { staleTime: 60_000, refetchOnWindowFocus: false },
         },
-      })
+      }),
   );
 
-  // Hydration-safe external store: SSR gets SERVER_SNAPSHOT, client hydrates localStorage cleanly
-  const dataset = useSyncExternalStore(
-    subscribeDataset,
-    getClientDatasetSnapshot,
-    getServerDatasetSnapshot
-  );
-  const [state, setState] = useState<
-    "loading" | "ready" | "empty-shared" | "new-local" | "error"
-  >("loading");
+  const dataset = useSyncExternalStore(workspaceStore.subscribe, workspaceStore.getSnapshot, getServerDatasetSnapshot);
+  const [state, setState] = useState<WorkspaceState>("loading");
+  const [stage, setStage] = useState<WorkspaceLoadingStage>("connecting");
   const [storageError, setStorageError] = useState("");
+  const [hasDataset, setHasDataset] = useState(false);
+  const [sessionChanged, setSessionChanged] = useState(false);
   const isHydrated = state === "ready";
   const [isGlobalSyncing, setIsGlobalSyncing] = useState(false);
   const [syncingProjectIds, setSyncingProjectIds] = useState<string[]>([]);
   const isSyncing = isGlobalSyncing || syncingProjectIds.length > 0;
   const [lastSyncBanner, setLastSyncBanner] = useState<string | null>(null);
-  const remoteActiveRef = useRef(false);
-
   const acceptedEmpty = useRef(false);
-  const loadSequence = useRef(0);
-  const reloadWorkspace = useCallback(async (strict = false, signal?: AbortSignal) => {
-    if (pendingWrites) throw Error("Wait for pending saves before reloading.");
-    const attempt = ++loadSequence.current;
-    writable = false;
-    try {
-      const response = await fetch("/api/workspace/dataset", {
-        cache: "no-store", signal,
-      });
-      if (!response.ok)
-        throw Error(
-          "Workspace storage unavailable. Check the server and retry."
-        );
-      const payload = await response.json();
-      if (signal?.aborted || attempt !== loadSequence.current) return;
-      const base = payload.dataset;
-      if (base === null && payload.source === "local_file") {
-        if (mockReportingRepository.getStorageRevision())
-          throw Error(
-            "A browser workspace exists but the server file is missing. Recover the saved workspace before editing."
-          );
-        setState("new-local");
-        return;
-      }
-      assertWorkspace(base);
-      revision = payload.revision ?? base.workspaceUpdatedAt ?? null;
-      storedAppearance = base.settings.appearance;
-      remoteActiveRef.current = getSupabaseBoundaryStatus().configured;
-      const prefs = loadPersonalUiPrefs();
-      setClientDataset(
-        prefs
-          ? {
-              ...base,
-              settings: {
-                ...base.settings,
-                appearance: { ...base.settings.appearance, ...prefs },
-              },
-            }
-          : base
-      );
-      if (
-        remoteActiveRef.current &&
-        !base.projects.length &&
-        !base.timelineEntries.length &&
-        !acceptedEmpty.current
-      ) {
-        setState("empty-shared");
-      } else {
-        writable = true;
-        setState("ready");
-      }
-    } catch (error) {
-      if (signal?.aborted || attempt !== loadSequence.current) return;
-      setStorageError(
-        error instanceof Error ? error.message : "Workspace load failed."
-      );
-      setState("error");
-      if (strict) throw error;
+
+  const reloadWorkspace = useCallback(async (strict = false) => {
+    const store = workspaceStore.runtime();
+    if (strict && store.loading) await store.loading.catch(() => undefined);
+    if (!store.active) return;
+    if (store.pendingWrites) throw Error("Wait for pending saves before reloading.");
+    if (!store.loading) {
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+      store.controller = controller;
+      store.started = true;
+      store.writable = false;
+      setState("loading");
+      setStage("connecting");
+
+      store.loading = (async () => {
+        try {
+          const response = await fetch("/api/workspace/dataset", { cache: "no-store", signal });
+          if (!store.active || controller.signal.aborted) return;
+          if (response.status === 401 || response.status === 403) {
+            setHasDataset(false);
+            store.savedDataset = SERVER_SNAPSHOT;
+            store.setDataset(SERVER_SNAPSHOT);
+            throw Error(response.status === 401
+              ? "Your session ended. Sign in again to open the workspace."
+              : "Your account no longer has permission to open this workspace.");
+          }
+          if (response.status === 409) throw Error("The workspace changed during loading. Retry.");
+          if (!response.ok) throw Error("The workspace database is unavailable. Retry in a moment.");
+
+          setStage("preparing");
+          const payload = await response.json();
+          if (!store.active || controller.signal.aborted) return;
+          if (accountId && accountId !== payload.accountId) {
+            setHasDataset(false);
+            store.savedDataset = SERVER_SNAPSHOT;
+            store.setDataset(SERVER_SNAPSHOT);
+            throw Error("Your account changed. Sign in again to open the workspace.");
+          }
+          const base = payload.dataset;
+          if (base === null && payload.source === "local_file") {
+            setHasDataset(false);
+            if (mockReportingRepository.getStorageRevision())
+              throw Error("Recover the browser workspace before editing. The saved server file is missing.");
+            setShowIntro(false);
+            setState("new-local");
+            return;
+          }
+          assertWorkspace(base);
+          if (accountId && (typeof payload.revision !== "string" || !payload.revision))
+            throw Error("The server could not verify the saved workspace revision. Retry.");
+          store.revision = payload.revision ?? base.workspaceUpdatedAt ?? null;
+          store.storedAppearance = base.settings.appearance;
+          const prefs = loadPersonalUiPrefs();
+          store.savedDataset = prefs ? {
+            ...base,
+            settings: {
+              ...base.settings,
+              appearance: { ...base.settings.appearance, ...prefs },
+            },
+          } : base;
+          store.setDataset(store.savedDataset);
+          if (accountId && !base.projects.length && !base.timelineEntries.length && !acceptedEmpty.current) {
+            setShowIntro(false);
+            setState("empty-shared");
+          } else {
+            store.writable = true;
+            setHasDataset(true);
+            setState("ready");
+          }
+        } catch (error) {
+          if (!store.active || controller.signal.aborted) return;
+          setStorageError(signal.aborted
+            ? "The workspace request timed out. Check your connection and retry."
+            : error instanceof TypeError
+              ? "Could not reach the workspace. Check your network connection and retry."
+              : error instanceof Error ? error.message : "Workspace load failed.");
+          setShowIntro(false);
+          setState("error");
+          throw error;
+        } finally {
+          if (store.controller === controller) {
+            store.controller = null;
+            store.loading = null;
+          }
+        }
+      })();
     }
-  }, []);
+    await store.loading.catch((error) => {
+      if (strict) throw error;
+    });
+  }, [workspaceStore, accountId]);
 
   useEffect(() => {
+    const store = workspaceStore.runtime();
+    store.active = true;
+    if (!accountId) localWorkspaceStore = store;
     const warn = (event: BeforeUnloadEvent) => {
-      if (pendingWrites) {
-        event.preventDefault();
-        event.returnValue = "";
-      }
+      if (store.pendingWrites) event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    void Promise.resolve().then(() => {
-      if (!controller.signal.aborted) return reloadWorkspace(false, controller.signal);
-    });
     return () => {
-      controller.abort();
-      writable = false;
+      store.active = false;
+      store.writable = false;
+      store.controller?.abort();
+      store.controller = null;
+      store.loading = null;
+      store.started = false;
+      if (localWorkspaceStore === store) localWorkspaceStore = null;
+      window.removeEventListener("beforeunload", warn);
     };
-  }, [reloadWorkspace]);
+  }, [workspaceStore, accountId]);
+
+  useEffect(() => {
+    const store = workspaceStore.runtime();
+    if (!accountId) return;
+    const { data: { subscription } } = createSupabaseBrowserClient().auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || (event === "INITIAL_SESSION" && !session) ||
+          (session && session.user.id !== accountId)) {
+        store.active = false;
+        store.writable = false;
+        store.controller?.abort();
+        store.savedDataset = SERVER_SNAPSHOT;
+        store.setDataset(SERVER_SNAPSHOT);
+        queryClient.clear();
+        setSessionChanged(true);
+        if (session) window.location.reload();
+        else window.location.replace("/login");
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [workspaceStore, accountId, queryClient]);
+
+  useEffect(() => {
+    const store = workspaceStore.runtime();
+    if (!accountId || !hasDataset) return;
+    let controller: AbortController | undefined;
+    const checkRevision = async () => {
+      if (document.visibilityState !== "visible" || !store.writable || store.pendingWrites) return;
+      controller?.abort();
+      const check = new AbortController();
+      controller = check;
+      const revision = store.revision;
+      try {
+        const response = await fetch("/api/workspace/dataset", {
+          method: "HEAD",
+          cache: "no-store",
+          signal: AbortSignal.any([check.signal, AbortSignal.timeout(10_000)]),
+        });
+        if (!store.active || check.signal.aborted) return;
+        if (response.status === 401 || response.status === 403 ||
+            (response.ok && response.headers.get("X-Workspace-Account") !== accountId)) {
+          store.writable = false;
+          store.savedDataset = SERVER_SNAPSHOT;
+          store.setDataset(SERVER_SNAPSHOT);
+          queryClient.clear();
+          setHasDataset(false);
+          setStorageError("Your session or workspace access changed. Sign in again.");
+          setState("error");
+          return;
+        }
+        if (response.ok && store.revision === revision && store.writable &&
+            !store.pendingWrites && response.headers.get("X-Workspace-Revision") !== revision) {
+          await reloadWorkspace();
+        }
+      } catch {
+        // Preserve the verified snapshot if a background network check fails.
+      }
+    };
+    document.addEventListener("visibilitychange", checkRevision);
+    return () => {
+      controller?.abort();
+      document.removeEventListener("visibilitychange", checkRevision);
+    };
+  }, [accountId, hasDataset, queryClient, reloadWorkspace, workspaceStore]);
+
+  useEffect(() => {
+    const store = workspaceStore.runtime();
+    if (!needsWorkspace || store.started) return;
+    let cancelled = false;
+    // Allow React's development setup/cleanup replay to settle before fetching.
+    queueMicrotask(() => {
+      if (!cancelled && !store.started) void reloadWorkspace();
+    });
+    return () => { cancelled = true; };
+  }, [needsWorkspace, reloadWorkspace, workspaceStore]);
 
   // Sync theme class on <html>
   const theme = dataset.settings.appearance.theme;
   useEffect(() => {
+    if (!hasDataset) return;
     const root = document.documentElement;
     const applyTheme = (mode: "light" | "dark") => {
       root.classList.toggle("dark", mode === "dark");
@@ -331,35 +471,44 @@ export function ReportingStoreProvider({
 
     applyTheme(theme);
     return undefined;
-  }, [theme]);
+  }, [theme, hasDataset]);
 
   const mutate = useCallback(
     (updater: (current: ReportingDataset) => ReportingDataset) => {
-      if (!writable) throw Error("Workspace is unavailable for edits.");
-      const current = getClientDatasetSnapshot();
+      const store = workspaceStore.runtime();
+      if (!store.writable) throw Error("Workspace is unavailable for edits.");
+      const current = store.getSnapshot();
       const next = updater(current);
       if (next === current) return;
-      setClientDataset(next);
-      pendingWrites++;
-      writes = writes
+      store.setDataset(next);
+      store.pendingWrites++;
+      store.writes = store.writes
         .then(async () => {
-          if (!writable) return;
-          revision = await saveWorkspace(next, revision);
-          if (!remoteActiveRef.current && getClientDatasetSnapshot() === next)
-            setClientDataset({ ...next, workspaceUpdatedAt: revision });
+          if (!store.active || !store.writable) return;
+          store.revision = await saveWorkspace(next, store, accountId);
+          if (!store.active) return;
+          store.savedDataset = accountId ? next : { ...next, workspaceUpdatedAt: store.revision };
+          if (!accountId && store.getSnapshot() === next)
+            store.setDataset(store.savedDataset);
         })
         .catch((error) => {
-          writable = false;
+          if (!store.active) return;
+          store.writable = false;
+          if (error instanceof WorkspaceAccessError) {
+            setHasDataset(false);
+            store.savedDataset = SERVER_SNAPSHOT;
+          }
+          store.setDataset(store.savedDataset);
           setStorageError(
             error instanceof Error ? error.message : "Workspace save failed."
           );
           setState("error");
         })
         .finally(() => {
-          pendingWrites--;
+          store.pendingWrites--;
         });
     },
-    []
+    [workspaceStore, accountId]
   );
 
   const createProject = useCallback(
@@ -482,7 +631,8 @@ export function ReportingStoreProvider({
 
   const deleteTimelineHierarchy = useCallback(
     async (selection: TimelineDeletionSelection, reviewedImpact: string) => {
-      if (!writable || pendingWrites) throw Error("Wait for workspace saves.");
+      const store = workspaceStore.runtime();
+      if (!store.writable || store.pendingWrites) throw Error("Wait for workspace saves.");
         const response = await fetch("/api/workspace/activities", {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
@@ -495,21 +645,22 @@ export function ReportingStoreProvider({
         }
         await reloadWorkspace();
     },
-    [reloadWorkspace]
+    [reloadWorkspace, workspaceStore]
   );
 
   const deleteActivities = useCallback(
     async (ids: string[], reviewedImpact: string) => {
+      const store = workspaceStore.runtime();
       if (
         JSON.stringify(
-          activityDeletionImpact(getClientDatasetSnapshot(), ids)
+          activityDeletionImpact(store.getSnapshot(), ids)
         ) !== reviewedImpact
       )
         throw Error("Deletion impact changed. Review again.");
       await deleteTimelineHierarchy(
         { projectIds: [], groupIds: [], activityIds: ids },
         JSON.stringify(
-          hierarchicalDeletionImpact(getClientDatasetSnapshot(), {
+          hierarchicalDeletionImpact(store.getSnapshot(), {
             projectIds: [],
             groupIds: [],
             activityIds: ids,
@@ -517,7 +668,7 @@ export function ReportingStoreProvider({
         )
       );
     },
-    [deleteTimelineHierarchy]
+    [deleteTimelineHierarchy, workspaceStore]
   );
 
   const upsertManualOverride = useCallback(
@@ -620,12 +771,13 @@ export function ReportingStoreProvider({
 
   const simulateSync = useCallback(
     async (projectId?: string) => {
+      const store = workspaceStore.runtime();
       // Prevent concurrent global sync or concurrent sync for the same project
       if (!projectId && (isGlobalSyncing || syncingProjectIds.length > 0)) {
-        return getClientDatasetSnapshot().syncLogs[0]!;
+        return store.getSnapshot().syncLogs[0]!;
       }
       if (projectId && (isGlobalSyncing || syncingProjectIds.includes(projectId))) {
-        return getClientDatasetSnapshot().syncLogs[0]!;
+        return store.getSnapshot().syncLogs[0]!;
       }
 
       if (projectId) {
@@ -636,9 +788,9 @@ export function ReportingStoreProvider({
 
       try {
         await new Promise((resolve) => setTimeout(resolve, 420));
-        const current = getClientDatasetSnapshot();
+        const current = store.getSnapshot();
         const result = mockReportingRepository.simulateSync(current, projectId);
-        if (remoteActiveRef.current) {
+        if (accountId) {
           // Existing shared simulation is a preview. Its result never replaces database records.
           setLastSyncBanner(result.log.message);
           return result.log;
@@ -654,15 +806,16 @@ export function ReportingStoreProvider({
         }
       }
     },
-    [isGlobalSyncing, syncingProjectIds, mutate]
+    [isGlobalSyncing, syncingProjectIds, mutate, workspaceStore, accountId]
   );
 
   const updateSettings = useCallback(
     (updater: (prev: AppSettings) => AppSettings) => {
-      const current = getClientDatasetSnapshot();
+      const store = workspaceStore.runtime();
+      const current = store.getSnapshot();
       const nextSettings = updater(current.settings);
       savePersonalUiPrefs(nextSettings.appearance);
-      if (!remoteActiveRef.current && current.settings.appearance !== nextSettings.appearance) storedAppearance = nextSettings.appearance;
+      if (!accountId && current.settings.appearance !== nextSettings.appearance) store.storedAppearance = nextSettings.appearance;
 
       // Personal appearance preferences remain local per user/device without requiring Admin DB write
       const appearanceOnlyChanged =
@@ -672,14 +825,14 @@ export function ReportingStoreProvider({
         nextSettings.sync === current.settings.sync &&
         nextSettings.appearance !== current.settings.appearance;
 
-      if (appearanceOnlyChanged && remoteActiveRef.current) {
-        setClientDataset({ ...current, settings: nextSettings });
+      if (appearanceOnlyChanged && accountId) {
+        store.setDataset({ ...current, settings: nextSettings });
         return;
       }
 
       mutate((curr) => mockReportingRepository.updateSettings(curr, updater));
     },
-    [mutate]
+    [mutate, workspaceStore, accountId]
   );
 
   const testMockConnection = useCallback(
@@ -783,65 +936,80 @@ export function ReportingStoreProvider({
     ]
   );
 
+  const initializeWorkspace = async () => {
+    try {
+      const response = await fetch("/api/workspace/dataset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initialize: true }),
+      });
+      if (!response.ok) throw Error();
+      await reloadWorkspace();
+    } catch {
+      setStorageError("Could not initialize workspace. Check storage and retry.");
+      setState("error");
+    }
+  };
+
+  const intro = showIntro && needsWorkspace && state === "loading" && !hasDataset;
+  const done = showIntro && needsWorkspace && state === "ready";
   return (
     <QueryClientProvider client={queryClient}>
       <ReportingStoreContext.Provider value={value}>
-        {state === "ready" ? (
-          children
-        ) : (
-          <main className="p-6" role="status">
-            {state === "loading" ? (
-              "Loading saved workspace…"
-            ) : state === "new-local" ? (
-              <>
-                This storage directory contains no workspace. Restore a backup
-                or{" "}
-                <button
-                  onClick={async () => {
-                    try {
-                      const res = await fetch("/api/workspace/dataset", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ initialize: true }),
-                      });
-                      if (!res.ok) throw Error();
-                      await reloadWorkspace();
-                    } catch {
-                      setStorageError(
-                        "Could not initialize workspace. Check storage and reload."
-                      );
-                      setState("error");
-                    }
-                  }}
-                >
-                  Create an empty workspace
-                </button>
-              </>
-            ) : state === "empty-shared" ? (
-              <>
-                This Supabase workspace has no saved reporting records. Your
-                local data is still stored separately.{" "}
-                <button
-                  onClick={() => {
-                    acceptedEmpty.current = true;
-                    void reloadWorkspace();
-                  }}
-                >
-                  Open empty workspace
-                </button>
-              </>
-            ) : (
-              <>
-                {storageError}{" "}
-                <button onClick={() => void reloadWorkspace()}>
-                  Reload workspace
-                </button>
-              </>
-            )}
-          </main>
-        )}
+        <WorkspaceLoadContext.Provider value={{
+          state, hasDataset, storageError, reloadWorkspace, initializeWorkspace,
+          openEmptyWorkspace: () => {
+            const store = workspaceStore.runtime();
+            acceptedEmpty.current = true;
+            store.writable = true;
+            setHasDataset(true);
+            setState("ready");
+          },
+        }}>
+          {!sessionChanged && (intro ? <WorkspaceLoading stage={stage} /> : children)}
+          {!sessionChanged && done && (
+            <WorkspaceLoading stage="ready" onComplete={() => setShowIntro(false)} />
+          )}
+        </WorkspaceLoadContext.Provider>
       </ReportingStoreContext.Provider>
     </QueryClientProvider>
+  );
+}
+
+export function WorkspaceRouteContent({ children }: { children: React.ReactNode }) {
+  const workspace = useContext(WorkspaceLoadContext)!;
+  const pathname = usePathname();
+  const { state, hasDataset } = workspace;
+
+  if (!needsReportingWorkspace(pathname)) return children;
+
+  return (
+    <>
+      {state === "loading" && (
+        <div className="space-y-4 py-6" role="status">
+          <p className="text-sm text-muted-foreground">
+            {hasDataset ? "Refreshing saved workspace…" : "Loading reporting data…"}
+          </p>
+          {!hasDataset && <>
+            <div className="h-10 w-1/3 rounded-md bg-muted" />
+            <div className="h-48 rounded-md border border-border bg-muted/50" />
+          </>}
+        </div>
+      )}
+      {state === "error" && <div className="my-4 flex items-center justify-between gap-4 rounded-md border border-border bg-surface p-4">
+        <p role="alert" className="text-sm text-error">{workspace.storageError}</p>
+        <Button variant="outline" onClick={() => void workspace.reloadWorkspace()}>Retry</Button>
+      </div>}
+      {hasDataset && <div className="contents" inert={state !== "ready"}>{children}</div>}
+      {state === "new-local" && <div className="space-y-4 py-6 text-sm">
+        <p>This storage directory contains no workspace. Restore a backup or create an empty workspace.</p>
+        <Button onClick={() => void workspace.initializeWorkspace()}>Create an empty workspace</Button>
+      </div>}
+      {state === "empty-shared" && <div className="space-y-4 py-6 text-sm">
+        <p>This Supabase workspace has no saved reporting records. Your local data is still stored separately.</p>
+        <Button onClick={workspace.openEmptyWorkspace}>Open empty workspace</Button>
+      </div>}
+    </>
   );
 }
 

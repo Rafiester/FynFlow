@@ -741,6 +741,28 @@ export function MasterTimelineView() {
     return map;
   }, [isReorderMode, savedRowsByProject, draftRowOrderByProject]);
 
+  const groupsByProject = useMemo(() => {
+    const byProject = new Map<string, ActivityGroup[]>();
+    for (const group of dataset.activityGroups ?? []) {
+      const groups = byProject.get(group.projectId);
+      if (groups) groups.push(group);
+      else byProject.set(group.projectId, [group]);
+    }
+    return byProject;
+  }, [dataset.activityGroups]);
+
+  const hierarchyByProject = useMemo(() => {
+    const showEmptyGroups = !activitySearch.trim();
+    return new Map(visibleProjects.map((project) => [
+      project.id,
+      activityHierarchy(
+        rowsByProject.get(project.id) ?? [],
+        groupsByProject.get(project.id) ?? [],
+        showEmptyGroups,
+      ),
+    ]));
+  }, [visibleProjects, rowsByProject, groupsByProject, activitySearch]);
+
   const hasUnsavedOrderChanges = useMemo(() => {
     if (!isReorderMode) return false;
     for (const [projectId, rows] of savedRowsByProject.entries()) {
@@ -1383,8 +1405,7 @@ export function MasterTimelineView() {
             </thead>
 
             {visibleProjects.map((project) => {
-              const rows = rowsByProject.get(project.id) ?? [];
-              const blocks=activityHierarchy(rows,dataset.activityGroups?.filter(g=>g.projectId===project.id) ?? [],!activitySearch.trim());
+              const blocks = hierarchyByProject.get(project.id) ?? [];
               const items=blocks.flatMap<(TimelineRow | ActivityGroup)>(block => {
                 if (!block.group) return block.rows;
                 return collapsedGroups.has(block.group.id) && !isReorderMode ? [block.group] : [block.group,...block.rows];
@@ -2157,26 +2178,25 @@ export function MasterTimelineView() {
         setStartYear(Number(start.slice(0,4)));setStartMonth(Number(start.slice(5,7)));setEndYear(Number(end.slice(0,4)));setEndMonth(Number(end.slice(5,7)));
         setUserProjectFilter("all");setActivitySearch("");setViewMode("weekly");setImportOpen(false);
       }}/>}
-      <EditTimelineDialog
-        cell={editDialogCell}
-        projectName={editProjectName}
-        rowName={editRowName}
-        readOnly={!canEdit}
-        onClose={() => setEditDialogCellKey(null)}
-      />
+      {editDialogCell && (
+        <EditTimelineDialog
+          cell={editDialogCell}
+          projectName={editProjectName}
+          rowName={editRowName}
+          readOnly={!canEdit}
+          onClose={() => setEditDialogCellKey(null)}
+        />
+      )}
 
-      {/* Lazy-Loaded Activity Notes Dialog */}
-      <ActivityNotesDialog
-        row={notesDialogRow}
-        projectName={notesDialogProjectName}
-        status={
-          notesDialogRow?.statusId
-            ? statusesById.get(notesDialogRow.statusId) ?? null
-            : null
-        }
-        readOnly={!canEdit}
-        onClose={() => setNotesDialogRowId(null)}
-      />
+      {notesDialogRow && (
+        <ActivityNotesDialog
+          row={notesDialogRow}
+          projectName={notesDialogProjectName}
+          status={notesDialogRow.statusId ? statusesById.get(notesDialogRow.statusId) ?? null : null}
+          readOnly={!canEdit}
+          onClose={() => setNotesDialogRowId(null)}
+        />
+      )}
 
       {/* Confirm Restore Original Data from Context Menu */}
       <Dialog

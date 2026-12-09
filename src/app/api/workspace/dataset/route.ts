@@ -16,6 +16,19 @@ import {
 } from "@/services/supabase/workspace-service";
 import type { ReportingDataset } from "@/types/domain";
 
+export async function HEAD() {
+  const auth = await requireActiveUser();
+  const headers = new Headers({ "Cache-Control": "private, no-store" });
+  if (!auth.ok) return new Response(null, { status: auth.status, headers });
+  try {
+    headers.set("X-Workspace-Revision", await sharedRevision(auth.supabase));
+    headers.set("X-Workspace-Account", auth.user.id);
+    return new Response(null, { headers });
+  } catch {
+    return new Response(null, { status: 503, headers });
+  }
+}
+
 export async function GET(request: NextRequest) {
   if (allowsLocalWorkspace(request.headers)) {
     try {
@@ -37,26 +50,45 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const started = performance.now();
   const auth = await requireActiveUser();
+  const authenticated = performance.now();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
   try {
     const revision = await sharedRevision(auth.supabase);
+    const revisionRead = performance.now();
     const dataset = await loadSharedWorkspaceDataset(auth.supabase);
+    const datasetRead = performance.now();
     if (revision !== (await sharedRevision(auth.supabase)))
-      throw Error("Workspace changed during loading. Retry.");
-    return NextResponse.json({ dataset, revision });
-  } catch (err) {
+      return NextResponse.json(
+        { error: "The workspace changed during loading. Retry." },
+        { status: 409, headers: { "Cache-Control": "private, no-store" } },
+      );
+    const verified = performance.now();
+    const response = NextResponse.json(
+      { dataset, revision, accountId: auth.user.id },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+    const timings = [
+      ["auth", authenticated - started],
+      ["revision", revisionRead - authenticated + verified - datasetRead],
+      ["workspace", datasetRead - revisionRead],
+      ["serialize", performance.now() - verified],
+    ] as const;
+    response.headers.set(
+      "Server-Timing",
+      timings.map(([name, duration]) => `${name};dur=${duration.toFixed(1)}`).join(", "),
+    );
+    return response;
+  } catch {
     return NextResponse.json(
       {
-        error:
-          err instanceof Error
-            ? err.message
-            : "Failed to load shared workspace dataset.",
+        error: "Could not load saved reporting records from the workspace database.",
       },
-      { status: 500 }
+      { status: 500, headers: { "Cache-Control": "private, no-store" } }
     );
   }
 }
@@ -72,12 +104,14 @@ export async function PUT(request: NextRequest) {
 
   let body: {
     dataset?: ReportingDataset;
-    expectedWorkspaceUpdatedAt?: string;
+    expectedWorkspaceUpdatedAt?: string | null;
+    expectedAccountId?: string;
   };
   try {
     body = (await request.json()) as {
       dataset?: ReportingDataset;
-      expectedWorkspaceUpdatedAt?: string;
+      expectedWorkspaceUpdatedAt?: string | null;
+      expectedAccountId?: string;
     };
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
@@ -117,6 +151,9 @@ export async function PUT(request: NextRequest) {
     }
   }
 
+  if (body.expectedAccountId && body.expectedAccountId !== auth!.user.id) {
+    return NextResponse.json({ error: "Your account changed. Reload before editing." }, { status: 403 });
+  }
   try {
     const db = auth!.supabase;
     const expected = body.expectedWorkspaceUpdatedAt;
