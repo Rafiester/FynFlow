@@ -238,7 +238,7 @@ export function IntegrationCenter({
       <TabsList aria-label="Integration providers" className="grid grid-cols-1 gap-3 overflow-visible border-0 p-0 sm:grid-cols-2">
         <TabsTrigger
           value="klaarin"
-          className="min-h-28 min-w-0 flex-col items-stretch justify-between rounded-panel border border-border bg-card p-3 text-left hover:bg-muted data-[state=active]:border-link data-[state=active]:bg-status-info-surface"
+          className="min-h-28 min-w-0 flex-col items-stretch justify-between rounded-panel border border-border bg-card p-3 text-left transition-colors hover:bg-muted data-[state=active]:border-status-info-border data-[state=active]:bg-status-info-surface/50"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -300,7 +300,7 @@ export function IntegrationCenter({
 
         <TabsTrigger
           value="mailjet"
-          className="min-h-28 min-w-0 flex-col items-stretch justify-between rounded-panel border border-border bg-card p-3 text-left hover:bg-muted data-[state=active]:border-link data-[state=active]:bg-status-info-surface"
+          className="min-h-28 min-w-0 flex-col items-stretch justify-between rounded-panel border border-border bg-card p-3 text-left transition-colors hover:bg-muted data-[state=active]:border-status-discovery-border data-[state=active]:bg-status-discovery-surface/50"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -308,7 +308,7 @@ export function IntegrationCenter({
                 className={cn(
                   "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control border",
                   activeProvider === "mailjet"
-                    ? "border-status-info-border bg-status-info-surface text-status-info-icon"
+                    ? "border-status-discovery-border bg-status-discovery-surface text-status-discovery-icon"
                     : "border-border bg-muted/60 text-muted-foreground",
                 )}
                 aria-hidden="true"

@@ -9,12 +9,20 @@ import {
   KeyRound,
   Loader2,
   Mail,
+  MoreHorizontal,
   Pencil,
   Plus,
   Trash2,
   UserCheck,
   UserX,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/controls";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { getRoleDisplayLabel } from "@/lib/auth/permissions";
 import type { UserProfile, UserRole } from "@/types/domain";
@@ -58,6 +66,34 @@ function getStatusBadgeVariant(
     default:
       return "neutral";
   }
+}
+
+function getRoleBadgeVariant(role: UserRole): "discovery" | "info" | "neutral" {
+  switch (role) {
+    case "administrator":
+      return "discovery";
+    case "project_manager":
+      return "info";
+    case "management_viewer":
+    default:
+      return "neutral";
+  }
+}
+
+const AVATAR_TONES = [
+  "bg-status-info-surface text-status-info-foreground border border-status-info-border",
+  "bg-status-teal-surface text-status-teal-foreground border border-status-teal-border",
+  "bg-status-success-surface text-status-success-foreground border border-status-success-border",
+  "bg-status-discovery-surface text-status-discovery-foreground border border-status-discovery-border",
+  "bg-status-warning-surface text-status-warning-foreground border border-status-warning-border",
+];
+
+function getAvatarToneClass(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_TONES[hash % AVATAR_TONES.length]!;
 }
 
 export function UserManagementView() {
@@ -428,7 +464,9 @@ export function UserManagementView() {
                       >
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2.5">
-                            <Avatar>{getInitials(profile.fullName)}</Avatar>
+                            <Avatar className={getAvatarToneClass(profile.id || profile.fullName)}>
+                              {getInitials(profile.fullName)}
+                            </Avatar>
                             <span className="font-medium text-foreground">
                               {profile.fullName}
                             </span>
@@ -437,8 +475,10 @@ export function UserManagementView() {
                         <td className="px-3 py-2 text-muted-foreground">
                           {profile.email}
                         </td>
-                        <td className="px-3 py-2 text-foreground">
-                          {getRoleDisplayLabel(profile.role)}
+                        <td className="px-3 py-2">
+                          <Badge variant={getRoleBadgeVariant(profile.role)}>
+                            {getRoleDisplayLabel(profile.role)}
+                          </Badge>
                         </td>
                         <td className="px-3 py-2">
                           <Badge
@@ -449,10 +489,11 @@ export function UserManagementView() {
                           </Badge>
                         </td>
                         <td className="px-3 py-2 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
+                          <div className="inline-flex items-center justify-end gap-1">
                             <Button
-                              variant="ghost"
-                              size="xs"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 px-2.5 text-xs"
                               disabled={busy}
                               onClick={() => {
                                 setEditTarget(profile);
@@ -461,96 +502,74 @@ export function UserManagementView() {
                                 setEditError(null);
                               }}
                             >
-                              <Pencil className="h-3 w-3" aria-hidden="true" />
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                               Edit
                             </Button>
 
-                            {profile.status === "invited" ? (
-                              <Button
-                                variant="ghost"
-                                size="xs"
-                                disabled={busy}
-                                onClick={() =>
-                                  void runUserAction(profile, "resend_invite")
-                                }
-                              >
-                                <Mail className="h-3 w-3" aria-hidden="true" />
-                                Resend
-                              </Button>
-                            ) : (
-                              <Button
-                                variant="ghost"
-                                size="xs"
-                                disabled={
-                                  busy || profile.status === "deactivated"
-                                }
-                                onClick={() =>
-                                  void runUserAction(
-                                    profile,
-                                    "send_password_reset"
-                                  )
-                                }
-                              >
-                                <KeyRound
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />
-                                Reset Password
-                              </Button>
-                            )}
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  className="h-8 w-8"
+                                  disabled={busy}
+                                  aria-label={`More actions for ${profile.fullName}`}
+                                >
+                                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                {profile.status === "invited" ? (
+                                  <DropdownMenuItem
+                                    disabled={busy}
+                                    onSelect={() => void runUserAction(profile, "resend_invite")}
+                                  >
+                                    <Mail className="mr-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                                    Resend Invite
+                                  </DropdownMenuItem>
+                                ) : (
+                                  <DropdownMenuItem
+                                    disabled={busy || profile.status === "deactivated"}
+                                    onSelect={() => void runUserAction(profile, "send_password_reset")}
+                                  >
+                                    <KeyRound className="mr-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                                    Reset Password
+                                  </DropdownMenuItem>
+                                )}
 
-                            {profile.status === "deactivated" ? (
-                              <Button
-                                variant="ghost"
-                                size="xs"
-                                disabled={busy}
-                                onClick={() =>
-                                  void runUserAction(profile, "reactivate")
-                                }
-                              >
-                                <UserCheck
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />
-                                Reactivate
-                              </Button>
-                            ) : (
-                              <Button
-                                variant="ghost"
-                                size="xs"
-                                disabled={busy || isSelf}
-                                className="text-muted-foreground hover:text-error"
-                                title={
-                                  isSelf
-                                    ? "You cannot deactivate your own account"
-                                    : "Deactivate user"
-                                }
-                                onClick={() =>
-                                  void runUserAction(profile, "deactivate")
-                                }
-                              >
-                                <UserX
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />
-                                Deactivate
-                              </Button>
-                            )}
-                            <Button
-                              variant="destructive-outline"
-                              size="xs"
-                              aria-label={`Delete user ${profile.fullName}`}
-                              title={isSelf ? "You cannot delete your own account" : "Delete user"}
-                              disabled={busy || isSelf || deleting}
-                              onClick={() => {
-                                setDeleteEmail("");
-                                setDeleteError(null);
-                                setDeleteTarget(profile);
-                              }}
-                            >
-                              <Trash2 className="h-3 w-3" aria-hidden="true" />
-                              Delete User
-                            </Button>
+                                {profile.status === "deactivated" ? (
+                                  <DropdownMenuItem
+                                    disabled={busy}
+                                    onSelect={() => void runUserAction(profile, "reactivate")}
+                                  >
+                                    <UserCheck className="mr-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                                    Reactivate
+                                  </DropdownMenuItem>
+                                ) : (
+                                  <DropdownMenuItem
+                                    disabled={busy || isSelf}
+                                    onSelect={() => void runUserAction(profile, "deactivate")}
+                                  >
+                                    <UserX className="mr-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                                    Deactivate
+                                  </DropdownMenuItem>
+                                )}
+
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  disabled={busy || isSelf || deleting}
+                                  className="text-destructive focus:text-destructive"
+                                  onSelect={() => {
+                                    setDeleteEmail("");
+                                    setDeleteError(null);
+                                    setDeleteTarget(profile);
+                                  }}
+                                >
+                                  <Trash2 className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                                  Delete User
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
                         </td>
                       </tr>

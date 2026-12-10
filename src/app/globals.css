@@ -147,6 +147,11 @@
   --color-status-discovery-border: var(--status-discovery-border);
   --color-status-discovery-icon: var(--status-discovery-icon);
   --color-status-discovery-hover: var(--status-discovery-hover);
+  --color-status-teal-foreground: var(--status-teal-foreground);
+  --color-status-teal-surface: var(--status-teal-surface);
+  --color-status-teal-border: var(--status-teal-border);
+  --color-status-teal-icon: var(--status-teal-icon);
+  --color-status-teal-hover: var(--status-teal-hover);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
   --radius-compact: var(--corner-compact);

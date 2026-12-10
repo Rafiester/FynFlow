@@ -37,22 +37,23 @@ export function TeamWorkloadView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border">
         <div
-          role="group"
+          role="tablist"
           aria-label="Workload data source"
-          className="inline-flex rounded-panel border border-border bg-surface p-1 text-xs"
+          className="flex items-center gap-1"
         >
           {supabaseConfigured ? (
             <button
               type="button"
-              aria-pressed={sourceMode === "klaarin"}
+              role="tab"
+              aria-selected={sourceMode === "klaarin"}
               onClick={() => setSourceMode("klaarin")}
               className={cn(
-                "rounded-control px-3 py-1.5 font-medium transition-colors cursor-pointer",
+                "relative cursor-pointer px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 sourceMode === "klaarin"
-                  ? "bg-selected-surface text-foreground"
-                  : "text-text-secondary hover:bg-muted hover:text-foreground",
+                  ? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               Klaarin Operational Workload
@@ -60,22 +61,23 @@ export function TeamWorkloadView() {
           ) : null}
           <button
             type="button"
-            aria-pressed={sourceMode === "manual"}
+            role="tab"
+            aria-selected={sourceMode === "manual"}
             onClick={() => setSourceMode("manual")}
             className={cn(
-              "rounded-control px-3 py-1.5 font-medium transition-colors cursor-pointer",
+              "relative cursor-pointer px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               sourceMode === "manual"
-                ? "bg-selected-surface text-foreground"
-                : "text-text-secondary hover:bg-muted hover:text-foreground",
+                ? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+                : "text-muted-foreground hover:text-foreground",
             )}
           >
             {supabaseConfigured ? "Historical Manual Baseline" : "Workspace Workload Baseline (Demo)"}
           </button>
         </div>
 
-        <span className="text-xs text-muted-foreground">
+        <span className="pb-1 text-xs text-muted-foreground">
           {sourceMode === "klaarin"
-            ? "Powered by synchronized Klaarin teams, time reports, capacity, and holidays"
+            ? "Synchronized Klaarin teams, time reports, capacity, and holidays"
             : "Isolated manual & Excel baseline reporting"}
         </span>
       </div>

@@ -762,8 +762,13 @@ export function ManagementOverviewDashboard({
 
       {/* 3. Four Primary Management KPIs */}
       <section aria-label="Primary management KPIs" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-border bg-surface p-4">
-          <div className="text-[12px] font-medium text-muted-foreground">Active Projects</div>
+        <div
+          className={cn(
+            "rounded-lg border p-4 transition-colors",
+            kpis ? "border-status-info-border bg-status-info-surface/40" : "border-border bg-surface",
+          )}
+        >
+          <div className="text-[12px] font-medium text-status-info-foreground">Active Projects</div>
           <div className="mt-1.5 text-[28px] font-semibold leading-tight tracking-tight tabular-nums text-foreground">
             {kpis ? kpis.activeProjectsCount : "—"}
           </div>
@@ -772,14 +777,34 @@ export function ManagementOverviewDashboard({
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-surface p-4">
-          <div className="text-[12px] font-medium text-muted-foreground">Projects Requiring Attention</div>
+        <div
+          className={cn(
+            "rounded-lg border p-4 transition-colors",
+            kpis && tasksSynced && kpis.atRiskProjectsCount > 0
+              ? "border-status-danger-border bg-status-danger-surface/40"
+              : kpis && tasksSynced && kpis.attentionProjectsCount > 0
+                ? "border-status-warning-border bg-status-warning-surface/40"
+                : "border-border bg-surface",
+          )}
+        >
+          <div
+            className={cn(
+              "text-[12px] font-medium",
+              kpis && tasksSynced && kpis.atRiskProjectsCount > 0
+                ? "text-status-danger-foreground"
+                : kpis && tasksSynced && kpis.attentionProjectsCount > 0
+                  ? "text-status-warning-foreground"
+                  : "text-muted-foreground",
+            )}
+          >
+            Projects Requiring Attention
+          </div>
           <div
             className={cn(
               "mt-1.5 text-[28px] font-semibold leading-tight tracking-tight tabular-nums",
-              kpis && kpis.atRiskProjectsCount > 0
-                ? "text-status-error-foreground"
-                : kpis && kpis.attentionProjectsCount > 0
+              kpis && tasksSynced && kpis.atRiskProjectsCount > 0
+                ? "text-status-danger-foreground"
+                : kpis && tasksSynced && kpis.attentionProjectsCount > 0
                   ? "text-status-warning-foreground"
                   : "text-foreground",
             )}
@@ -797,8 +822,30 @@ export function ManagementOverviewDashboard({
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-surface p-4">
-          <div className="text-[12px] font-medium text-muted-foreground">Team Utilization</div>
+        <div
+          className={cn(
+            "rounded-lg border p-4 transition-colors",
+            kpis &&
+              timeSynced &&
+              kpis.teamActualUtilizationPct !== null &&
+              kpis.teamActualUtilizationPct >= kpis.monthlyTargetPct
+              ? "border-status-success-border bg-status-success-surface/40"
+              : "border-border bg-surface",
+          )}
+        >
+          <div
+            className={cn(
+              "text-[12px] font-medium",
+              kpis &&
+                timeSynced &&
+                kpis.teamActualUtilizationPct !== null &&
+                kpis.teamActualUtilizationPct >= kpis.monthlyTargetPct
+                ? "text-status-success-foreground"
+                : "text-muted-foreground",
+            )}
+          >
+            Team Utilization
+          </div>
           <div className="mt-1.5 text-[28px] font-semibold leading-tight tracking-tight tabular-nums text-foreground">
             {kpis?.teamEffectiveCapacityHours === 0
               ? "N/A"
@@ -815,8 +862,24 @@ export function ManagementOverviewDashboard({
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-surface p-4">
-          <div className="text-[12px] font-medium text-muted-foreground">Actual Logged Hours</div>
+        <div
+          className={cn(
+            "rounded-lg border p-4 transition-colors",
+            kpis && timeSynced && kpis.actualLoggedHours !== null
+              ? "border-status-teal-border bg-status-teal-surface/40"
+              : "border-border bg-surface",
+          )}
+        >
+          <div
+            className={cn(
+              "text-[12px] font-medium",
+              kpis && timeSynced && kpis.actualLoggedHours !== null
+                ? "text-status-teal-foreground"
+                : "text-muted-foreground",
+            )}
+          >
+            Actual Logged Hours
+          </div>
           <div className="mt-1.5 text-[28px] font-semibold leading-tight tracking-tight tabular-nums text-foreground">
             {kpis?.actualLoggedHours !== null && kpis?.actualLoggedHours !== undefined
               ? `${kpis.actualLoggedHours.toFixed(1)}h`
@@ -1565,8 +1628,8 @@ export function ManagementOverviewDashboard({
                       contentStyle={{ backgroundColor: "var(--surface)", borderColor: "var(--border)", fontSize: "12px" }}
                     />
                     <Legend wrapperStyle={{ fontSize: "11px" }} />
-                    <Bar dataKey="actualHours" name="Actual Hours" fill="#dc2626" maxBarSize={22} />
-                    <Line type="monotone" dataKey="targetPaceHours" name="Target Pace" stroke="#16a34a" dot={false} strokeWidth={1.5} />
+                    <Bar dataKey="actualHours" name="Actual Hours" fill="#0891b2" maxBarSize={22} />
+                    <Line type="monotone" dataKey="targetPaceHours" name="Target Pace" stroke="#16a34a" dot={false} strokeWidth={1.75} />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>

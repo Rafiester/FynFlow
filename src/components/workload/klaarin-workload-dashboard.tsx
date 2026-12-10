@@ -63,9 +63,14 @@ function ProgressBar({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={pct === null ? 0 : Math.round(pct)}
-      className="h-2 w-full overflow-hidden rounded-full bg-muted"
+      className="relative h-2 w-full overflow-hidden rounded-full bg-muted"
     >
       <div className={cn("h-full rounded-full transition-[width] duration-200", fillClass)} style={{ width: `${width}%` }} />
+      <span
+        aria-hidden="true"
+        title="70% monthly target"
+        className="pointer-events-none absolute inset-y-0 left-[70%] w-px bg-foreground/45"
+      />
     </div>
   );
 }
@@ -471,15 +476,23 @@ export function KlaarinWorkloadDashboard() {
 
       {/* Summary KPI Cards */}
       <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-        <div className="rounded-md border border-border bg-surface p-3">
-          <div className="text-[11px] font-medium text-muted-foreground">Team Members</div>
+        <div className="rounded-lg border border-status-info-border bg-status-info-surface/35 p-3">
+          <div className="text-[11px] font-medium text-status-info-foreground">Team Members</div>
           <div className="mt-1 text-lg font-semibold tabular-nums">{data?.summary.totalMembers ?? "—"}</div>
           <div className="text-[10px] text-muted-foreground tabular-nums">
             {data?.targetConfig.workingHoursPerDay ? `${data.targetConfig.workingHoursPerDay}h/day Klaarin cal.` : "Calendar pending"}
           </div>
         </div>
-        <div className="rounded-md border border-border bg-surface p-3" title="Actual hours = finalized non-running Klaarin time entries in Asia/Jakarta">
-          <div className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+        <div
+          className={cn(
+            "rounded-lg border p-3",
+            data?.summary.totalActualPeriodHours !== null && data?.summary.totalActualPeriodHours !== undefined
+              ? "border-status-teal-border bg-status-teal-surface/35"
+              : "border-border bg-surface",
+          )}
+          title="Actual hours = finalized non-running Klaarin time entries in Asia/Jakarta"
+        >
+          <div className="flex items-center gap-1 text-[11px] font-medium text-status-teal-foreground">
             Actual Logged Hours <Info className="h-3 w-3" aria-hidden="true" />
           </div>
           <div className="mt-1 text-lg font-semibold tabular-nums">
@@ -491,7 +504,17 @@ export function KlaarinWorkloadDashboard() {
             {data?.summary.runningTimerCount ? `${data.summary.runningTimerCount} running excluded` : "Finalized entries only"}
           </div>
         </div>
-        <div className="rounded-md border border-border bg-surface p-3" title="Total eligible logged hours / total eligible effective capacity × 100">
+        <div
+          className={cn(
+            "rounded-lg border p-3",
+            data?.summary.teamActualUtilizationPct !== null &&
+              data?.summary.teamActualUtilizationPct !== undefined &&
+              data.summary.teamActualUtilizationPct >= activeTargetPct
+              ? "border-status-success-border bg-status-success-surface/35"
+              : "border-border bg-surface",
+          )}
+          title="Total eligible logged hours / total eligible effective capacity × 100"
+        >
           <div className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
             {data?.filters.isProjectFiltered ? "Project Contribution" : "Team Utilization"}
             <Info className="h-3 w-3" aria-hidden="true" />
@@ -509,8 +532,8 @@ export function KlaarinWorkloadDashboard() {
               : "—"}
           </div>
         </div>
-        <div className="rounded-md border border-border bg-surface p-3" title="Estimated effort on overlapping synchronized tasks (never summed into actual hours)">
-          <div className="text-[11px] font-medium text-muted-foreground">Estimated Allocated</div>
+        <div className="rounded-lg border border-status-discovery-border bg-status-discovery-surface/30 p-3" title="Estimated effort on overlapping synchronized tasks (never summed into actual hours)">
+          <div className="text-[11px] font-medium text-status-discovery-foreground">Estimated Allocated</div>
           <div className="mt-1 text-lg font-semibold tabular-nums">
             {data?.summary.totalEstimatedAssignedHours !== null && data?.summary.totalEstimatedAssignedHours !== undefined
               ? `${data.summary.totalEstimatedAssignedHours.toFixed(1)}h`
@@ -520,15 +543,31 @@ export function KlaarinWorkloadDashboard() {
             {data?.summary.unestimatedTaskCount ?? 0} unestimated tasks
           </div>
         </div>
-        <div className="rounded-md border border-border bg-surface p-3">
-          <div className="text-[11px] font-medium text-muted-foreground">Achieved / On Track</div>
-          <div className="mt-1 text-lg font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+        <div className="rounded-lg border border-status-success-border bg-status-success-surface/35 p-3">
+          <div className="text-[11px] font-medium text-status-success-foreground">Achieved / On Track</div>
+          <div className="mt-1 text-lg font-semibold tabular-nums text-status-success-foreground">
             {data ? `${data.summary.targetAchievedCount} / ${data.summary.onTrackCount}` : "—"}
           </div>
           <div className="text-[10px] text-muted-foreground">Monthly target ≥ {activeTargetPct}%</div>
         </div>
-        <div className="rounded-md border border-border bg-surface p-3">
-          <div className="text-[11px] font-medium text-muted-foreground">Behind Pace / Missing</div>
+        <div
+          className={cn(
+            "rounded-lg border p-3",
+            data && data.summary.behindTargetCount > 0
+              ? "border-status-warning-border bg-status-warning-surface/35"
+              : "border-border bg-surface",
+          )}
+        >
+          <div
+            className={cn(
+              "text-[11px] font-medium",
+              data && data.summary.behindTargetCount > 0
+                ? "text-status-warning-foreground"
+                : "text-muted-foreground",
+            )}
+          >
+            Behind Pace / Missing
+          </div>
           <div className="mt-1 text-lg font-semibold tabular-nums">
             {data ? `${data.summary.behindTargetCount} / ${data.summary.dataUnavailableCount}` : "—"}
           </div>
@@ -727,8 +766,8 @@ export function KlaarinWorkloadDashboard() {
                     <YAxis unit="h" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} />
                     <RechartsTooltip contentStyle={{ backgroundColor: "var(--surface)", borderColor: "var(--border)", fontSize: "12px" }} />
                     <Legend wrapperStyle={{ fontSize: "11px" }} />
-                    <Bar dataKey="Actual" fill="#2563eb" maxBarSize={28} />
-                    <Bar dataKey="Estimated" fill="#71717a" maxBarSize={28} />
+                    <Bar dataKey="Actual" fill="#0891b2" maxBarSize={28} />
+                    <Bar dataKey="Estimated" fill="#8b5cf6" maxBarSize={28} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -751,8 +790,8 @@ export function KlaarinWorkloadDashboard() {
                     <YAxis unit="h" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} />
                     <RechartsTooltip contentStyle={{ backgroundColor: "var(--surface)", borderColor: "var(--border)", fontSize: "12px" }} />
                     <Legend wrapperStyle={{ fontSize: "11px" }} />
-                    <Bar dataKey="actualHours" name="Actual Hours" fill="#dc2626" maxBarSize={24} />
-                    <Line type="monotone" dataKey="targetPaceHours" name={`Target Pace (${activeTargetPct}%)`} stroke="#16a34a" dot={false} strokeWidth={1.5} />
+                    <Bar dataKey="actualHours" name="Actual Hours" fill="#0891b2" maxBarSize={24} />
+                    <Line type="monotone" dataKey="targetPaceHours" name={`Target Pace (${activeTargetPct}%)`} stroke="#16a34a" dot={false} strokeWidth={1.75} />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>

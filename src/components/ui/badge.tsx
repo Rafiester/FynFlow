@@ -15,6 +15,7 @@ const badgeVariants = cva(
         info: "border-status-info-border bg-status-info-surface text-status-info-foreground",
         neutral: "border-status-neutral-border bg-status-neutral-surface text-status-neutral-foreground",
         discovery: "border-status-discovery-border bg-status-discovery-surface text-status-discovery-foreground",
+        teal: "border-status-teal-border bg-status-teal-surface text-status-teal-foreground",
       },
     },
     defaultVariants: {

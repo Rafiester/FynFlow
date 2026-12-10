@@ -99,6 +99,17 @@
   --palette-discovery-dark-icon: #c4b5fd;
   --palette-discovery-dark-hover: #3a2c58;
 
+  --palette-teal-light-foreground: #0e7490;
+  --palette-teal-light-surface: #ecfeff;
+  --palette-teal-light-border: #a5f3fc;
+  --palette-teal-light-icon: #0891b2;
+  --palette-teal-light-hover: #cffafe;
+  --palette-teal-dark-foreground: #a5f3fc;
+  --palette-teal-dark-surface: #12313c;
+  --palette-teal-dark-border: #1e5b6d;
+  --palette-teal-dark-icon: #67e8f9;
+  --palette-teal-dark-hover: #194250;
+
   --space-0: 0;
   --space-2: 0.125rem;
   --space-4: 0.25rem;
@@ -206,6 +217,12 @@
   --status-discovery-border: var(--palette-discovery-light-border);
   --status-discovery-icon: var(--palette-discovery-light-icon);
   --status-discovery-hover: var(--palette-discovery-light-hover);
+
+  --status-teal-foreground: var(--palette-teal-light-foreground);
+  --status-teal-surface: var(--palette-teal-light-surface);
+  --status-teal-border: var(--palette-teal-light-border);
+  --status-teal-icon: var(--palette-teal-light-icon);
+  --status-teal-hover: var(--palette-teal-light-hover);
 }
 
 .dark,
@@ -277,6 +294,12 @@
   --status-discovery-border: var(--palette-discovery-dark-border);
   --status-discovery-icon: var(--palette-discovery-dark-icon);
   --status-discovery-hover: var(--palette-discovery-dark-hover);
+
+  --status-teal-foreground: var(--palette-teal-dark-foreground);
+  --status-teal-surface: var(--palette-teal-dark-surface);
+  --status-teal-border: var(--palette-teal-dark-border);
+  --status-teal-icon: var(--palette-teal-dark-icon);
+  --status-teal-hover: var(--palette-teal-dark-hover);
 }
 
 /* Shared aliases and component roles resolve against the active theme. */
