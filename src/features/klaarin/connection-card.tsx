@@ -13,7 +13,7 @@ import {
 } from "./connection-model";
 
 const path = "/api/workspace/klaarin";
-type Action = "connect" | "test" | "projects";
+type Action = "connect" | "upgrade" | "test" | "projects";
 const emptyConnection: KlaarinConnectionSummary = {
   details: null, expiresAt: null, checks: [], error: null,
 };
@@ -52,7 +52,7 @@ export function useKlaarinConnection(accountId: string | undefined, enabled: boo
         }
         throw Error(message);
       }
-      if (kind === "connect") {
+      if (kind === "connect" || kind === "upgrade") {
         const destination = new URL(body.url);
         if (destination.origin !== "https://klaarin.com" || destination.pathname !== "/oauth/authorize")
           throw Error("Unexpected Klaarin sign-in destination.");
@@ -115,7 +115,7 @@ export function KlaarinConnectionCard({ state, canConfigure }: {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id="klaarin-connection-heading" className="text-subsection font-semibold">Klaarin MCP connection</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Read-only access to Klaarin profile, projects, and tasks.</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Read-only access to Klaarin profile, projects, tasks, teams, time logs, workload, and holidays.</p>
         </div>
         <Badge variant={badge.variant}>{badge.label}</Badge>
       </div>
@@ -133,7 +133,15 @@ export function KlaarinConnectionCard({ state, canConfigure }: {
               <div><dt className="text-muted-foreground">Last successful check</dt><dd>{formatTimestampJakarta(details.checkedAt)}</dd></div>
               <div><dt className="text-muted-foreground">Response time</dt><dd className="tabular-nums">{details.responseTimeMs} ms</dd></div>
               <div className="sm:col-span-2"><dt className="text-muted-foreground">Available read tools</dt><dd className="font-mono wrap-anywhere">
-                {[...details.tools, ...(details.taskAccess ? ["list_tasks"] : []), ...(details.archivedTaskAccess ? ["list_archived_tasks"] : [])].join(", ")}
+                {[
+                  ...details.tools,
+                  ...(details.taskAccess ? ["list_tasks"] : []),
+                  ...(details.archivedTaskAccess ? ["list_archived_tasks"] : []),
+                  ...(details.teamAccess ? ["list_teams", "get_team", "get_dashboard_team_members"] : []),
+                  ...(details.timeAccess ? ["list_time_report_entries", "get_time_report"] : []),
+                  ...(details.workloadAccess ? ["get_dashboard_workload", "get_workload_report"] : []),
+                  ...(details.holidayAccess ? ["list_persisted_public_holidays"] : []),
+                ].join(", ")}
               </dd></div>
               {connection?.expiresAt ? (
                 <div className="sm:col-span-2">

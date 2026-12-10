@@ -23,6 +23,7 @@ import {
 } from "@/features/klaarin/integration-view";
 import { KlaarinConnectionCard, klaarinBadge, useKlaarinConnection } from "@/features/klaarin/connection-card";
 import { KlaarinTaskCard } from "@/features/klaarin/task-card";
+import { KlaarinTeamWorkloadCard } from "@/features/klaarin/team-workload-card";
 import { MailjetWorkspace } from "@/features/mailjet/integration-card";
 import { formatStatsRetrievedAt } from "@/features/mailjet/campaign-report-model";
 import { useMailjet } from "@/features/mailjet/use-mailjet";
@@ -265,6 +266,10 @@ export function IntegrationCenter({
                 {canConfigureKlaarin ? <KlaarinTaskCard key={user?.id} accountId={user?.id} connection={klaarin.query.data}
                   previews={klaarin.projects} onPreview={() => klaarin.action.mutate("projects")}
                   previewing={klaarin.action.isPending && klaarin.action.variables === "projects"} /> : null}
+                {canConfigureKlaarin ? <KlaarinTeamWorkloadCard key={`workload-${user?.id}`} accountId={user?.id}
+                  connection={klaarin.query.data}
+                  onUpgradePermissions={() => klaarin.action.mutate("upgrade")}
+                  upgrading={klaarin.action.isPending && klaarin.action.variables === "upgrade"} /> : null}
               </div>
             : <KlaarinWorkspace activeTab={klaarinTab} onTabChange={setKlaarinTab} />
         ) : (

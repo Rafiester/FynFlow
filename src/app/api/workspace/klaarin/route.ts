@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAppOrigin } from "@/lib/auth/app-origin";
 import { requireActiveUser } from "@/lib/supabase/server";
-import { klaarinAction, klaarinErrorMessage, type KlaarinErrorCode } from "@/features/klaarin/connection-model";
+import { klaarinAction, klaarinErrorMessage, klaarinGrantedScopes, type KlaarinErrorCode } from "@/features/klaarin/connection-model";
 import {
   authorizationCookie, callbackPath, getKlaarinConfiguration,
   publicKlaarinConnection, recordKlaarinCheck, savedKlaarinConnection, sealKlaarin, withKlaarinAccess,
@@ -41,11 +41,15 @@ export async function POST(request: NextRequest) {
     if (!action.success) return NextResponse.json({ error: "Select a valid Klaarin action." }, { status: 400, headers });
     const configuration = getKlaarinConfiguration();
     const saved = await savedKlaarinConnection();
-    if (action.data === "connect") {
+    if (action.data === "connect" || action.data === "upgrade") {
       const redirectUri = origin + callbackPath;
-      const clientId = saved.redirect_uri === redirectUri &&
+      const hasAllScopes = klaarinGrantedScopes.every((scope) =>
+        saved.last_success?.grantedScopes?.includes(scope));
+      const clientId = action.data === "connect" &&
+        saved.redirect_uri === redirectUri &&
         saved.last_success?.taskScopeGranted &&
-        saved.last_success?.refreshCapable
+        saved.last_success?.refreshCapable &&
+        hasAllScopes
         ? saved.client_id : null;
       const { pending, url } = await beginAuthorization(redirectUri, saved.grant_id, clientId);
       const response = NextResponse.json({ url }, { headers });
@@ -55,7 +59,7 @@ export async function POST(request: NextRequest) {
       return response;
     }
 
-    const mode = action.data;
+    const mode: "test" | "projects" = action.data;
     const { workspaceId } = configuration;
     let activeSaved = saved;
     let result;

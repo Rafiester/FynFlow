@@ -9,6 +9,12 @@ import {
 } from "@/features/klaarin/connection-model";
 import { KlaarinFailure, klaarinResource, providerFailure } from "./oauth";
 import { archivedTaskPage, taskPage, type KlaarinTask, type TaskSyncScope } from "@/features/klaarin/task-model";
+import {
+  dashboardTeamMembersResponseSchema, dashboardWorkloadResponseSchema, getTeamResponseSchema,
+  listPersistedHolidaysEnvelopeSchema, listTeamsResponseSchema, listTimeReportEntriesEnvelopeSchema,
+  type KlaarinDashboardWorkload, type KlaarinNormalizedHoliday, type KlaarinNormalizedTimeEntry,
+} from "@/features/klaarin/workload-model";
+import { resolveDescendantTeamIds, splitJakartaDateRange, toJakartaUtcRange } from "@/lib/calculations/klaarin-workload";
 
 const identity = z.object({
   actor: z.object({ displayName: z.string().max(250).nullable() }),
@@ -25,8 +31,25 @@ type ReadArgs = {
   list_projects: { limit: number; cursor?: string };
   list_tasks: TaskSyncScope & { projectId: number; mine: false; limit: number; cursor?: string };
   list_archived_tasks: ReadArgs["list_tasks"];
+  list_teams: { offset?: number; limit?: number };
+  get_team: { teamId: number };
+  get_dashboard_team_options: Record<string, never>;
+  get_dashboard_team_members: { teams?: string };
+  list_time_report_entries: { taskId?: number; userIds?: string[]; projectIds?: number[]; startDate?: string; endDate?: string };
+  get_dashboard_workload: { mode?: "daily" | "monthly"; project?: string; assignee?: string; team?: string; from?: string; to?: string };
+  list_persisted_public_holidays: { from?: string; to?: string; offset?: number; limit?: number };
 };
 type Call = <N extends keyof ReadArgs>(name: N, args: ReadArgs[N]) => Promise<unknown>;
+type AccessCapabilities = {
+  tasks: boolean;
+  archived: boolean;
+  teams: boolean;
+  dashboard: boolean;
+  workload: boolean;
+  time: boolean;
+  timeReports: boolean;
+  holidays: boolean;
+};
 
 function extractStructuredPayload(result: Record<string, unknown>): unknown {
   if ("structuredContent" in result && result.structuredContent !== undefined && result.structuredContent !== null) {
@@ -78,10 +101,11 @@ function boundedResponse(response: Response): Response {
 async function withKlaarin<T>(
   token: string,
   expectedWorkspaceId: string,
-  read: (call: Call, context: z.infer<typeof identity>, access: { tasks: boolean; archived: boolean }) => Promise<T>,
+  read: (call: Call, context: z.infer<typeof identity>, access: AccessCapabilities) => Promise<T>,
+  totalTimeoutMs = 22_000,
 ) {
   if (typeof window !== "undefined") throw new KlaarinFailure("configuration");
-  const signal = AbortSignal.timeout(22_000);
+  const signal = AbortSignal.timeout(totalTimeoutMs);
   const options = { signal, timeout: 5_000 };
   let retried = false;
   const client = new Client({ name: "FynFlow", version: "0.1.0" });
@@ -150,9 +174,20 @@ async function withKlaarin<T>(
     if (!klaarinScopes.every((scope) => context.scopes.includes(scope)) ||
         context.scopes.some((scope) => !allowed.includes(scope)))
       throw new KlaarinFailure("permissions");
-    const taskAccess = advertised.has("list_tasks") && context.scopes.includes(klaarinTaskScope) &&
-      ["owner", "admin", "administrator"].includes(context.workspace.role.toLowerCase());
-    return await read(call, context, { tasks: taskAccess, archived: taskAccess && advertised.has("list_archived_tasks") });
+    const isPrivileged = ["owner", "admin", "administrator"].includes(context.workspace.role.toLowerCase());
+    const isLeadOrPrivileged = isPrivileged || context.workspace.role.toLowerCase() === "lead";
+    const taskAccess = advertised.has("list_tasks") && context.scopes.includes(klaarinTaskScope) && isPrivileged;
+    const access: AccessCapabilities = {
+      tasks: taskAccess,
+      archived: taskAccess && advertised.has("list_archived_tasks"),
+      teams: advertised.has("list_teams") && advertised.has("get_team") && context.scopes.includes("teams:read"),
+      dashboard: advertised.has("get_dashboard_team_members") && context.scopes.includes("dashboard:read"),
+      workload: advertised.has("get_dashboard_workload") && context.scopes.includes("workload:read"),
+      time: context.scopes.includes("time:read"),
+      timeReports: advertised.has("list_time_report_entries") && context.scopes.includes("time:reports:read") && isLeadOrPrivileged,
+      holidays: advertised.has("list_persisted_public_holidays") && context.scopes.includes("holidays:read"),
+    };
+    return await read(call, context, access);
   } catch (error) {
     if (error instanceof KlaarinFailure) throw error;
     if (signal.aborted || (error instanceof McpError && error.code === ErrorCode.RequestTimeout))
@@ -205,9 +240,14 @@ export async function readKlaarin(token: string, expectedWorkspaceId: string, mo
         accountName: context.actor.displayName,
         workspaceRole: context.workspace.role,
         tools: klaarinReadTools,
+        grantedScopes: context.scopes,
         taskAccess: access.tasks,
         archivedTaskAccess: access.archived,
         taskScopeGranted: context.scopes.includes(klaarinTaskScope),
+        teamAccess: access.teams && access.dashboard,
+        timeAccess: access.time && access.timeReports,
+        workloadAccess: access.workload,
+        holidayAccess: access.holidays,
         checkedAt: new Date().toISOString(),
         responseTimeMs: Math.round(performance.now() - started),
       }, "connection_details"),
@@ -261,5 +301,268 @@ export async function readKlaarinTasks(
       } while (cursor);
     }
     return [...tasks.values()];
+  });
+}
+
+function chunkItems<T>(items: T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    result.push(items.slice(i, i + size));
+  }
+  return result;
+}
+
+export async function readKlaarinTeams(token: string, expectedWorkspaceId: string) {
+  return withKlaarin(token, expectedWorkspaceId, async (call, _context, access) => {
+    if (!access.teams) throw new KlaarinFailure("workload_access");
+    const teamsMap = new Map<number, z.output<typeof listTeamsResponseSchema>["data"]["items"][number]>();
+    for (let pageIndex = 0; pageIndex < 20; pageIndex++) {
+      const offset = pageIndex * 100;
+      const page = decode(
+        listTeamsResponseSchema,
+        await call("list_teams", { offset, limit: 100 }),
+        "list_teams",
+      );
+      if (page.workspaceId !== expectedWorkspaceId) throw new KlaarinFailure("workspace");
+      for (const team of page.data.items) teamsMap.set(team.id, team);
+      if (page.data.items.length < 100) break;
+      if (pageIndex === 19) throw new KlaarinFailure("workload_limit");
+    }
+
+    const teams = [...teamsMap.values()];
+    const memberships: { teamId: number; userId: string; role: string; joinedAt: string }[] = [];
+    const membersMap = new Map<string, { externalUserId: string; displayName: string | null; workspaceRole: string | null; isActive: boolean }>();
+
+    for (const team of teams) {
+      const detail = decode(
+        getTeamResponseSchema,
+        await call("get_team", { teamId: team.id }),
+        "get_team",
+      );
+      if (detail.workspaceId !== expectedWorkspaceId) throw new KlaarinFailure("workspace");
+      if (detail.data.members.length >= 100) {
+        console.warn("[klaarin-mcp] team membership reached 100-item page cap", { teamId: team.id });
+      }
+      for (const member of detail.data.members) {
+        memberships.push({
+          teamId: detail.data.id,
+          userId: member.userId,
+          role: member.role,
+          joinedAt: member.joinedAt,
+        });
+        if (!membersMap.has(member.userId)) {
+          membersMap.set(member.userId, {
+            externalUserId: member.userId,
+            displayName: null,
+            workspaceRole: null,
+            isActive: false,
+          });
+        }
+      }
+    }
+
+    if (access.dashboard && teams.length > 0) {
+      const rootTeams = teams.filter((team) => team.parentId === null || !teamsMap.has(team.parentId));
+      const rootIds = (rootTeams.length > 0 ? rootTeams : teams).map((team) => String(team.id));
+      const batches: string[] = [];
+      let current = "";
+      for (const id of rootIds) {
+        const candidate = current ? `${current},${id}` : id;
+        if (candidate.length > 1200) {
+          if (current) batches.push(current);
+          current = id;
+        } else {
+          current = candidate;
+        }
+      }
+      if (current) batches.push(current);
+
+      for (const batch of batches) {
+        const res = decode(
+          dashboardTeamMembersResponseSchema,
+          await call("get_dashboard_team_members", { teams: batch }),
+          "get_dashboard_team_members",
+        );
+        if (res.workspaceId !== expectedWorkspaceId) throw new KlaarinFailure("workspace");
+        for (const user of res.data.users) {
+          const existing = membersMap.get(user.id);
+          membersMap.set(user.id, {
+            externalUserId: user.id,
+            displayName: user.name ?? existing?.displayName ?? null,
+            workspaceRole: existing?.workspaceRole ?? null,
+            isActive: true,
+          });
+        }
+      }
+    }
+
+    if (access.workload) {
+      const workload = decode(
+        dashboardWorkloadResponseSchema,
+        await call("get_dashboard_workload", { mode: "monthly" }),
+        "get_dashboard_workload",
+      );
+      if (workload.workspaceId !== expectedWorkspaceId) throw new KlaarinFailure("workspace");
+      for (const row of workload.data.workloads) {
+        const existing = membersMap.get(row.userId);
+        membersMap.set(row.userId, {
+          externalUserId: row.userId,
+          displayName: row.userName ?? existing?.displayName ?? null,
+          workspaceRole: row.role || existing?.workspaceRole || null,
+          isActive: true,
+        });
+      }
+    }
+
+    return {
+      teams,
+      memberships,
+      members: [...membersMap.values()],
+      resolvedDescendantMap: Object.fromEntries(
+        teams.map((team) => [team.id, resolveDescendantTeamIds(
+          teams.map((t) => ({ external_team_id: t.id, parent_team_id: t.parentId })),
+          [team.id],
+        )]),
+      ),
+    };
+  }, 45_000);
+}
+
+export async function readKlaarinTimeReportEntries(
+  token: string,
+  expectedWorkspaceId: string,
+  params: { periodFrom: string; periodTo: string; userIds?: string[]; projectIds?: number[] },
+  onProgress?: (pages: number, retrieved: number) => Promise<void>,
+): Promise<{ entries: KlaarinNormalizedTimeEntry[]; pages: number }> {
+  return withKlaarin(token, expectedWorkspaceId, async (call, _context, access) => {
+    if (!access.timeReports) throw new KlaarinFailure("workload_access");
+    const entriesById = new Map<number, KlaarinNormalizedTimeEntry>();
+    let pages = 0;
+
+    const userBatches: (string[] | undefined)[] = params.userIds?.length
+      ? chunkItems(params.userIds, 100)
+      : [undefined];
+    const projectBatches: (number[] | undefined)[] = params.projectIds?.length
+      ? chunkItems(params.projectIds, 100)
+      : [undefined];
+
+    async function fetchWindow(
+      from: string,
+      to: string,
+      userIds: string[] | undefined,
+      projectIds: number[] | undefined,
+      depth = 0,
+    ): Promise<void> {
+      if (pages >= 120) throw new KlaarinFailure("workload_limit");
+      const { startIso, endIso } = toJakartaUtcRange(from, to);
+      const envelope = decode(
+        listTimeReportEntriesEnvelopeSchema,
+        await call("list_time_report_entries", {
+          ...(userIds ? { userIds } : {}),
+          ...(projectIds ? { projectIds } : {}),
+          startDate: startIso,
+          endDate: endIso,
+        }),
+        "list_time_report_entries",
+      );
+      if (envelope.workspaceId !== expectedWorkspaceId) throw new KlaarinFailure("workspace");
+
+      if (envelope.data.truncated) {
+        if (from < to && depth < 6) {
+          const days = splitJakartaDateRange(from, to, 1);
+          const mid = Math.ceil(days.length / 2);
+          await fetchWindow(days[0]!.from, days[mid - 1]!.to, userIds, projectIds, depth + 1);
+          await fetchWindow(days[mid]!.from, days[days.length - 1]!.to, userIds, projectIds, depth + 1);
+          return;
+        }
+        if (userIds && userIds.length > 1) {
+          const mid = Math.ceil(userIds.length / 2);
+          await fetchWindow(from, to, userIds.slice(0, mid), projectIds, depth + 1);
+          await fetchWindow(from, to, userIds.slice(mid), projectIds, depth + 1);
+          return;
+        }
+        if (projectIds && projectIds.length > 1) {
+          const mid = Math.ceil(projectIds.length / 2);
+          await fetchWindow(from, to, userIds, projectIds.slice(0, mid), depth + 1);
+          await fetchWindow(from, to, userIds, projectIds.slice(mid), depth + 1);
+          return;
+        }
+        throw new KlaarinFailure("workload_limit");
+      }
+
+      for (const entry of envelope.data.items) {
+        entriesById.set(entry.id, entry);
+      }
+      pages += 1;
+      await onProgress?.(pages, entriesById.size);
+    }
+
+    const dateChunks = splitJakartaDateRange(params.periodFrom, params.periodTo, 7);
+    for (const chunk of dateChunks) {
+      for (const userBatch of userBatches) {
+        for (const projectBatch of projectBatches) {
+          await fetchWindow(chunk.from, chunk.to, userBatch, projectBatch);
+        }
+      }
+    }
+
+    return { entries: [...entriesById.values()], pages };
+  }, 50_000);
+}
+
+export async function readKlaarinWorkloadSnapshot(
+  token: string,
+  expectedWorkspaceId: string,
+  params: { mode: "daily" | "monthly"; periodFrom: string; periodTo: string; teamIds?: number[]; externalProjectId?: number },
+): Promise<KlaarinDashboardWorkload> {
+  return withKlaarin(token, expectedWorkspaceId, async (call, _context, access) => {
+    if (!access.workload) throw new KlaarinFailure("workload_access");
+    const teamParam = params.teamIds?.length ? params.teamIds.join(",") : undefined;
+    if (teamParam && teamParam.length > 1200) throw new KlaarinFailure("workload_limit");
+
+    const response = decode(
+      dashboardWorkloadResponseSchema,
+      await call("get_dashboard_workload", {
+        mode: params.mode,
+        from: params.periodFrom,
+        to: params.periodTo,
+        ...(teamParam ? { team: teamParam } : {}),
+        ...(params.externalProjectId ? { project: String(params.externalProjectId) } : {}),
+      }),
+      "get_dashboard_workload",
+    );
+    if (response.workspaceId !== expectedWorkspaceId) throw new KlaarinFailure("workspace");
+    return response.data;
+  });
+}
+
+export async function readKlaarinPersistedHolidays(
+  token: string,
+  expectedWorkspaceId: string,
+  params: { from?: string; to?: string },
+): Promise<KlaarinNormalizedHoliday[]> {
+  return withKlaarin(token, expectedWorkspaceId, async (call, _context, access) => {
+    if (!access.holidays) throw new KlaarinFailure("workload_access");
+    const holidays = new Map<string, KlaarinNormalizedHoliday>();
+    for (let pageIndex = 0; pageIndex < 10; pageIndex++) {
+      const offset = pageIndex * 100;
+      const envelope = decode(
+        listPersistedHolidaysEnvelopeSchema,
+        await call("list_persisted_public_holidays", {
+          ...(params.from ? { from: params.from } : {}),
+          ...(params.to ? { to: params.to } : {}),
+          offset,
+          limit: 100,
+        }),
+        "list_persisted_public_holidays",
+      );
+      if (envelope.workspaceId !== expectedWorkspaceId) throw new KlaarinFailure("workspace");
+      for (const holiday of envelope.data.items) {
+        holidays.set(`${holiday.date}:${holiday.name}`, holiday);
+      }
+      if (!envelope.data.hasMore && envelope.data.items.length < 100) break;
+      if (pageIndex === 9) throw new KlaarinFailure("workload_limit");
+    }
+    return [...holidays.values()];
   });
 }

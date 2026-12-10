@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readKlaarin, readKlaarinTasks } from "./mcp";
+import {
+  readKlaarin, readKlaarinPersistedHolidays, readKlaarinTasks, readKlaarinTeams,
+  readKlaarinTimeReportEntries, readKlaarinWorkloadSnapshot,
+} from "./mcp";
+import { klaarinGrantedScopes } from "@/features/klaarin/connection-model";
 import { beginAuthorization, exchangeAuthorizationCode, refreshAccessToken } from "./oauth";
 
 const workspaceId = "fixture-workspace";
@@ -206,7 +210,7 @@ describe("Klaarin project-wide task retrieval", () => {
 });
 
 it("uses the verified public-client OAuth flow with PKCE and read scopes only", async () => {
-  const taskEnabledScope = `${scope} tasks:read`;
+  const expectedScope = klaarinGrantedScopes.join(" ");
   const issuer = "https://api.klaarin.com";
   const resource = `${issuer}/mcp`;
   const consent = "https://klaarin.com/oauth/authorize";
@@ -223,7 +227,7 @@ it("uses the verified public-client OAuth flow with PKCE and read scopes only", 
     if (url === registration) {
       expect(JSON.parse(String(init?.body))).toMatchObject({
         redirect_uris: [redirectUri], grant_types: ["authorization_code"],
-        scope: taskEnabledScope, token_endpoint_auth_method: "none",
+        scope: expectedScope, token_endpoint_auth_method: "none",
       });
       return Response.json({ client_id: "fixture-client" });
     }
@@ -235,7 +239,7 @@ it("uses the verified public-client OAuth flow with PKCE and read scopes only", 
   }));
   const { url, pending } = await beginAuthorization(redirectUri, crypto.randomUUID(), null);
   const authorization = new URL(url);
-  expect(authorization.searchParams.get("scope")).toBe(taskEnabledScope);
+  expect(authorization.searchParams.get("scope")).toBe(expectedScope);
   expect(authorization.searchParams.get("state")).toBe(pending.state);
   expect(authorization.searchParams.get("code_challenge_method")).toBe("S256");
   expect(url).not.toContain(pending.verifier);
@@ -412,5 +416,249 @@ describe("Verified Klaarin live project discovery and OAuth refresh regression f
     const rotated = await refreshAccessToken("rt.one", pending.clientId);
     expect(rotated).toMatchObject({ token: "token.two", refreshToken: "rt.two" });
     await expect(refreshAccessToken("rt.one", pending.clientId)).rejects.toMatchObject({ code: "expired" });
+  });
+});
+
+describe("Phase 4A Klaarin teams, time reports, native workload, and holidays", () => {
+  it("retrieves teams, nested subteams, active member display names, and workspace roles without emails", async () => {
+    const operations: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, init?: RequestInit) => {
+      if (init?.method === "GET") return new Response(null, { status: 405 });
+      const message = JSON.parse(String(init?.body));
+      if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+      const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+      if (message.method === "initialize") {
+        return reply({ protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "Klaarin", version: "1" } });
+      }
+      if (message.method === "tools/list") {
+        return reply({
+          tools: [
+            "get_connection_context", "list_projects", "list_teams", "get_team",
+            "get_dashboard_team_members", "get_dashboard_workload",
+          ].map((name) => ({ name, inputSchema })),
+        });
+      }
+      const { name, arguments: args } = message.params;
+      operations.push(name);
+      if (name === "get_connection_context") {
+        return reply({
+          structuredContent: {
+            actor,
+            workspace: { id: workspaceId, name: "Floothink", role: "admin" },
+            scopes: ["profile:read", "projects:read", "teams:read", "dashboard:read", "workload:read"],
+          },
+        });
+      }
+      if (name === "list_teams") {
+        return reply({
+          structuredContent: {
+            workspaceId,
+            data: {
+              items: [
+                { id: 10, name: "IT Department", parentId: null, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" },
+                { id: 11, name: "Backend Team", parentId: 10, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" },
+                { id: 20, name: "Marketing", parentId: null, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" },
+              ],
+            },
+          },
+        });
+      }
+      if (name === "get_team") {
+        const byTeam: Record<number, { id: number; name: string; parentId: number | null; members: { userId: string; role: string; joinedAt: string }[] }> = {
+          10: { id: 10, name: "IT Department", parentId: null, members: [{ userId: "u-lead", role: "lead", joinedAt: "2026-01-01T00:00:00Z" }] },
+          11: { id: 11, name: "Backend Team", parentId: 10, members: [{ userId: "u-lead", role: "member", joinedAt: "2026-01-01T00:00:00Z" }, { userId: "u-dev", role: "member", joinedAt: "2026-02-01T00:00:00Z" }] },
+          20: { id: 20, name: "Marketing", parentId: null, members: [{ userId: "u-mkt", role: "member", joinedAt: "2026-01-01T00:00:00Z" }] },
+        };
+        return reply({ structuredContent: { workspaceId, data: { ...byTeam[args.teamId], createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" } } });
+      }
+      if (name === "get_dashboard_team_members") {
+        return reply({
+          structuredContent: {
+            workspaceId,
+            data: { users: [{ id: "u-lead", name: "Rafi Ramadhan" }, { id: "u-dev", name: "Dina Putri" }, { id: "u-mkt", name: "Budi" }] },
+          },
+        });
+      }
+      if (name === "get_dashboard_workload") {
+        return reply({
+          structuredContent: {
+            workspaceId,
+            data: {
+              workloads: [
+                {
+                  userId: "u-dev", userName: "Dina Putri", role: "member", taskCount: 0,
+                  todoHours: 0, inProgressHours: 0, internalReviewHours: 0, clientReviewHours: 0,
+                  completedHours: 0, activeHours: 0, remainingHours: 0, totalCapacity: 140,
+                  utilizationPercentage: 0, unavailableReason: null,
+                  todoCount: 0, inProgressCount: 0, internalReviewCount: 0, clientReviewCount: 0, completedCount: 0,
+                },
+              ],
+              settings: { workingHoursPerDay: 7, workingDaysPerMonth: 20, totalMonthlyHours: 140, mode: "monthly" },
+              timeDataAvailable: true,
+            },
+          },
+        });
+      }
+      throw Error(`Unexpected tool ${name}`);
+    }));
+
+    const result = await readKlaarinTeams(jwt, workspaceId);
+    expect(operations).not.toContain("list_workspace_member_directory");
+    expect(result.resolvedDescendantMap[10]).toEqual([10, 11]);
+    expect(result.members.map((m) => m.externalUserId).sort()).toEqual(["u-dev", "u-lead", "u-mkt"]);
+    const dev = result.members.find((m) => m.externalUserId === "u-dev");
+    expect(dev).toMatchObject({ displayName: "Dina Putri", workspaceRole: "member", isActive: true });
+    expect(dev).not.toHaveProperty("email");
+  });
+
+  it("chunks time report dates in Asia/Jakarta, preserves null duration & running timers, and splits truncated chunks", async () => {
+    const startCalls: { startDate: string; endDate: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, init?: RequestInit) => {
+      if (init?.method === "GET") return new Response(null, { status: 405 });
+      const message = JSON.parse(String(init?.body));
+      if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+      const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+      if (message.method === "initialize") {
+        return reply({ protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "Klaarin", version: "1" } });
+      }
+      if (message.method === "tools/list") {
+        return reply({
+          tools: ["get_connection_context", "list_projects", "list_time_report_entries"].map((name) => ({ name, inputSchema })),
+        });
+      }
+      const { name, arguments: args } = message.params;
+      if (name === "get_connection_context") {
+        return reply({
+          structuredContent: {
+            actor,
+            workspace: { id: workspaceId, name: "Floothink", role: "admin" },
+            scopes: ["profile:read", "projects:read", "time:read", "time:reports:read"],
+          },
+        });
+      }
+      if (name === "list_time_report_entries") {
+        startCalls.push({ startDate: args.startDate, endDate: args.endDate });
+        const spanMs = Date.parse(args.endDate) - Date.parse(args.startDate);
+        if (spanMs > 86_400_000) {
+          // Simulate hitting API cap on multi-day chunk -> must split into single-day batches automatically!
+          return reply({ structuredContent: { workspaceId, data: { items: [], truncated: true } } });
+        }
+        if (args.startDate === "2026-11-30T17:00:00.000Z") {
+          return reply({
+            structuredContent: {
+              workspaceId,
+              data: {
+                items: [
+                  {
+                    id: 101, userId: "u-dev", taskId: 50, projectId: 8,
+                    startTime: "2026-12-01T15:00:00.000Z", endTime: "2026-12-01T19:00:00.000Z",
+                    durationSeconds: 14400, description: "Private text drop me", adminComment: "Secret",
+                  },
+                  {
+                    id: 102, userId: "u-dev", taskId: 51, projectId: 8,
+                    startTime: "2026-12-01T02:00:00.000Z", endTime: null, duration: null,
+                  },
+                ],
+              },
+            },
+          });
+        }
+        return reply({ structuredContent: { workspaceId, data: { items: [] } } });
+      }
+      throw Error(`Unexpected tool ${name}`);
+    }));
+
+    const { entries } = await readKlaarinTimeReportEntries(jwt, workspaceId, {
+      periodFrom: "2026-12-01",
+      periodTo: "2026-12-02",
+      userIds: ["u-dev"],
+    });
+    // First call covers Dec 1 00:00 WIB -> Dec 2 23:59:59.999 WIB in UTC; truncated -> splits cleanly!
+    expect(startCalls[0]).toEqual({
+      startDate: "2026-11-30T17:00:00.000Z",
+      endDate: "2026-12-02T16:59:59.999Z",
+    });
+    expect(entries).toEqual([
+      {
+        id: 101, userId: "u-dev", taskId: 50, projectId: 8,
+        startAt: "2026-12-01T15:00:00.000Z", endAt: "2026-12-01T19:00:00.000Z",
+        durationSeconds: 14400, isRunning: false, taskIsArchived: false,
+      },
+      {
+        id: 102, userId: "u-dev", taskId: 51, projectId: 8,
+        startAt: "2026-12-01T02:00:00.000Z", endAt: null,
+        durationSeconds: null, isRunning: true, taskIsArchived: false,
+      },
+    ]);
+  });
+
+  it("parses native get_dashboard_workload and read-only persisted holidays without mutating", async () => {
+    const operations: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, init?: RequestInit) => {
+      if (init?.method === "GET") return new Response(null, { status: 405 });
+      const message = JSON.parse(String(init?.body));
+      if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+      const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+      if (message.method === "initialize") {
+        return reply({ protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "Klaarin", version: "1" } });
+      }
+      if (message.method === "tools/list") {
+        return reply({
+          tools: [
+            "get_connection_context", "list_projects", "get_dashboard_workload",
+            "list_persisted_public_holidays", "initialize_public_holidays",
+          ].map((name) => ({ name, inputSchema })),
+        });
+      }
+      const { name } = message.params;
+      operations.push(name);
+      if (name === "get_connection_context") {
+        return reply({
+          structuredContent: {
+            actor,
+            workspace: { id: workspaceId, name: "Floothink", role: "admin" },
+            scopes: ["profile:read", "projects:read", "workload:read", "holidays:read"],
+          },
+        });
+      }
+      if (name === "get_dashboard_workload") {
+        return reply({
+          structuredContent: {
+            workspaceId,
+            data: {
+              workloads: [{
+                userId: "u-dev", userName: "Dina Putri", role: "member", taskCount: 3,
+                todoHours: 4, inProgressHours: 10, internalReviewHours: 2, clientReviewHours: 0,
+                completedHours: 28, activeHours: 12, remainingHours: 16, totalCapacity: 140,
+                utilizationPercentage: 28, unavailableReason: "leave",
+                todoCount: 1, inProgressCount: 1, internalReviewCount: 0, clientReviewCount: 0, completedCount: 1,
+              }],
+              settings: { workingHoursPerDay: 7.5, workingDaysPerMonth: 21, totalMonthlyHours: 157.5, mode: "monthly" },
+              timeDataAvailable: false,
+            },
+          },
+        });
+      }
+      if (name === "list_persisted_public_holidays") {
+        return reply({
+          structuredContent: {
+            workspaceId,
+            data: { items: [{ id: 1, date: "2026-12-25", name: "Christmas Day" }], hasMore: false },
+          },
+        });
+      }
+      throw Error(`Unexpected tool ${name}`);
+    }));
+
+    const workload = await readKlaarinWorkloadSnapshot(jwt, workspaceId, {
+      mode: "monthly", periodFrom: "2026-12-01", periodTo: "2026-12-31", teamIds: [10, 11],
+    });
+    expect(workload.timeDataAvailable).toBe(false);
+    expect(workload.settings.workingHoursPerDay).toBe(7.5);
+    expect(workload.workloads[0]?.unavailableReason).toBe("leave");
+
+    const holidays = await readKlaarinPersistedHolidays(jwt, workspaceId, { from: "2026-12-01", to: "2026-12-31" });
+    expect(holidays).toEqual([{ id: "1", date: "2026-12-25", name: "Christmas Day" }]);
+    expect(operations).not.toContain("initialize_public_holidays");
   });
 });

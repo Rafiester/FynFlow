@@ -13,6 +13,7 @@ Dokumen ini menjelaskan arsitektur, alur konfigurasi, mode koneksi, aturan pemet
 - [7. Dampak ke Master Timeline, Workload & Manual Override](#7-dampak-ke-master-timeline-workload--manual-override)
 - [8. Batasan & Safeguards](#8-batasan--safeguards)
 - [9. Sinkronisasi Task Produksi](#9-sinkronisasi-task-produksi)
+- [10. Phase 4A: Direktori Tim, Log Waktu, Workload Asli & Hari Libur Klaarin](#10-phase-4a-direktori-tim-log-waktu-workload-asli--hari-libur-klaarin)
 
 ---
 
@@ -151,3 +152,41 @@ Cara memetakan:
 - Master Timeline Excel tetap menjadi sumber pelaporan historis. Penyimpanan task tidak menulis ke tabel `klaarin_tasks` yang dipakai oleh pelaporan lama, timeline, warna, catatan, pengaturan, atau manual override. Sinkronisasi task tidak mengambil deskripsi, lampiran, komentar, atau log waktu rinci.
 - Vercel menjalankan permintaan manual melalui runtime Node.js dan menyimpan status di Supabase. Tidak perlu direktori persisten lokal, worker tambahan, atau cron untuk Phase 3. Jadwal target untuk fase mendatang tetap **09:00 WIB**.
 - Phase 4 masih memerlukan daftar anggota tim, kalender kerja, izin log waktu, dan aturan atribusi yang disetujui. ID assignee, tanggal, dan estimasi sumber tersedia untuk perancangan berikutnya. Estimasi tidak digunakan sebagai jam aktual atau untuk menyimpulkan kapasitas, utilisasi, dan beban kerja pada Phase 3.
+
+---
+
+## 10. Phase 4A: Direktori Tim, Log Waktu, Workload Asli & Hari Libur Klaarin
+
+Phase 4A membangun fondasi data operasional **baca-saja** di sisi server untuk modul Team Workload tanpa mengubah data pelaporan historis Excel, override manual, maupun rumus Phase 01 yang masih berjalan.
+
+### Tool MCP Terverifikasi & Scope OAuth Tambahan
+
+Selain scope dasar (`profile:read`, `projects:read`, `tasks:read`), Phase 4A menambahkan scope OAuth **baca-saja** minimum berikut melalui alur **Upgrade Permissions / Reauthorize** (tanpa meminta izin tulis dan tanpa menimpa koneksi yang masih valid sebelum persetujuan baru selesai):
+
+| Scope | Tool MCP Terverifikasi | Kegunaan |
+|---|---|---|
+| `teams:read` | `list_teams`, `get_team` | Mengambil struktur tim induk/anak serta keanggotaan per tim (`userId`, `role`, `joinedAt`, tanpa email/profil HR). |
+| `dashboard:read` | `get_dashboard_team_members` | Menguraikan tim induk beserta seluruh sub-tim turunannya dan menggabungkan nama tampilan anggota aktif tanpa duplikasi. |
+| `workload:read` | `get_dashboard_workload`, `get_workload_report` | Mengambil metrik beban kerja asli Klaarin, kapasitas efektif lokal, status `unavailableReason` (`leave`/`holiday`), dan flag `timeDataAvailable`. |
+| `time:read` | `get_time_report`, dukungan live `get_dashboard_workload` | Diperlukan Klaarin bersama `time:reports:read` agar `timeDataAvailable` dapat menampilkan jam waktu aktual. |
+| `time:reports:read` | `list_time_report_entries` | Mengambil entri waktu aktual lintas anggota terpilih (termasuk task aktif & arsip) sesuai rentang waktu Asia/Jakarta tanpa deskripsi atau komentar admin. |
+| `holidays:read` | `list_persisted_public_holidays` | Membaca hari libur nasional yang sudah tersimpan di Klaarin secara murni baca-saja (tidak pernah memanggil `initialize_public_holidays`). |
+
+### Struktur Log Waktu, Satuan Durasi & Workload Asli
+
+- **Entri Waktu (`list_time_report_entries`):** FynFlow mengonversi batas kalender `Asia/Jakarta` (`00:00:00+07:00` – `23:59:59.999+07:00`) menjadi timestamp UTC ISO untuk filter API dan membagi rentang tanggal besar ke potongan 7 hari (atau dipecah otomatis lebih kecil jika mendekati batas 10.000 baris). Durasi dinormalisasi dalam **detik (`duration_seconds`, integer)** sesuai kontrak MCP Klaarin (`duration` / `durationSeconds`), memisahkan timer aktif yang belum selesai (`endTime === null` / `isRunning: true`) dari jam aktual final, serta menjaga `null` bila durasi tidak tersedia (tidak pernah dianggap `0`).
+- **Rekonsiliasi Entri Terhapus:** Data historis di FynFlow tidak pernah dihapus hanya karena tidak muncul pada permintaan terfilter atau gagal. Rekonsiliasi tanda `removed_at` hanya dilakukan pada entri di jendela tanggal + daftar anggota yang disinkronkan secara lengkap dan tanpa filter proyek.
+- **Workload Asli (`get_dashboard_workload`):** Menyimpan secara terpisah per periode (`mode`, `period_from`, `period_to`), filter tim, filter proyek, serta timestamp pengambilan: `taskCount`, `todoHours`, `inProgressHours`, `internalReviewHours`, `clientReviewHours`, `completedHours`, `activeHours`, `remainingHours`, `totalCapacity`, `utilizationPercentage`, `unavailableReason`, `workingHoursPerDay`, `workingDaysPerMonth`, `totalMonthlyHours`, dan `timeDataAvailable`. Field status jam yang tumpang tindih **tidak pernah** dijumlahkan sembarangan.
+
+### Kepemilikan Data, Migrasi Supabase & Keamanan
+
+- **Migrasi Versi Baru:** `supabase/migrations/20261210155909_klaarin_team_workload_data.sql` menambahkan tujuh tabel terpisah dengan RLS aktif dan akses server paling terbatas (`service_role` saja; peran `anon` dan `authenticated` dicabut penuh): `klaarin_teams`, `klaarin_team_members`, `klaarin_team_memberships`, `klaarin_time_entries`, `klaarin_workload_snapshots`, `klaarin_calendar_holidays`, dan `klaarin_workload_sync_runs`.
+- **Kompatibilitas Vercel:** Seluruh sinkronisasi di `/api/workspace/klaarin/workload` bersifat **manual** oleh Administrator (tanpa cron Supabase/Vercel dan tanpa polling otomatis), dibatasi ukuran chunk dan lease run, serta kompatibel penuh dengan runtime Node.js Vercel.
+
+### Langkah Reotorisasi & Prasyarat Phase 4B
+
+1. Terapkan migrasi `20261210155909_klaarin_team_workload_data.sql` ke `FynFlow-Live` (`kwrwfwuferdjcpjusasr`) setelah mendapat persetujuan deployment.
+2. Deploy aplikasi ke Vercel, masuk sebagai Administrator di **Integration Center → Klaarin**, lalu klik **Upgrade Permissions** pada bagian **Team & Workload Data** untuk menyetujui scope baca tambahan di atas.
+3. Klik **Sync Team Directory**, pilih tim induk target (misalnya tim IT Floothink) beserta sub-tim turunannya, lalu simpan pilihan tim.
+4. Setelah mendapat persetujuan sinkronisasi produksi, jalankan **Sync Time Logs**, **Sync Workload**, dan **Sync Holidays** untuk rentang tanggal `Asia/Jakarta` yang diinginkan.
+5. **Prasyarat Phase 4B:** Data yang sudah siap dipakai melalui selector server (`readSyncedTeamWorkloadForPhase4B`) mencakup jam aktual harian/mingguan/bulanan (terbagi akurat lintas tengah malam WIB), jam estimasi terpisah dari task tersinkronisasi, kapasitas lokal, hari libur, serta baseline target bulanan **70%** (`MONTHLY_WORKLOAD_TARGET_PCT`).
