@@ -119,6 +119,11 @@ function contrastRatio(
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+/** Choose readable text on a source fill that must remain unchanged. */
+export function getContrastingHexText(fill: string): "#000000" | "#FFFFFF" {
+  return relativeLuminance(hexToRgb(fill)) >= 0.179 ? "#000000" : "#FFFFFF";
+}
+
 /**
  * Derives subtle background, border, and WCAG-accessible text colors
  * for both light/dark UI themes and Excel ARGB exports from any #RRGGBB color.

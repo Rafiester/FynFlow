@@ -34,6 +34,8 @@ import { sanitizeRichTextHtml } from "@/lib/utils/sanitize-html";
 import {
   DEFAULT_ACTIVITY_STATUSES,
   deriveStatusPalette,
+  getContrastingHexText,
+  normalizeHexColor,
 } from "@/lib/utils/status-colors";
 import { cn } from "@/lib/utils/cn";
 import type {
@@ -117,75 +119,33 @@ const MONTH_OPTIONS = [
 const YEAR_OPTIONS = [2025, 2026, 2027, 2028];
 const WEEKS: WeekBucketNumber[] = [1, 2, 3, 4];
 
-function getCellToneClasses(
-  tone: TimelineCell["visualTone"],
-  highContrast: boolean,
-  interactive: boolean
-): string {
-  if (highContrast) {
-    switch (tone) {
-      case "synced":
-        return cn(
-          "bg-emerald-100/90 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-200",
-          interactive && "hover:bg-emerald-200/80 dark:hover:bg-emerald-950/85"
-        );
-      case "planned":
-        return cn(
-          "bg-blue-100/90 text-blue-950 dark:bg-blue-950/70 dark:text-blue-200",
-          interactive && "hover:bg-blue-200/80 dark:hover:bg-blue-950/85"
-        );
-      case "override":
-        return cn(
-          "bg-amber-100/90 text-amber-950 dark:bg-amber-950/70 dark:text-amber-200",
-          interactive && "hover:bg-amber-200/80 dark:hover:bg-amber-950/85"
-        );
-      case "historical":
-        return cn(
-          "bg-zinc-200/80 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-200",
-          interactive && "hover:bg-zinc-300/70 dark:hover:bg-zinc-700/80"
-        );
-      default:
-        return cn(
-          "bg-surface text-muted-foreground/60",
-          interactive &&
-            "hover:bg-accent/65 hover:text-accent-foreground dark:hover:bg-accent/55"
-        );
-    }
-  }
+const weeklyCellToneClasses = {
+  info: "bg-status-info-surface text-status-info-foreground data-[high-contrast]:bg-status-info-hover",
+  discovery: "bg-status-discovery-surface text-status-discovery-foreground data-[high-contrast]:bg-status-discovery-hover",
+  success: "bg-status-success-surface text-status-success-foreground data-[high-contrast]:bg-status-success-hover",
+  warning: "bg-status-warning-surface text-status-warning-foreground data-[high-contrast]:bg-status-warning-hover",
+} as const;
 
-  switch (tone) {
-    case "synced":
-      return cn(
-        "bg-emerald-50/85 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300",
-        interactive && "hover:bg-emerald-100/75 dark:hover:bg-emerald-950/60"
-      );
-    case "planned":
-      return cn(
-        "bg-blue-50/85 text-blue-900 dark:bg-blue-950/40 dark:text-blue-300",
-        interactive && "hover:bg-blue-100/75 dark:hover:bg-blue-950/60"
-      );
-    case "override":
-      return cn(
-        "bg-amber-50/90 text-amber-950 dark:bg-amber-950/45 dark:text-amber-300",
-        interactive && "hover:bg-amber-100/80 dark:hover:bg-amber-950/65"
-      );
-    case "historical":
-      return cn(
-        "bg-zinc-100/90 text-zinc-800 dark:bg-zinc-800/60 dark:text-zinc-300",
-        interactive && "hover:bg-zinc-200/70 dark:hover:bg-zinc-800"
-      );
+function getWeeklyStatusTone(status?: string): keyof typeof weeklyCellToneClasses {
+  switch (status?.trim().toLowerCase().replace(/\s+/g, " ")) {
+    case "staging":
+    case "review":
+    case "in review":
+      return "discovery";
+    case "live":
+    case "done":
+      return "success";
+    case "pending":
+      return "warning";
     default:
-      return cn(
-        "bg-surface text-muted-foreground/50",
-        interactive &&
-          "hover:bg-accent/65 hover:text-accent-foreground dark:hover:bg-accent/55"
-      );
+      return "info";
   }
 }
 
 interface TimelineCellButtonProps {
   cell: TimelineCell;
   rowName: string;
+  statusTone: keyof typeof weeklyCellToneClasses;
   isSelected: boolean;
   isDialogOpen: boolean;
   disabled?: boolean;
@@ -275,6 +235,7 @@ function ActivityNameLabel({ name }: { name: string }) {
 const TimelineCellButton = React.memo(function TimelineCellButton({
   cell,
   rowName,
+  statusTone,
   isSelected,
   isDialogOpen,
   disabled = false,
@@ -285,9 +246,23 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
   onSelect,
   onContextMenu,
 }: TimelineCellButtonProps) {
-  const imported = cell.entries.find(e => e.excel)?.excel;
-  const hasCount = cell.finalCount > 0 || cell.hasManualOverride || (imported && imported.count !== null);
+  const imported = cell.entries.find((entry) => entry.excel)?.excel;
+  const hasCount =
+    cell.finalCount > 0 || cell.hasManualOverride || imported?.count != null;
   const marker = imported?.fill && !hasCount;
+  const sourceFill = imported?.fill ? normalizeHexColor(imported.fill) : null;
+  const populated = hasCount || imported !== undefined || cell.hasDetails;
+  const cellClassName = cn(
+    "min-w-[54px] border-b border-r p-0 text-center align-middle",
+    populated ? "border-border-strong" : "border-border",
+    cell.week === 4 && "border-r-text-secondary/60",
+    populated
+      ? weeklyCellToneClasses[statusTone]
+      : "bg-surface text-muted-foreground",
+  );
+  const cellStyle = sourceFill
+    ? { backgroundColor: sourceFill, color: getContrastingHexText(sourceFill) }
+    : undefined;
   const buttonEl = (
     <button
       type="button"
@@ -302,25 +277,24 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
       aria-label={`${cell.dateRangeLabel}: ${marker ? "Scheduled marker" : imported && !hasCount ? "Weekly comment" : cell.finalCount+" activities"}${
         cell.hasManualOverride ? " (manual override)" : ""
       }${cell.isLocked ? " (locked)" : ""}`}
+      aria-haspopup="dialog"
+      aria-expanded={isSelected}
       className={cn(
-        "relative flex w-full items-center justify-center tabular-nums-mono text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary dark:focus-visible:ring-ring select-none",
-        disabled ? "cursor-default opacity-80" : "cursor-pointer",
+        "relative flex w-full select-none items-center justify-center text-xs tabular-nums-mono",
+        "focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-dashed focus-visible:outline-current",
+        disabled ? "cursor-default" : "cursor-pointer",
         !disabled &&
           !isSelected &&
-          "hover:ring-1 hover:ring-inset hover:ring-primary/35 dark:hover:ring-ring/40",
+          "hover:inset-ring-1 hover:inset-ring-current active:inset-ring-2",
         compact ? "h-7" : "h-8",
-        getCellToneClasses(cell.visualTone, highContrast, !disabled),
-        isSelected && "z-10 ring-2 ring-inset ring-primary dark:ring-ring",
-        isSelected &&
-          cell.visualTone === "empty" &&
-          "bg-accent/40 dark:bg-accent/45"
+        isSelected && "z-10 inset-ring-2 inset-ring-current",
       )}
     >
       {/* Top-right comment / details corner indicator */}
       {showCommentDot && cell.hasDetails ? (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute right-0 top-0 h-0 w-0 border-l-[6px] border-t-[6px] border-l-transparent border-t-foreground/55"
+          className="pointer-events-none absolute right-0 top-0 h-0 w-0 border-l-[6px] border-t-[6px] border-l-transparent border-t-current"
         />
       ) : null}
 
@@ -328,22 +302,36 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
       {cell.isLocked ? (
         <Lock
           aria-hidden="true"
-          className="pointer-events-none absolute left-0.5 top-0.5 h-2.5 w-2.5 text-foreground/60"
+          className="pointer-events-none absolute left-0.5 top-0.5 h-2.5 w-2.5"
         />
       ) : null}
 
-      <span className={cn(cell.finalCount > 0 ? "font-medium" : "font-normal")}>
+      {cell.hasManualOverride && (
+        <span
+          aria-hidden="true"
+          className="absolute bottom-0.5 left-0.5 text-[8px] leading-none"
+        >
+          M
+        </span>
+      )}
+
+      <span className={cn(hasCount ? "font-semibold" : "font-normal")}>
         {hasCount ? (showCount ? cell.finalCount : "•") : marker ? "◇" : imported ? "" : "–"}
       </span>
     </button>
   );
 
-  if (!cell.hasDetails && !cell.isLocked && !cell.sources.includes("klaarin")) return <td className="min-w-[54px] border-b border-r border-border p-0">{buttonEl}</td>;
+  if (!cell.hasDetails && !cell.isLocked && !cell.sources.includes("klaarin"))
+    return (
+      <td className={cellClassName} style={cellStyle} data-high-contrast={highContrast || undefined}>
+        {buttonEl}
+      </td>
+    );
   const historicalEntries = cell.entries.filter((e) => e.source === "excel" && !e.excel);
   const manualEntries = cell.entries.filter((e) => e.source === "manual");
 
   return (
-    <td className="border-b border-r border-border p-0 text-center align-middle min-w-[54px] last:border-r-0">
+    <td className={cellClassName} style={cellStyle} data-high-contrast={highContrast || undefined}>
       <Tooltip open={isDialogOpen ? false : undefined}>
         <TooltipTrigger asChild>{buttonEl}</TooltipTrigger>
         <TooltipContent
@@ -1680,6 +1668,10 @@ export function MasterTimelineView() {
                           );
                         }
                         const row=item;
+                        const currentStatus = row.statusId
+                          ? statusesById.get(row.statusId) ?? null
+                          : null;
+                        const weeklyStatusTone = getWeeklyStatusTone(currentStatus?.name);
                         const animateRowEnter =
                           animateProjectExpand ||
                           (row.groupId ? animatedGroups.has(row.groupId) : false);
@@ -1847,9 +1839,6 @@ export function MasterTimelineView() {
                               className="sticky left-[280px] z-10 border-b border-r border-border bg-surface group-hover:bg-table-row-hover px-1.5 py-0.5"
                             >
                               {(() => {
-                                const currentStatus = row.statusId
-                                  ? statusesById.get(row.statusId) ?? null
-                                  : null;
                                 return (
                                   <Select
                                     disabled={!canEdit || isReorderMode || isDeletingActivities}
@@ -2004,6 +1993,7 @@ export function MasterTimelineView() {
                                         key={key}
                                         cell={cell}
                                         rowName={row.name}
+                                        statusTone={weeklyStatusTone}
                                         isSelected={editDialogCellKey === key}
                                         isDialogOpen={
                                           editDialogCellKey !== null ||
