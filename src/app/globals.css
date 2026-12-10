@@ -3,6 +3,59 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@layer components {
+  .timeline-scrollport {
+    --timeline-scrollbar-size: 14px;
+    scrollbar-gutter: stable;
+    scrollbar-color: var(--text-secondary) var(--surface);
+  }
+
+  .timeline-scrollbar-measure {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 48px;
+    height: 48px;
+    overflow: scroll;
+    visibility: hidden;
+    scrollbar-gutter: auto;
+  }
+
+  .timeline-scrollport[data-overlay-scrollbars] {
+    scrollbar-gutter: auto;
+  }
+
+  .timeline-scrollport[data-overlay-scrollbar-y] {
+    padding-inline-end: var(--timeline-scrollbar-size);
+  }
+
+  .timeline-scrollport[data-overlay-scrollbar-x] {
+    padding-block-end: var(--timeline-scrollbar-size);
+  }
+
+  @supports selector(::-webkit-scrollbar) {
+    .timeline-scrollport {
+      scrollbar-color: auto;
+    }
+
+    .timeline-scrollport::-webkit-scrollbar {
+      width: var(--timeline-scrollbar-size);
+      height: var(--timeline-scrollbar-size);
+    }
+
+    .timeline-scrollport::-webkit-scrollbar-track,
+    .timeline-scrollport::-webkit-scrollbar-corner {
+      background: var(--surface);
+    }
+
+    .timeline-scrollport::-webkit-scrollbar-thumb {
+      background: var(--text-secondary);
+      background-clip: padding-box;
+      border: 3px solid transparent;
+      border-radius: 999px;
+    }
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

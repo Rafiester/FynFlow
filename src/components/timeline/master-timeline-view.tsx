@@ -490,6 +490,31 @@ export function MasterTimelineView() {
   const { effectiveRole, supabaseConfigured } = useAuthSession();
   const canEdit = canEditTimeline(effectiveRole);
   const canImport = supabaseConfigured ? canEditMasterData(effectiveRole) : canEdit;
+  const timelineScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const scrollArea = timelineScrollRef.current;
+    const table = scrollArea?.querySelector("table");
+    const measure = scrollArea?.parentElement?.querySelector<HTMLElement>(
+      ".timeline-scrollbar-measure",
+    );
+    if (!scrollArea || !table || !measure) return;
+
+    const observer = new ResizeObserver(() => {
+      const overlay = measure.offsetWidth === measure.clientWidth;
+      const needsRightSpace = overlay && table.offsetHeight > scrollArea.clientHeight;
+      const needsBottomSpace = overlay && table.offsetWidth > scrollArea.clientWidth;
+      scrollArea.toggleAttribute("data-overlay-scrollbars", overlay);
+      // Overlay scrollbars occupy no native gutter. Give the table room at
+      // the end of each overflowing axis so its last cells can clear the bar.
+      scrollArea.toggleAttribute("data-overlay-scrollbar-y", needsRightSpace);
+      scrollArea.toggleAttribute("data-overlay-scrollbar-x", needsBottomSpace);
+    });
+    observer.observe(scrollArea);
+    observer.observe(table);
+    observer.observe(measure);
+    return () => observer.disconnect();
+  }, []);
 
   const {
     dataset,
@@ -1245,11 +1270,12 @@ export function MasterTimelineView() {
       {/* Spreadsheet Grid Container (Bounded Horizontal & Vertical Scroll) */}
       <div className="relative overflow-hidden rounded-panel border border-border bg-surface">
         <div
+          ref={timelineScrollRef}
           data-lenis-prevent
           role="region"
           aria-label="Timeline table scroll area"
           tabIndex={0}
-          className="max-h-[calc(100dvh-175px)] min-h-[min(420px,60dvh)] overflow-auto focus-visible:outline-offset-[-2px]"
+          className="timeline-scrollport max-h-[calc(100dvh-175px)] min-h-[min(420px,60dvh)] overflow-auto focus-visible:outline-offset-[-2px]"
         >
           <table
             className="table-fixed border-separate border-spacing-0 text-xs max-sm:[&_td]:left-auto! max-sm:[&_th]:left-auto!"
@@ -2095,6 +2121,7 @@ export function MasterTimelineView() {
             })}
           </table>
         </div>
+        <div className="timeline-scrollport timeline-scrollbar-measure" aria-hidden="true" />
       </div>
 
       {/* Simplified Right-Click Context Menu */}
