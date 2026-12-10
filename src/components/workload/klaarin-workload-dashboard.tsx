@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,13 +17,21 @@ import { Input, NativeSelect } from "@/components/ui/input";
 import { DataTable, TableViewport } from "@/components/ui/table";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { useReportingStore } from "@/hooks/use-reporting-store";
-import type {
-  WorkloadDashboardResponse, WorkloadMemberRow, WorkloadViewMode,
+import { invalidateWorkspaceDependentQueries } from "@/lib/query/cache-invalidation";
+import {
+  progressBadgeVariant,
+  type WorkloadDashboardResponse,
+  type WorkloadMemberRow,
+  type WorkloadViewMode,
 } from "@/features/klaarin/workload-dashboard-model";
 import { getJakartaDateString } from "@/lib/calculations/klaarin-workload";
 import { formatTimestampJakarta, getDaysInMonth, pad2 } from "@/lib/utils/date";
 import { cn } from "@/lib/utils/cn";
-import { MemberDrilldownDrawer, progressBadgeVariant } from "./member-drilldown-drawer";
+
+const MemberDrilldownDrawer = dynamic(
+  () => import("./member-drilldown-drawer").then((m) => m.MemberDrilldownDrawer),
+  { ssr: false },
+);
 
 type SortKey = "actualUtil" | "estimatedAlloc" | "remainingTarget" | "taskCount" | "name";
 
@@ -82,7 +91,7 @@ function shiftMonth(isoDate: string, deltaMonths: number): { from: string; to: s
 export function KlaarinWorkloadDashboard() {
   const queryClient = useQueryClient();
   const { effectiveRole } = useAuthSession();
-  const { dataset, updateSettings } = useReportingStore();
+  const { dataset, updateSettings, ensureWorkspace } = useReportingStore();
   const isAdmin = effectiveRole === "administrator";
   const todayWib = getJakartaDateString();
   const initMonth = shiftMonth(todayWib, 0);
@@ -103,8 +112,7 @@ export function KlaarinWorkloadDashboard() {
   const [syncing, setSyncing] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
 
-  const activeTargetPct = dataset.settings.workingCapacity.monthlyTargetPct ?? 70;
-  const queryKey = ["workload-dashboard", mode, from, to, weekBucket, teamId, memberId, project, activeTargetPct];
+  const queryKey = ["workload-dashboard", mode, from, to, weekBucket, teamId, memberId, project];
   const query = useQuery({
     queryKey,
     retry: false,
@@ -121,6 +129,8 @@ export function KlaarinWorkloadDashboard() {
       return body;
     },
   });
+
+  const activeTargetPct = query.data?.targetConfig.monthlyTargetPct ?? dataset.settings.workingCapacity.monthlyTargetPct ?? 70;
 
   const drilldownQuery = useQuery({
     queryKey: ["workload-dashboard-drilldown", drilldownUserId, mode, from, to, weekBucket, teamId, project],
@@ -255,8 +265,9 @@ export function KlaarinWorkloadDashboard() {
     }
   }
 
-  function handleTargetChange(val: number) {
+  async function handleTargetChange(val: number) {
     if (!isAdmin || Number.isNaN(val) || val < 10 || val > 100) return;
+    await ensureWorkspace?.();
     updateSettings((prev) => ({
       ...prev,
       workingCapacity: {
@@ -264,7 +275,7 @@ export function KlaarinWorkloadDashboard() {
         monthlyTargetPct: val,
       },
     }));
-    void queryClient.invalidateQueries({ queryKey: ["workload-dashboard"] });
+    await invalidateWorkspaceDependentQueries(queryClient);
   }
 
   return (
@@ -784,21 +795,23 @@ export function KlaarinWorkloadDashboard() {
         </div>
       ) : null}
 
-      <MemberDrilldownDrawer
-        open={Boolean(drilldownUserId)}
-        drilldown={
-          drilldownUserId && drilldownQuery.data?.drilldown?.member.externalUserId === drilldownUserId
-            ? drilldownQuery.data.drilldown
-            : null
-        }
-        loading={Boolean(drilldownUserId) && drilldownQuery.isFetching}
-        error={Boolean(drilldownUserId) && drilldownQuery.error instanceof Error ? drilldownQuery.error.message : null}
-        periodLabel={data?.period.label ?? ""}
-        monthlyTargetPct={activeTargetPct}
-        isProjectFiltered={Boolean(data?.filters.isProjectFiltered)}
-        onRetry={() => void drilldownQuery.refetch()}
-        onClose={() => setDrilldownUserId(null)}
-      />
+      {drilldownUserId ? (
+        <MemberDrilldownDrawer
+          open
+          drilldown={
+            drilldownQuery.data?.drilldown?.member.externalUserId === drilldownUserId
+              ? drilldownQuery.data.drilldown
+              : null
+          }
+          loading={drilldownQuery.isFetching}
+          error={drilldownQuery.error instanceof Error ? drilldownQuery.error.message : null}
+          periodLabel={data?.period.label ?? ""}
+          monthlyTargetPct={activeTargetPct}
+          isProjectFiltered={Boolean(data?.filters.isProjectFiltered)}
+          onRetry={() => void drilldownQuery.refetch()}
+          onClose={() => setDrilldownUserId(null)}
+        />
+      ) : null}
     </div>
   );
 }

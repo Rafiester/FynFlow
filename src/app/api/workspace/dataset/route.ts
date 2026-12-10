@@ -58,9 +58,10 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const revision = await sharedRevision(auth.supabase);
-    const revisionRead = performance.now();
-    const dataset = await loadSharedWorkspaceDataset(auth.supabase);
+    const [revision, dataset] = await Promise.all([
+      sharedRevision(auth.supabase),
+      loadSharedWorkspaceDataset(auth.supabase),
+    ]);
     const datasetRead = performance.now();
     if (revision !== (await sharedRevision(auth.supabase)))
       return NextResponse.json(
@@ -74,8 +75,8 @@ export async function GET(request: NextRequest) {
     );
     const timings = [
       ["auth", authenticated - started],
-      ["revision", revisionRead - authenticated + verified - datasetRead],
-      ["workspace", datasetRead - revisionRead],
+      ["workspace", datasetRead - authenticated],
+      ["verify", verified - datasetRead],
       ["serialize", performance.now() - verified],
     ] as const;
     response.headers.set(

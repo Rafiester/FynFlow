@@ -6,26 +6,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTitle, SheetContent } from "@/components/ui/dialog";
 import { formatTimestampJakarta } from "@/lib/utils/date";
-import type { ProjectDetailDrilldown, ProjectHealthStatus } from "@/features/overview/dashboard-model";
+import {
+  projectHealthVariant,
+  type ProjectDetailDrilldown,
+} from "@/features/overview/dashboard-model";
 
-export function projectHealthVariant(
-  health: ProjectHealthStatus,
-): "success" | "warning" | "error" | "info" | "neutral" {
-  switch (health) {
-    case "On Track":
-      return "success";
-    case "Needs Attention":
-      return "warning";
-    case "At Risk":
-      return "error";
-    case "Completed":
-      return "info";
-    case "On Hold":
-    case "Data Unavailable":
-    default:
-      return "neutral";
-  }
-}
+export { projectHealthVariant };
 
 export function ProjectDetailDrawer({
   open,

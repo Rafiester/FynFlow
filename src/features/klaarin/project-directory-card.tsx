@@ -16,6 +16,7 @@ import {
 import { SectionMessage } from "@/components/ui/feedback";
 import { NativeSelect, SearchInput, Input } from "@/components/ui/input";
 import { useReportingStore } from "@/hooks/use-reporting-store";
+import { invalidateKlaarinOperationalQueries, invalidateWorkspaceDependentQueries } from "@/lib/query/cache-invalidation";
 import { formatTimestampJakarta } from "@/lib/utils/date";
 import { klaarinErrorMessage, type KlaarinConnectionSummary } from "./connection-model";
 import type {
@@ -121,14 +122,10 @@ export function KlaarinProjectDirectoryCard({
     },
     onSuccess: async (nextData, payload) => {
       queryClient.setQueryData(queryKey, nextData);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["klaarin-tasks"] }),
-        queryClient.invalidateQueries({ queryKey: ["klaarin-automation-overview"] }),
-        queryClient.invalidateQueries({ queryKey: ["overview-dashboard"] }),
-        queryClient.invalidateQueries({ queryKey: ["workload-dashboard"] }),
-      ]);
+      await invalidateKlaarinOperationalQueries(queryClient);
       if (payload.action === "link" || payload.action === "register" || payload.action === "unlink") {
         await reloadWorkspace(true);
+        await invalidateWorkspaceDependentQueries(queryClient);
       }
     },
   });

@@ -213,3 +213,22 @@ export interface ManagementOverviewResponse {
   diagnostics?: OverviewDiagnostic[];
   projectDetail?: ProjectDetailDrilldown | null;
 }
+
+export function projectHealthVariant(
+  health: ProjectHealthStatus,
+): "success" | "warning" | "error" | "info" | "neutral" {
+  switch (health) {
+    case "On Track":
+      return "success";
+    case "Needs Attention":
+      return "warning";
+    case "At Risk":
+      return "error";
+    case "Completed":
+      return "info";
+    case "On Hold":
+    case "Data Unavailable":
+    default:
+      return "neutral";
+  }
+}

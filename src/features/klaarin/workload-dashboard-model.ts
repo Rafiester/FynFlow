@@ -216,3 +216,21 @@ export interface WorkloadDashboardResponse {
   projectDistribution: ProjectDistributionSlice[];
   drilldown?: MemberWorkloadDrilldown | null;
 }
+
+export function progressBadgeVariant(
+  status: MemberProgressClassification,
+): "success" | "info" | "warning" | "error" | "neutral" {
+  switch (status) {
+    case "Target Achieved":
+      return "success";
+    case "On Track":
+      return "info";
+    case "Behind Target Pace":
+      return "warning";
+    case "No Logged Activity":
+    case "Data Unavailable":
+    case "Unavailable":
+    default:
+      return "neutral";
+  }
+}

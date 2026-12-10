@@ -18,6 +18,8 @@ import {
   pad2,
 } from "@/lib/utils/date";
 
+type WeekBucketBounds = ReturnType<typeof getWeekBucketBounds>;
+
 export function makeCellKey(
   projectId: string,
   rowId: string,
@@ -74,47 +76,68 @@ export interface ComputeCellInput {
   buckets?: WeekBucketConfig[];
 }
 
-/**
- * Pure domain resolver for a single Master Timeline weekly bucket cell.
- * Guarantees duplicate prevention when a historical/manual entry is explicitly
- * linked to a Klaarin task, and preserves source records underneath overrides.
- */
-export function computeTimelineCell(input: ComputeCellInput): TimelineCell {
+function assembleTimelineCell(params: {
+  cellKey: string;
+  projectId: string;
+  rowId: string;
+  year: number;
+  month: number;
+  week: WeekBucketNumber;
+  bounds: WeekBucketBounds;
+  linkedTasks: KlaarinTask[];
+  bucketEntries: TimelineEntry[];
+  override?: ManualOverride;
+}): TimelineCell {
   const {
+    cellKey,
     projectId,
     rowId,
     year,
     month,
     week,
-    entries,
-    tasks,
+    bounds,
+    linkedTasks,
+    bucketEntries,
     override,
-    buckets = DEFAULT_WEEK_BUCKETS,
-  } = input;
+  } = params;
 
-  const bounds = getWeekBucketBounds(year, month, week, buckets);
-  const cellKey = makeCellKey(projectId, rowId, year, month, week);
-
-  // Mapped Klaarin tasks active in this cell's row and overlapping this weekly bucket
-  const linkedTasks = tasks.filter(
-    (task) =>
-      task.projectId === projectId &&
-      task.rowId === rowId &&
-      task.status !== "removed" &&
-      dateRangesOverlap(task.startDate, task.deadline, bounds.startDate, bounds.endDate)
-  );
+  if (linkedTasks.length === 0 && bucketEntries.length === 0 && override === undefined) {
+    return {
+      cellKey,
+      projectId,
+      rowId,
+      year,
+      month,
+      week,
+      startDate: bounds.startDate,
+      endDate: bounds.endDate,
+      dateRangeLabel: bounds.dateRangeLabel,
+      syncedCount: 0,
+      historicalCount: 0,
+      manualCount: 0,
+      plannedCount: 0,
+      baseCount: 0,
+      finalCount: 0,
+      hasManualOverride: false,
+      overrideReason: "",
+      manualComment: "",
+      commentJson: null,
+      commentHtml: null,
+      hasCommentOverride: false,
+      hasNewerSourceTasks: false,
+      isLocked: false,
+      sources: [],
+      isMixedSource: false,
+      visualTone: "empty",
+      entries: [],
+      linkedTasks: [],
+      generatedComments: [],
+      hasDetails: false,
+      lastUpdatedAt: null,
+    };
+  }
 
   const syncedTaskIds = new Set(linkedTasks.map((t) => t.klaarinTaskId));
-
-  // Manual or historical entries placed in this bucket (either by explicit bucket or date overlap)
-  const bucketEntries = entries.filter(
-    (entry) =>
-      entry.projectId === projectId &&
-      entry.rowId === rowId &&
-      entry.status !== "removed" &&
-      ((entry.year === year && entry.month === month && entry.week === week) ||
-        dateRangesOverlap(entry.startDate, entry.endDate, bounds.startDate, bounds.endDate))
-  );
 
   // Deduplication: if an Excel or Manual entry is explicitly linked to a Klaarin task
   // that is already counted in this bucket, exclude it from the count so it is never double-counted.
@@ -155,7 +178,7 @@ export function computeTimelineCell(input: ComputeCellInput): TimelineCell {
 
   const sourceSet = new Set<DataSource>();
   if (syncedCount > 0) sourceSet.add("klaarin");
-  if (bucketEntries.some(e => e.source === "excel")) sourceSet.add("excel");
+  if (bucketEntries.some((e) => e.source === "excel")) sourceSet.add("excel");
   if (manualCount > 0 || hasManualOverride) sourceSet.add("manual");
 
   const sources = Array.from(sourceSet);
@@ -170,7 +193,10 @@ export function computeTimelineCell(input: ComputeCellInput): TimelineCell {
     plannedCount,
   });
 
-  const generatedComments = [...formatTaskComments(linkedTasks), ...bucketEntries.flatMap(e => e.excel ? commentLines(e.excel) : [])];
+  const generatedComments = [
+    ...formatTaskComments(linkedTasks),
+    ...bucketEntries.flatMap((e) => (e.excel ? commentLines(e.excel) : [])),
+  ];
   const sourceSnapshot = generatedComments.join("\n");
   const hasCommentOverride = Boolean(override?.hasCommentOverride);
   const hasNewerSourceTasks =
@@ -229,6 +255,60 @@ export function computeTimelineCell(input: ComputeCellInput): TimelineCell {
   };
 }
 
+/**
+ * Pure domain resolver for a single Master Timeline weekly bucket cell.
+ * Guarantees duplicate prevention when a historical/manual entry is explicitly
+ * linked to a Klaarin task, and preserves source records underneath overrides.
+ */
+export function computeTimelineCell(input: ComputeCellInput): TimelineCell {
+  const {
+    projectId,
+    rowId,
+    year,
+    month,
+    week,
+    entries,
+    tasks,
+    override,
+    buckets = DEFAULT_WEEK_BUCKETS,
+  } = input;
+
+  const bounds = getWeekBucketBounds(year, month, week, buckets);
+  const cellKey = makeCellKey(projectId, rowId, year, month, week);
+
+  // Mapped Klaarin tasks active in this cell's row and overlapping this weekly bucket
+  const linkedTasks = tasks.filter(
+    (task) =>
+      task.projectId === projectId &&
+      task.rowId === rowId &&
+      task.status !== "removed" &&
+      dateRangesOverlap(task.startDate, task.deadline, bounds.startDate, bounds.endDate)
+  );
+
+  // Manual or historical entries placed in this bucket (either by explicit bucket or date overlap)
+  const bucketEntries = entries.filter(
+    (entry) =>
+      entry.projectId === projectId &&
+      entry.rowId === rowId &&
+      entry.status !== "removed" &&
+      ((entry.year === year && entry.month === month && entry.week === week) ||
+        dateRangesOverlap(entry.startDate, entry.endDate, bounds.startDate, bounds.endDate))
+  );
+
+  return assembleTimelineCell({
+    cellKey,
+    projectId,
+    rowId,
+    year,
+    month,
+    week,
+    bounds,
+    linkedTasks,
+    bucketEntries,
+    override,
+  });
+}
+
 export interface TimelineIndex {
   cellsByKey: Map<string, TimelineCell>;
   projectBucketTotals: Map<string, number>; // `${projectId}:${year}-${mm}-W${w}`
@@ -273,6 +353,7 @@ export function buildTimelineIndex(params: {
 
   const entriesByRow = new Map<string, TimelineEntry[]>();
   for (const entry of entries) {
+    if (entry.status === "removed") continue;
     const list = entriesByRow.get(entry.rowId);
     if (list) list.push(entry);
     else entriesByRow.set(entry.rowId, [entry]);
@@ -280,7 +361,7 @@ export function buildTimelineIndex(params: {
 
   const tasksByRow = new Map<string, KlaarinTask[]>();
   for (const task of tasks) {
-    if (!task.rowId) continue;
+    if (!task.rowId || task.status === "removed") continue;
     const list = tasksByRow.get(task.rowId);
     if (list) list.push(task);
     else tasksByRow.set(task.rowId, [task]);
@@ -296,69 +377,137 @@ export function buildTimelineIndex(params: {
   let grandTotal = 0;
 
   const weeks: WeekBucketNumber[] = [1, 2, 3, 4];
+  // Compute monthly/weekly bounds once per index build instead of redundantly per grid cell.
+  const bucketDescriptors = months.flatMap((m) => {
+    const monthKey = `${m.year}-${pad2(m.month)}`;
+    return weeks.map((week) => ({
+      year: m.year,
+      month: m.month,
+      monthKey,
+      week,
+      bucketKey: `${monthKey}-W${week}`,
+      bounds: getWeekBucketBounds(m.year, m.month, week, buckets),
+    }));
+  });
+  const totalBuckets = bucketDescriptors.length;
+  const emptyEntries: TimelineEntry[] = [];
+  const emptyTasks: KlaarinTask[] = [];
 
   for (const project of projects) {
     const projectRows = rowsByProject.get(project.id) ?? [];
     for (const row of projectRows) {
-      const rowEntries = entriesByRow.get(row.id) ?? [];
-      const rowTasks = tasksByRow.get(row.id) ?? [];
+      const rowEntries = entriesByRow.get(row.id);
+      const rowTasks = tasksByRow.get(row.id);
+      const activeEntries = rowEntries
+        ? rowEntries.filter((entry) => entry.projectId === project.id)
+        : emptyEntries;
+      const activeTasks = rowTasks
+        ? rowTasks.filter((task) => task.projectId === project.id)
+        : emptyTasks;
 
-      for (const m of months) {
-        const monthKey = `${m.year}-${pad2(m.month)}`;
-        for (const week of weeks) {
-          const cellKey = makeCellKey(project.id, row.id, m.year, m.month, week);
-          const cell = computeTimelineCell({
-            projectId: project.id,
-            rowId: row.id,
-            year: m.year,
-            month: m.month,
-            week,
-            entries: rowEntries,
-            tasks: rowTasks,
-            override: overrideMap.get(cellKey),
-            buckets,
-          });
-
-          cellsByKey.set(cellKey, cell);
-
-          const excel = cell.entries.find(e => e.excel)?.excel;
-          if (excel) {
-            const key=row.id+":"+monthKey;
-            const summary=excelMonths.get(key) ?? {firstWeek:week,numeric:false,marker:false,comment:false};
-            summary.numeric ||= excel.count!==null || cell.hasManualOverride;
-            summary.marker ||= !!excel.fill;
-            summary.comment ||= cell.hasDetails;
-            excelMonths.set(key,summary);
+      let entriesPerBucket: (TimelineEntry[] | undefined)[] | null = null;
+      if (activeEntries.length > 0) {
+        entriesPerBucket = new Array<TimelineEntry[] | undefined>(totalBuckets);
+        for (const entry of activeEntries) {
+          for (let b = 0; b < totalBuckets; b++) {
+            const descriptor = bucketDescriptors[b]!;
+            if (
+              (entry.year === descriptor.year &&
+                entry.month === descriptor.month &&
+                entry.week === descriptor.week) ||
+              dateRangesOverlap(
+                entry.startDate,
+                entry.endDate,
+                descriptor.bounds.startDate,
+                descriptor.bounds.endDate
+              )
+            ) {
+              const bucketList = entriesPerBucket[b];
+              if (bucketList) bucketList.push(entry);
+              else entriesPerBucket[b] = [entry];
+            }
           }
-          const count = cell.finalCount;
-          if (count > 0) {
-            const bucketKey = `${monthKey}-W${week}`;
-            const projBucketKey = `${project.id}:${bucketKey}`;
-            const projMonthKey = `${project.id}:${monthKey}`;
-            const rMonthKey = `${row.id}:${monthKey}`;
+        }
+      }
 
-            projectBucketTotals.set(
-              projBucketKey,
-              (projectBucketTotals.get(projBucketKey) ?? 0) + count
-            );
-            projectMonthTotals.set(
-              projMonthKey,
-              (projectMonthTotals.get(projMonthKey) ?? 0) + count
-            );
-            rowMonthTotals.set(
-              rMonthKey,
-              (rowMonthTotals.get(rMonthKey) ?? 0) + count
-            );
-            grandBucketTotals.set(
-              bucketKey,
-              (grandBucketTotals.get(bucketKey) ?? 0) + count
-            );
-            grandMonthTotals.set(
-              monthKey,
-              (grandMonthTotals.get(monthKey) ?? 0) + count
-            );
-            grandTotal += count;
+      let tasksPerBucket: (KlaarinTask[] | undefined)[] | null = null;
+      if (activeTasks.length > 0) {
+        tasksPerBucket = new Array<KlaarinTask[] | undefined>(totalBuckets);
+        for (const task of activeTasks) {
+          for (let b = 0; b < totalBuckets; b++) {
+            const bounds = bucketDescriptors[b]!.bounds;
+            if (dateRangesOverlap(task.startDate, task.deadline, bounds.startDate, bounds.endDate)) {
+              const taskList = tasksPerBucket[b];
+              if (taskList) taskList.push(task);
+              else tasksPerBucket[b] = [task];
+            }
           }
+        }
+      }
+
+      const rowPrefix = `${project.id}:${row.id}:`;
+
+      for (let b = 0; b < totalBuckets; b++) {
+        const descriptor = bucketDescriptors[b]!;
+        const cellKey = `${rowPrefix}${descriptor.bucketKey}`;
+        const cell = assembleTimelineCell({
+          cellKey,
+          projectId: project.id,
+          rowId: row.id,
+          year: descriptor.year,
+          month: descriptor.month,
+          week: descriptor.week,
+          bounds: descriptor.bounds,
+          linkedTasks: tasksPerBucket?.[b] ?? emptyTasks,
+          bucketEntries: entriesPerBucket?.[b] ?? emptyEntries,
+          override: overrideMap.get(cellKey),
+        });
+
+        cellsByKey.set(cellKey, cell);
+
+        const excel = cell.entries.find((e) => e.excel)?.excel;
+        if (excel) {
+          const key = row.id + ":" + descriptor.monthKey;
+          const summary = excelMonths.get(key) ?? {
+            firstWeek: descriptor.week,
+            numeric: false,
+            marker: false,
+            comment: false,
+          };
+          summary.numeric ||= excel.count !== null || cell.hasManualOverride;
+          summary.marker ||= !!excel.fill;
+          summary.comment ||= cell.hasDetails;
+          excelMonths.set(key, summary);
+        }
+        const count = cell.finalCount;
+        if (count > 0) {
+          const bucketKey = descriptor.bucketKey;
+          const monthKey = descriptor.monthKey;
+          const projBucketKey = `${project.id}:${bucketKey}`;
+          const projMonthKey = `${project.id}:${monthKey}`;
+          const rMonthKey = `${row.id}:${monthKey}`;
+
+          projectBucketTotals.set(
+            projBucketKey,
+            (projectBucketTotals.get(projBucketKey) ?? 0) + count
+          );
+          projectMonthTotals.set(
+            projMonthKey,
+            (projectMonthTotals.get(projMonthKey) ?? 0) + count
+          );
+          rowMonthTotals.set(
+            rMonthKey,
+            (rowMonthTotals.get(rMonthKey) ?? 0) + count
+          );
+          grandBucketTotals.set(
+            bucketKey,
+            (grandBucketTotals.get(bucketKey) ?? 0) + count
+          );
+          grandMonthTotals.set(
+            monthKey,
+            (grandMonthTotals.get(monthKey) ?? 0) + count
+          );
+          grandTotal += count;
         }
       }
     }

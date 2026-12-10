@@ -11,10 +11,11 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { usePathname } from "next/navigation";
-import { WorkspaceLoading, type WorkspaceLoadingStage } from "@/components/layout/workspace-loading";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { invalidateWorkspaceDependentQueries } from "@/lib/query/cache-invalidation";
+import type { WorkspaceLoadingStage } from "@/components/layout/workspace-loading";
 import { Button } from "@/components/ui/button";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   activityDeletionImpact,
   hierarchicalDeletionImpact,
@@ -212,21 +213,30 @@ interface ReportingStoreValue {
   updateSettings: (updater: (prev: AppSettings) => AppSettings) => void;
   testMockConnection: (klaarinProjectId: number) => MockConnectionTestResult;
   reloadWorkspace: (strict?: boolean) => Promise<void>;
+  ensureWorkspace?: () => Promise<void>;
 }
 
 const ReportingStoreContext = createContext<ReportingStoreValue | null>(null);
 
-type WorkspaceState = "loading" | "ready" | "empty-shared" | "new-local" | "error";
+type WorkspaceState = "idle" | "loading" | "ready" | "empty-shared" | "new-local" | "error";
 
-function needsReportingWorkspace(pathname: string) {
-  return pathname !== "/users" && !pathname.startsWith("/tools/");
+function needsReportingWorkspace(pathname: string, hasAuthenticatedAccount: boolean) {
+  if (pathname === "/users" || pathname.startsWith("/tools/")) return false;
+  if (hasAuthenticatedAccount) {
+    // Connected workspaces load dedicated Klaarin / Management Overview APIs independently;
+    // only routes whose primary view renders Master Timeline or Workspace Settings auto-load the full dataset.
+    return pathname.startsWith("/timeline") || pathname.startsWith("/settings");
+  }
+  return true;
 }
 
 const WorkspaceLoadContext = createContext<{
   state: WorkspaceState;
   hasDataset: boolean;
+  hasAuthenticatedAccount: boolean;
   storageError: string;
   reloadWorkspace: () => Promise<void>;
+  ensureWorkspace: () => Promise<void>;
   initializeWorkspace: () => Promise<void>;
   openEmptyWorkspace: () => void;
 } | null>(null);
@@ -239,21 +249,24 @@ export function ReportingStoreProvider({
   accountId?: string;
 }) {
   const pathname = usePathname();
-  const needsWorkspace = needsReportingWorkspace(pathname);
-  const [showIntro, setShowIntro] = useState(needsWorkspace);
+  const needsWorkspace = needsReportingWorkspace(pathname, Boolean(accountId));
   const [workspaceStore] = useState(createWorkspaceStore);
   const [queryClient] = useState(
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { staleTime: 60_000, refetchOnWindowFocus: false },
+          queries: {
+            staleTime: 120_000,
+            gcTime: 10 * 60_000,
+            refetchOnWindowFocus: false,
+          },
         },
       }),
   );
 
   const dataset = useSyncExternalStore(workspaceStore.subscribe, workspaceStore.getSnapshot, getServerDatasetSnapshot);
-  const [state, setState] = useState<WorkspaceState>("loading");
-  const [stage, setStage] = useState<WorkspaceLoadingStage>("connecting");
+  const [state, setState] = useState<WorkspaceState>(needsWorkspace ? "loading" : "idle");
+  const [, setStage] = useState<WorkspaceLoadingStage>("connecting");
   const [storageError, setStorageError] = useState("");
   const [hasDataset, setHasDataset] = useState(false);
   const [sessionChanged, setSessionChanged] = useState(false);
@@ -263,6 +276,7 @@ export function ReportingStoreProvider({
   const isSyncing = isGlobalSyncing || syncingProjectIds.length > 0;
   const [lastSyncBanner, setLastSyncBanner] = useState<string | null>(null);
   const acceptedEmpty = useRef(false);
+  const lastRevisionCheckRef = useRef(0);
 
   const reloadWorkspace = useCallback(async (strict = false) => {
     const store = workspaceStore.runtime();
@@ -307,13 +321,13 @@ export function ReportingStoreProvider({
             setHasDataset(false);
             if (mockReportingRepository.getStorageRevision())
               throw Error("Recover the browser workspace before editing. The saved server file is missing.");
-            setShowIntro(false);
             setState("new-local");
             return;
           }
           assertWorkspace(base);
           if (accountId && (typeof payload.revision !== "string" || !payload.revision))
             throw Error("The server could not verify the saved workspace revision. Retry.");
+          const previousRevision = store.revision;
           store.revision = payload.revision ?? base.workspaceUpdatedAt ?? null;
           store.storedAppearance = base.settings.appearance;
           const prefs = loadPersonalUiPrefs();
@@ -325,8 +339,10 @@ export function ReportingStoreProvider({
             },
           } : base;
           store.setDataset(store.savedDataset);
+          if (previousRevision !== null && previousRevision !== store.revision) {
+            void invalidateWorkspaceDependentQueries(queryClient);
+          }
           if (accountId && !base.projects.length && !base.timelineEntries.length && !acceptedEmpty.current) {
-            setShowIntro(false);
             setState("empty-shared");
           } else {
             store.writable = true;
@@ -340,7 +356,6 @@ export function ReportingStoreProvider({
             : error instanceof TypeError
               ? "Could not reach the workspace. Check your network connection and retry."
               : error instanceof Error ? error.message : "Workspace load failed.");
-          setShowIntro(false);
           setState("error");
           throw error;
         } finally {
@@ -354,7 +369,17 @@ export function ReportingStoreProvider({
     await store.loading.catch((error) => {
       if (strict) throw error;
     });
-  }, [workspaceStore, accountId]);
+  }, [workspaceStore, accountId, queryClient]);
+
+  const ensureWorkspace = useCallback(async () => {
+    const store = workspaceStore.runtime();
+    if (store.loading) {
+      await store.loading.catch(() => undefined);
+      return;
+    }
+    if (store.started && hasDataset) return;
+    await reloadWorkspace();
+  }, [workspaceStore, hasDataset, reloadWorkspace]);
 
   useEffect(() => {
     const store = workspaceStore.runtime();
@@ -402,6 +427,9 @@ export function ReportingStoreProvider({
     let controller: AbortController | undefined;
     const checkRevision = async () => {
       if (document.visibilityState !== "visible" || !store.writable || store.pendingWrites) return;
+      const now = Date.now();
+      if (now - lastRevisionCheckRef.current < 30_000) return;
+      lastRevisionCheckRef.current = now;
       controller?.abort();
       const check = new AbortController();
       controller = check;
@@ -451,9 +479,10 @@ export function ReportingStoreProvider({
   }, [needsWorkspace, reloadWorkspace, workspaceStore]);
 
   // Sync theme class on <html>
-  const theme = dataset.settings.appearance.theme;
+  const prefsTheme = typeof window !== "undefined" ? loadPersonalUiPrefs()?.theme : undefined;
+  const theme = hasDataset ? dataset.settings.appearance.theme : (prefsTheme ?? dataset.settings.appearance.theme);
   useEffect(() => {
-    if (!hasDataset) return;
+    if (!hasDataset && !prefsTheme) return;
     const root = document.documentElement;
     const applyTheme = (mode: "light" | "dark") => {
       root.classList.toggle("dark", mode === "dark");
@@ -471,7 +500,7 @@ export function ReportingStoreProvider({
 
     applyTheme(theme);
     return undefined;
-  }, [theme, hasDataset]);
+  }, [theme, hasDataset, prefsTheme]);
 
   const mutate = useCallback(
     (updater: (current: ReportingDataset) => ReportingDataset) => {
@@ -490,6 +519,9 @@ export function ReportingStoreProvider({
           store.savedDataset = accountId ? next : { ...next, workspaceUpdatedAt: store.revision };
           if (!accountId && store.getSnapshot() === next)
             store.setDataset(store.savedDataset);
+          if (accountId) {
+            void invalidateWorkspaceDependentQueries(queryClient);
+          }
         })
         .catch((error) => {
           if (!store.active) return;
@@ -508,7 +540,7 @@ export function ReportingStoreProvider({
           store.pendingWrites--;
         });
     },
-    [workspaceStore, accountId]
+    [workspaceStore, accountId, queryClient]
   );
 
   const createProject = useCallback(
@@ -888,6 +920,7 @@ export function ReportingStoreProvider({
       updateSettings,
       testMockConnection,
       reloadWorkspace,
+      ensureWorkspace,
     }),
     [
       dataset,
@@ -933,6 +966,7 @@ export function ReportingStoreProvider({
       updateSettings,
       testMockConnection,
       reloadWorkspace,
+      ensureWorkspace,
     ]
   );
 
@@ -951,13 +985,11 @@ export function ReportingStoreProvider({
     }
   };
 
-  const intro = showIntro && needsWorkspace && state === "loading" && !hasDataset;
-  const done = showIntro && needsWorkspace && state === "ready";
   return (
     <QueryClientProvider client={queryClient}>
       <ReportingStoreContext.Provider value={value}>
         <WorkspaceLoadContext.Provider value={{
-          state, hasDataset, storageError, reloadWorkspace, initializeWorkspace,
+          state, hasDataset, hasAuthenticatedAccount: Boolean(accountId), storageError, reloadWorkspace, ensureWorkspace, initializeWorkspace,
           openEmptyWorkspace: () => {
             const store = workspaceStore.runtime();
             acceptedEmpty.current = true;
@@ -966,22 +998,24 @@ export function ReportingStoreProvider({
             setState("ready");
           },
         }}>
-          {!sessionChanged && (intro ? <WorkspaceLoading stage={stage} /> : children)}
-          {!sessionChanged && done && (
-            <WorkspaceLoading stage="ready" onComplete={() => setShowIntro(false)} />
-          )}
+          {!sessionChanged && children}
         </WorkspaceLoadContext.Provider>
       </ReportingStoreContext.Provider>
     </QueryClientProvider>
   );
 }
 
+export function useWorkspaceLoadStatus() {
+  return useContext(WorkspaceLoadContext);
+}
+
 export function WorkspaceRouteContent({ children }: { children: React.ReactNode }) {
   const workspace = useContext(WorkspaceLoadContext)!;
   const pathname = usePathname();
+  const needEager = needsReportingWorkspace(pathname, workspace.hasAuthenticatedAccount);
   const { state, hasDataset } = workspace;
 
-  if (!needsReportingWorkspace(pathname)) return children;
+  if (!needEager) return children;
 
   return (
     <>
@@ -991,8 +1025,8 @@ export function WorkspaceRouteContent({ children }: { children: React.ReactNode 
             {hasDataset ? "Refreshing saved workspace…" : "Loading reporting data…"}
           </p>
           {!hasDataset && <>
-            <div className="h-10 w-1/3 rounded-md bg-muted" />
-            <div className="h-48 rounded-md border border-border bg-muted/50" />
+            <div className="h-10 w-1/3 rounded-md bg-muted motion-safe:animate-pulse" />
+            <div className="h-48 rounded-md border border-border bg-muted/50 motion-safe:animate-pulse" />
           </>}
         </div>
       )}

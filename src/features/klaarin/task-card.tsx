@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionMessage } from "@/components/ui/feedback";
 import { formatTimestampJakarta, JAKARTA_TIMEZONE } from "@/lib/utils/date";
+import { invalidateKlaarinOperationalQueries } from "@/lib/query/cache-invalidation";
 import { klaarinErrorMessage, type KlaarinConnectionSummary } from "./connection-model";
 import { taskPageSize, taskSyncScope, type TaskDirectory, type TaskRun, type TaskSyncScope, type VisibleTask } from "./task-model";
 
@@ -143,7 +144,7 @@ export function KlaarinTaskCard({ accountId, connection }: {
       setMessage("The request ended before the project result was confirmed. Refresh the run history before retrying.");
     } finally {
       setBatch({ current: finished, total: selected.length, finished: true });
-      await refresh();
+      await invalidateKlaarinOperationalQueries(queryClient);
     }
   }
 

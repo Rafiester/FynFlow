@@ -69,7 +69,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/controls";
-import { ActivityDeletionDialog } from "./activity-deletion-dialog";
+const ActivityDeletionDialog = dynamic(
+  () => import("./activity-deletion-dialog").then((m) => m.ActivityDeletionDialog),
+  { ssr: false }
+);
 import {
   createEmptyDeletionSelection,
   getGroupCheckboxState,
@@ -147,7 +150,7 @@ interface TimelineCellButtonProps {
   rowName: string;
   statusTone: keyof typeof weeklyCellToneClasses;
   isSelected: boolean;
-  isDialogOpen: boolean;
+  suppressTooltipRef: React.RefObject<boolean>;
   disabled?: boolean;
   showCount: boolean;
   showCommentDot: boolean;
@@ -237,7 +240,7 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
   rowName,
   statusTone,
   isSelected,
-  isDialogOpen,
+  suppressTooltipRef,
   disabled = false,
   showCount,
   showCommentDot,
@@ -246,6 +249,35 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
   onSelect,
   onContextMenu,
 }: TimelineCellButtonProps) {
+  const needsRichTooltip =
+    cell.hasDetails || cell.isLocked || cell.sources.includes("klaarin");
+  const [tooltipArmed, setTooltipArmed] = useState(false);
+  const [tooltipOpen, setTooltipOpen] = useState(false);
+  const hoverTimerRef = useRef<number | null>(null);
+
+  const clearHoverTimer = useCallback(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearHoverTimer, [clearHoverTimer]);
+
+  const scheduleTooltipArm = useCallback(() => {
+    if (!needsRichTooltip || tooltipArmed || disabled || isSelected || suppressTooltipRef.current) {
+      return;
+    }
+    clearHoverTimer();
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      if (!disabled && !suppressTooltipRef.current) {
+        setTooltipArmed(true);
+        setTooltipOpen(true);
+      }
+    }, 180);
+  }, [clearHoverTimer, disabled, isSelected, needsRichTooltip, suppressTooltipRef, tooltipArmed]);
+
   const imported = cell.entries.find((entry) => entry.excel)?.excel;
   const hasCount =
     cell.finalCount > 0 || cell.hasManualOverride || imported?.count != null;
@@ -268,11 +300,24 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
       type="button"
       disabled={disabled}
       onClick={() => {
+        clearHoverTimer();
+        setTooltipOpen(false);
         if (!disabled) onSelect(cell);
       }}
       onContextMenu={(e) => {
+        clearHoverTimer();
+        setTooltipOpen(false);
         if (!disabled) onContextMenu(e, cell);
       }}
+      onPointerEnter={!tooltipArmed && needsRichTooltip ? scheduleTooltipArm : undefined}
+      onPointerLeave={!tooltipArmed && needsRichTooltip ? clearHoverTimer : undefined}
+      onFocus={!tooltipArmed && needsRichTooltip ? () => {
+        if (!disabled && !isSelected && !suppressTooltipRef.current) {
+          setTooltipArmed(true);
+          setTooltipOpen(true);
+        }
+      } : undefined}
+      onBlur={clearHoverTimer}
       title={cell.manualComment || cell.generatedComments.join("\n") || (marker ? "Scheduled marker" : cell.dateRangeLabel)}
       aria-label={`${cell.dateRangeLabel}: ${marker ? "Scheduled marker" : imported && !hasCount ? "Weekly comment" : cell.finalCount+" activities"}${
         cell.hasManualOverride ? " (manual override)" : ""
@@ -321,18 +366,26 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
     </button>
   );
 
-  if (!cell.hasDetails && !cell.isLocked && !cell.sources.includes("klaarin"))
+  if (!needsRichTooltip || !tooltipArmed) {
     return (
       <td className={cellClassName} style={cellStyle} data-high-contrast={highContrast || undefined}>
         {buttonEl}
       </td>
     );
+  }
   const historicalEntries = cell.entries.filter((e) => e.source === "excel" && !e.excel);
   const manualEntries = cell.entries.filter((e) => e.source === "manual");
 
   return (
     <td className={cellClassName} style={cellStyle} data-high-contrast={highContrast || undefined}>
-      <Tooltip open={isDialogOpen ? false : undefined}>
+      <Tooltip
+        open={isSelected || disabled ? false : tooltipOpen}
+        onOpenChange={(next) => {
+          if (!next || (!suppressTooltipRef.current && !isSelected && !disabled)) {
+            setTooltipOpen(next);
+          }
+        }}
+      >
         <TooltipTrigger asChild>{buttonEl}</TooltipTrigger>
         <TooltipContent
           side="top"
@@ -571,6 +624,10 @@ export function MasterTimelineView() {
 
   // Reorder mode state (strictly scoped per project; temporary until Save)
   const [isReorderMode, setIsReorderMode] = useState(false);
+  const suppressTooltipsRef = useRef(false);
+  useEffect(() => {
+    suppressTooltipsRef.current = editDialogCellKey !== null || isReorderMode;
+  }, [editDialogCellKey, isReorderMode]);
   const [draftRowOrderByProject, setDraftRowOrderByProject] = useState<
     Record<string, string[]>
   >({});
@@ -906,6 +963,15 @@ export function MasterTimelineView() {
       settings.timeline.buckets,
     ]
   );
+
+  const plainNotesByRowId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of dataset.timelineRows) {
+      const text = getActivityRowNotesPlainText(row);
+      if (text) map.set(row.id, text);
+    }
+    return map;
+  }, [dataset.timelineRows]);
 
   const editDialogCell = editDialogCellKey
     ? timelineIndex.cellsByKey.get(editDialogCellKey) ?? null
@@ -1442,7 +1508,10 @@ export function MasterTimelineView() {
                   : { checked: false, indeterminate: false };
 
               return (
-                <tbody key={project.id} style={{contentVisibility:"auto"}}>
+                <tbody
+                  key={project.id}
+                  style={{ contentVisibility: "auto", containIntrinsicSize: "auto 240px" }}
+                >
                   {/* Project Header Row */}
                   <tr
                     className={cn(
@@ -1902,8 +1971,7 @@ export function MasterTimelineView() {
                               className="sticky left-[416px] z-10 border-b border-r border-border bg-surface group-hover:bg-table-row-hover px-1.5 py-0.5 text-center"
                             >
                               {(() => {
-                                const plainNotes =
-                                  getActivityRowNotesPlainText(row);
+                                const plainNotes = plainNotesByRowId.get(row.id) ?? "";
                                 const hasNotes = plainNotes.length > 0;
                                 const isDisabled =
                                   isReorderMode || isDeletingActivities || (!hasNotes && !canEdit);
@@ -1995,10 +2063,7 @@ export function MasterTimelineView() {
                                         rowName={row.name}
                                         statusTone={weeklyStatusTone}
                                         isSelected={editDialogCellKey === key}
-                                        isDialogOpen={
-                                          editDialogCellKey !== null ||
-                                          isReorderMode
-                                        }
+                                        suppressTooltipRef={suppressTooltipsRef}
                                         disabled={isReorderMode || isDeletingActivities}
                                         showCount={
                                           settings.timeline.showActivityCount
@@ -2271,22 +2336,24 @@ export function MasterTimelineView() {
         onAdd={addTimelineRow}
       />
 
-      <ActivityDeletionDialog
-        stage={canEdit ? deletionStage : null}
-        impact={deletionImpact}
-        busy={deleting}
-        error={deletionError}
-        onClose={() => setDeletionStage(null)}
-        onContinue={() => {
-          if (!canEdit || isReorderMode) return;
-          setDeletionSelection(createEmptyDeletionSelection());
-          setDeletionStage(null);
-          setEditDialogCellKey(null);
-          setNotesDialogRowId(null);
-          setContextMenu(null);
-        }}
-        onDelete={() => void confirmActivityDeletion()}
-      />
+      {canEdit && deletionStage ? (
+        <ActivityDeletionDialog
+          stage={deletionStage}
+          impact={deletionImpact}
+          busy={deleting}
+          error={deletionError}
+          onClose={() => setDeletionStage(null)}
+          onContinue={() => {
+            if (!canEdit || isReorderMode) return;
+            setDeletionSelection(createEmptyDeletionSelection());
+            setDeletionStage(null);
+            setEditDialogCellKey(null);
+            setNotesDialogRowId(null);
+            setContextMenu(null);
+          }}
+          onDelete={() => void confirmActivityDeletion()}
+        />
+      ) : null}
 
       {statusToast ? (
         <div

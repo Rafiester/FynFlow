@@ -1,6 +1,6 @@
 import { commentLines } from "./parser-boundary";
 import { activityHierarchy, orderProjects } from "./timeline-hierarchy";
-import ExcelJS from "exceljs";
+import type ExcelJS from "exceljs";
 import type { ReportingDataset, WeekBucketNumber } from "@/types/domain";
 import { buildTimelineIndex, makeCellKey } from "@/lib/calculations/timeline";
 import {
@@ -13,7 +13,8 @@ export async function exportTimelineTemplate(
   projectIds: string[],
   months: { year: number; month: number }[],
 ) {
-  const workbook = new ExcelJS.Workbook();
+  const { default: ExcelJSRuntime } = await import("exceljs");
+  const workbook = new ExcelJSRuntime.Workbook();
   const sheet = workbook.addWorksheet("Weekly Timeline", {
     views: [{ state: "frozen", xSplit: 4, ySplit: 2 }],
   });

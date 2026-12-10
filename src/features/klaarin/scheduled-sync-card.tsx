@@ -8,6 +8,7 @@ import { SectionMessage } from "@/components/ui/feedback";
 import { Switch } from "@/components/ui/controls";
 import { formatTimestampJakarta } from "@/lib/utils/date";
 import { klaarinErrorMessage, type KlaarinConnectionSummary } from "./connection-model";
+import { invalidateKlaarinOperationalQueries } from "@/lib/query/cache-invalidation";
 import {
   scheduledStepKeys,
   type KlaarinAutomationOverview, type ScheduledRunStatus, type ScheduledStepKey,
@@ -85,12 +86,7 @@ export function KlaarinScheduledSyncCard({
       const body = await res.json();
       if (!res.ok) throw Error(body.error ?? "Scheduled sync action failed.");
       setFeedback({ tone: "success", text: successMsg });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey }),
-        queryClient.invalidateQueries({ queryKey: ["klaarin-workload-overview", accountId] }),
-        queryClient.invalidateQueries({ queryKey: ["klaarin-tasks", accountId] }),
-        queryClient.invalidateQueries({ queryKey: ["workload-dashboard"] }),
-      ]);
+      await invalidateKlaarinOperationalQueries(queryClient);
     } catch (err) {
       setFeedback({ tone: "warning", text: err instanceof Error ? err.message : "Action failed." });
     } finally {

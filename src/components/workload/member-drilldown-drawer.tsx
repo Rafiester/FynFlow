@@ -4,7 +4,12 @@ import { ExternalLink, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTitle, SheetContent } from "@/components/ui/dialog";
-import type { MemberProgressClassification, MemberWorkloadDrilldown } from "@/features/klaarin/workload-dashboard-model";
+import {
+  progressBadgeVariant,
+  type MemberWorkloadDrilldown,
+} from "@/features/klaarin/workload-dashboard-model";
+
+export { progressBadgeVariant };
 
 function formatHours(value: number | null): string {
   if (value === null) return "Data Unavailable";
@@ -15,24 +20,6 @@ function formatPct(value: number | null, zeroCap?: boolean): string {
   if (zeroCap) return "Not Applicable";
   if (value === null) return "Data Unavailable";
   return `${value.toFixed(1)}%`;
-}
-
-export function progressBadgeVariant(
-  status: MemberProgressClassification,
-): "success" | "info" | "warning" | "error" | "neutral" {
-  switch (status) {
-    case "Target Achieved":
-      return "success";
-    case "On Track":
-      return "info";
-    case "Behind Target Pace":
-      return "warning";
-    case "No Logged Activity":
-    case "Data Unavailable":
-    case "Unavailable":
-    default:
-      return "neutral";
-  }
 }
 
 export function MemberDrilldownDrawer({

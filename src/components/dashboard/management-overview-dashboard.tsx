@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -17,14 +18,20 @@ import { SectionMessage } from "@/components/ui/feedback";
 import { Input, NativeSelect, SearchInput } from "@/components/ui/input";
 import { DataTable, TableViewport } from "@/components/ui/table";
 import { useAuthSession } from "@/hooks/use-auth-context";
-import type {
-  ManagementOverviewResponse, ProjectHealthStatus,
+import {
+  projectHealthVariant,
+  type ManagementOverviewResponse,
+  type ProjectHealthStatus,
 } from "@/features/overview/dashboard-model";
 import type { WorkloadViewMode } from "@/features/klaarin/workload-dashboard-model";
 import { getJakartaDateString } from "@/lib/calculations/klaarin-workload";
 import { formatTimestampJakarta, getDaysInMonth, pad2 } from "@/lib/utils/date";
 import { cn } from "@/lib/utils/cn";
-import { ProjectDetailDrawer, projectHealthVariant } from "./project-detail-drawer";
+
+const ProjectDetailDrawer = dynamic(
+  () => import("./project-detail-drawer").then((m) => m.ProjectDetailDrawer),
+  { ssr: false },
+);
 
 type ProjectSortKey = "health" | "name" | "completion" | "overdue" | "actualHours";
 
@@ -806,15 +813,17 @@ export function ManagementOverviewDashboard() {
         </Card>
       ) : null}
 
-      <ProjectDetailDrawer
-        open={Boolean(detailProjectKey)}
-        detail={activeDetail}
-        loading={Boolean(detailProjectKey) && detailQuery.isFetching}
-        error={Boolean(detailProjectKey) && detailQuery.error instanceof Error ? detailQuery.error.message : null}
-        periodLabel={data?.period.label ?? ""}
-        onRetry={() => void detailQuery.refetch()}
-        onClose={() => setDetailProjectKey(null)}
-      />
+      {detailProjectKey ? (
+        <ProjectDetailDrawer
+          open
+          detail={activeDetail}
+          loading={detailQuery.isFetching}
+          error={detailQuery.error instanceof Error ? detailQuery.error.message : null}
+          periodLabel={data?.period.label ?? ""}
+          onRetry={() => void detailQuery.refetch()}
+          onClose={() => setDetailProjectKey(null)}
+        />
+      ) : null}
     </div>
   );
 }

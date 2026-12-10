@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Mail, Plug } from "lucide-react";
@@ -17,18 +18,24 @@ import { useReportingStore } from "@/hooks/use-reporting-store";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { cn } from "@/lib/utils/cn";
 import { DAILY_SYNC_TIME_WIB, formatTimestampJakarta } from "@/lib/utils/date";
-import {
-  KlaarinWorkspace,
-  type KlaarinTab,
-} from "@/features/klaarin/integration-view";
+import type { KlaarinTab } from "@/features/klaarin/integration-view";
 import { KlaarinConnectionCard, klaarinBadge, useKlaarinConnection } from "@/features/klaarin/connection-card";
 import { KlaarinProjectDirectoryCard } from "@/features/klaarin/project-directory-card";
 import { KlaarinScheduledSyncCard } from "@/features/klaarin/scheduled-sync-card";
 import { KlaarinTaskCard } from "@/features/klaarin/task-card";
 import { KlaarinTeamWorkloadCard } from "@/features/klaarin/team-workload-card";
-import { MailjetWorkspace } from "@/features/mailjet/integration-card";
 import { formatStatsRetrievedAt } from "@/features/mailjet/campaign-report-model";
 import { useMailjet } from "@/features/mailjet/use-mailjet";
+
+const KlaarinWorkspace = dynamic(
+  () => import("@/features/klaarin/integration-view").then((m) => m.KlaarinWorkspace),
+  { ssr: false },
+);
+
+const MailjetWorkspace = dynamic(
+  () => import("@/features/mailjet/integration-card").then((m) => m.MailjetWorkspace),
+  { ssr: false },
+);
 
 type ProviderId = "klaarin" | "mailjet";
 
@@ -74,15 +81,16 @@ export function IntegrationCenter({
   const mailjet = useMailjet(undefined, localMailjet);
 
   const activeProjects = useMemo(
-    () => dataset.projects.filter((p) => !p.isArchived),
-    [dataset.projects],
+    () => (supabaseConfigured ? [] : dataset.projects.filter((p) => !p.isArchived)),
+    [supabaseConfigured, dataset.projects],
   );
   const connectedProjects = useMemo(() => {
+    if (supabaseConfigured) return 0;
     const activeIds = new Set(activeProjects.map((p) => p.id));
     return dataset.integrations.filter(
       (i) => activeIds.has(i.projectId) && i.klaarinProjectId !== null,
     ).length;
-  }, [activeProjects, dataset.integrations]);
+  }, [supabaseConfigured, activeProjects, dataset.integrations]);
 
   const klaarinLastStatus = dataset.syncLogs[0]?.status;
   const klaarinStatus = supabaseConfigured
@@ -184,9 +192,11 @@ export function IntegrationCenter({
             <div className="min-w-0">
               <dt className="text-[11px] text-muted-foreground">Schedule</dt>
               <dd className="mt-0.5 truncate font-medium text-foreground tabular-nums">
-                {dataset.settings.sync.dailyAutoSyncEnabled
+                {supabaseConfigured
                   ? `Daily ${DAILY_SYNC_TIME_WIB} WIB`
-                  : "Paused"}
+                  : dataset.settings.sync.dailyAutoSyncEnabled
+                    ? `Daily ${DAILY_SYNC_TIME_WIB} WIB`
+                    : "Paused"}
               </dd>
             </div>
             <div className="min-w-0">

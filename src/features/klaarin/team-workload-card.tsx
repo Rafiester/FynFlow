@@ -15,6 +15,7 @@ import {
   type KlaarinWorkloadOverview, type KlaarinWorkloadSyncRun,
 } from "./workload-model";
 import { getCurrentJakartaMonthBounds } from "@/lib/calculations/klaarin-workload";
+import { invalidateKlaarinOperationalQueries } from "@/lib/query/cache-invalidation";
 
 const endpoint = "/api/workspace/klaarin/workload";
 const field =
@@ -169,7 +170,7 @@ export function KlaarinTeamWorkloadCard({
       if (!response.ok) throw Error(body.error ?? "Synchronization failed.");
       if (kind === "selection") setSelectedIds(null);
       setFeedback({ tone: "success", text: successText });
-      await refresh();
+      await invalidateKlaarinOperationalQueries(queryClient);
     } catch (error) {
       setFeedback({ tone: "warning", text: error instanceof Error ? error.message : "Action failed." });
     } finally {
@@ -194,7 +195,7 @@ export function KlaarinTeamWorkloadCard({
           text: `Time logs synchronized (${res.run.retrieved} entries retrieved across ${res.run.pages} chunks).`,
         });
       }
-      await refresh();
+      await invalidateKlaarinOperationalQueries(queryClient);
     } catch (error) {
       setFeedback({ tone: "warning", text: error instanceof Error ? error.message : "Time sync failed." });
     } finally {
