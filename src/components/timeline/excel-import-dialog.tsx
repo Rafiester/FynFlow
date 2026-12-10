@@ -122,6 +122,7 @@ export default function ExcelImportDialog({
   const [result, setResult] = useState<{
     batch: ImportBatch;
     skipped: string[];
+    snapshotId?: string;
   }>();
   const admin = effectiveRole === "administrator";
 
@@ -924,9 +925,17 @@ export default function ExcelImportDialog({
           <div className="space-y-3 text-xs">
             <Counts values={result.batch.details!.counts} />
             <div className="rounded-[8px] border border-border bg-muted/25 px-3 py-2 text-muted-foreground">
-              <p className="font-medium text-foreground">
+              <p className="break-all font-medium text-foreground">
                 Batch {result.batch.id}
               </p>
+              {result.snapshotId && (
+                <a
+                  href={`/api/workspace/backup?operation=${result.snapshotId}`}
+                  className="mt-0.5 inline-block font-medium underline underline-offset-2"
+                >
+                  Download verified recovery snapshot
+                </a>
+              )}
               <p className="mt-0.5 tabular-nums">
                 Skipped {result.skipped.length} · Unresolved conflicts 0
               </p>

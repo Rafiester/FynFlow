@@ -16,6 +16,10 @@ import {
   readAll,
   sharedRevision,
 } from "@/services/supabase/workspace-service";
+import {
+  loadExcelImportSnapshot,
+  snapshotOperationId,
+} from "@/services/supabase/excel-import-snapshot";
 
 async function localCampaigns() {
   const directory = join(dataDirectory(), "mailjet");
@@ -42,11 +46,26 @@ async function localCampaigns() {
 
 export async function GET(request: Request) {
   try {
-    const local = allowsLocalWorkspace(request.headers);
+    const operation = new URL(request.url).searchParams.get("operation");
+    const local = operation === null && allowsLocalWorkspace(request.headers);
     const auth = local ? null : await requireActiveUser(["administrator"]);
     if (auth && !auth.ok)
       return Response.json({ error: auth.error }, { status: auth.status });
-    if (auth && auth.user.status !== "active") return Response.json({error:"Active administrator required."},{status:403});
+    if (auth && auth.user.status !== "active")
+      return Response.json({ error: "Active administrator required." }, { status: 403 });
+    if (operation !== null) {
+      const id = snapshotOperationId.safeParse(operation);
+      if (!id.success)
+        return Response.json({ error: "Invalid snapshot reference." }, { status: 400 });
+      const snapshot = await loadExcelImportSnapshot(createSupabaseAdminClient(), id.data);
+      return new Response(new Blob([snapshot]).stream(), {
+        headers: {
+          "Cache-Control": "private, no-store",
+          "Content-Type": "application/json",
+          "Content-Disposition": `attachment; filename="FynFlow_Snapshot_${id.data}.json"`,
+        },
+      });
+    }
     const revision = auth ? await sharedRevision(auth.supabase) : null;
     const dataset = auth
       ? await loadSharedWorkspaceDataset(auth.supabase)

@@ -2,7 +2,7 @@
 
 Panduan ini dirancang untuk developer maupun pengguna Vercel pertama kali agar dapat men-deploy **FynFlow** ke lingkungan produksi secara aman, lengkap dengan analisis batasan runtime serverless aktual.
 
-Altare.gg adalah target utama FynFlow. Vercel tetap merupakan alternatif untuk fitur yang memakai Supabase. Impor timeline dan migrasi workspace membutuhkan direktori snapshot privat yang persisten. Filesystem runtime standar Vercel tidak memenuhi syarat tersebut. Gunakan FynFlow pada host dengan direktori persisten untuk operasi ini. [Panduan Altare](ALTARE_DEPLOYMENT.md)
+Impor Excel di Vercel menyimpan snapshot pra-impor ke bucket privat Supabase `workspace-snapshots`. Migrasi workspace dari file lokal memakai host Node dengan volume persisten. [Panduan Altare](ALTARE_DEPLOYMENT.md)
 
 ## Daftar Isi
 
@@ -21,7 +21,7 @@ Altare.gg adalah target utama FynFlow. Vercel tetap merupakan alternatif untuk f
 Pastikan seluruh prasyarat berikut terpenuhi sebelum mengimpor repository ke Vercel:
 
 - [ ] Kode sumber sudah di-push ke repository **GitHub** (direkomendasikan repository **Private**).
-- [ ] Project **Supabase** sudah dibuat dan seluruh **12 migrasi SQL** di `supabase/migrations/` sudah diterapkan ([docs/SUPABASE_SETUP.md](SUPABASE_SETUP.md)).
+- [ ] Project **Supabase** sudah dibuat dan seluruh migrasi SQL di `supabase/migrations/` sudah diterapkan, termasuk bucket snapshot privat ([docs/SUPABASE_SETUP.md](SUPABASE_SETUP.md)).
 - [ ] Akun **Administrator pertama** sudah dibuat di Supabase Auth dan didaftarkan di `public.user_profiles` dengan `role = 'administrator'` dan `status = 'active'`.
 - [ ] Kunci enkripsi Mailjet 32-byte (`MAILJET_CREDENTIAL_ENCRYPTION_KEY`) sudah dibuat menggunakan `openssl rand -base64 32` dan disimpan di Password Manager.
 - [ ] Build lokal lolos tanpa error:
@@ -63,6 +63,7 @@ Buka **Project Settings → Environment Variables** di Vercel. Pisahkan nilai **
 | `NEXT_PUBLIC_SUPABASE_URL` | Production | `https://<project-ref>.supabase.co` | URL project Supabase produksi. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Production | `sb_publishable_...` | Publishable key Supabase produksi. |
 | `SUPABASE_SECRET_KEY` | Production | `sb_secret_...` | **Server-only.** Jangan centang eksposur klien; tidak berawalan `NEXT_PUBLIC_`. |
+| `WORKSPACE_SNAPSHOT_BACKEND` | Production dan Preview sesuai proyek Supabase | `supabase` | Server-only. Nilai default saat variabel sistem `VERCEL=1` aktif. Impor Excel dengan backend ini tidak memerlukan `WORKSPACE_DATA_DIR`. |
 | `MAILJET_CREDENTIAL_ENCRYPTION_KEY` | Production | `<44-char-base64-key=>` | **Server-only.** Wajib jika memakai integrasi Mailjet di produksi. |
 
 > **Perhatian:** Jangan mengatur `MAILJET_API_KEY` atau `MAILJET_SECRET_KEY` di Vercel Production — kredensial Mailjet di produksi harus dimasukkan melalui UI **Integration Center → Mailjet** agar terenkripsi di `public.mailjet_connection`.
@@ -115,6 +116,8 @@ Jika ingin menggunakan domain perusahaan (misalnya `fynflow.perusahaan.co.id`):
 2. Verifikasi tidak ada error pada SQL & RLS.
 3. Barulah merge/deploy kode aplikasi baru ke Vercel Production.
 
+Untuk mengaktifkan impor Excel, terapkan `20261210071315_workspace_snapshot_bucket.sql` pada proyek Supabase yang dituju setelah persetujuan perubahan. Verifikasi bucket tetap privat dan akses dengan publishable key serta sesi pengguna biasa ditolak. Uji Merge dan Replace dengan workbook sintetis pada Preview yang terhubung ke Supabase staging, lalu redeploy Production. Prosedur pengambilan snapshot dan pemulihan tersedia di [panduan maintenance](MAINTENANCE.md#snapshot-impor-excel-di-supabase-storage).
+
 ### Memeriksa Log & Rollback Cepat
 
 - **Log Runtime & Build:** Buka **Vercel Dashboard → Deployments → pilih deployment → Build Logs / Runtime Logs** untuk melacak error API route (`/api/workspace/*`, `/api/admin/*`).
@@ -128,7 +131,7 @@ Hasil audit langsung terhadap kode sumber FynFlow menunjukkan kompatibilitas dan
 
 | Fitur | Lokasi Eksekusi | Kompatibel di Vercel? | Catatan & Batasan Aktual |
 |---|---|---|---|
-| **Master Timeline & Excel Import/Export** | API route Node.js + Browser (`exceljs`, `saxes`) | **Ya** | Tidak memakai filesystem lokal; seluruh parsing/ekspor terjadi di memori dan PostgreSQL RPC. |
+| **Master Timeline & Excel Import/Export** | API route Node.js + Browser (`exceljs`, `saxes`) | **Ya** | Administrator mengimpor melalui RPC setelah snapshot privat Supabase Storage terverifikasi. Batas upload tetap mengikuti batas request Vercel (4,5 MB termasuk multipart secara default). [Vercel Functions Limits](https://vercel.com/docs/functions/limitations#request-body-size) |
 | **Push Notification Report & PNG Export** | Browser (`<canvas>`) + Supabase DB | **Ya** | Pembuatan PNG berjalan 100% di browser. |
 | **Email Creative Preview & Capture (CTA Crop)** | Server sanitasi HTML (`parse5` + `ipaddr.js`) + Browser (`html2canvas`) | **Ya** | **Tidak memerlukan Puppeteer/Chromium di server Vercel.** Capture gambar dilakukan di browser pengguna, sedangkan server hanya menyaring HTML & mengambil gambar statis `*.mjt.lu` (batas 1,5 MB/gambar, 32 aset, total 4 MB). |
 | **Report PNG, Batch ZIP & PowerPoint (`.pptx`)** | Browser (`<canvas>`, `jszip`, `pptxgenjs`) | **Ya** | Berjalan di browser pengguna; tidak terpengaruh batas memori/disk serverless Vercel. Ekspor batch besar (>30 kampanye) bergantung pada RAM browser pengguna. |

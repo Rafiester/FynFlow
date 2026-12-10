@@ -106,6 +106,7 @@ export function planImport(
   options: ImportOptions,
   role: UserRole,
   actor: string,
+  batchId: string = crypto.randomUUID(),
 ) {
   // A row coordinate is reusable only within a byte-identical workbook.
   const previous = previousMappings(base, book.fingerprint);
@@ -169,7 +170,6 @@ export function planImport(
     aliasesSaved: 0,
   };
   const now = new Date().toISOString();
-  const batchId = crypto.randomUUID();
   const admin = role === "administrator";
   if (role === "management_viewer") issues.push("Editing permission required.");
   const projectIds = new Map<string, string>();

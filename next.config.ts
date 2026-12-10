@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import { PHASE_PRODUCTION_SERVER } from "next/constants";
 import { accessSync, constants } from "node:fs";
 import { configuredAppOrigin } from "./src/lib/auth/app-origin";
+import { usesSupabaseImportSnapshots } from "./src/lib/persistence/snapshot-backend";
 import { getSupabaseBoundaryStatus } from "./src/lib/supabase/client";
 import { dataDirectory } from "./src/services/local/data-directory";
 import { getSupabaseSecretKey } from "./src/lib/supabase/secret";
@@ -26,16 +27,17 @@ export default function configure(phase: string): NextConfig {
         "Set the required Supabase URL, publishable key and server key.",
       );
 
-    // The production server writes pre-import and pre-migration snapshots here.
-    try {
-      accessSync(
-        dataDirectory(),
-        constants.R_OK | constants.W_OK | constants.X_OK,
-      );
-    } catch {
-      throw Error(
-        "Set WORKSPACE_DATA_DIR to a writable, persistent directory outside the release.",
-      );
+    if (!usesSupabaseImportSnapshots()) {
+      try {
+        accessSync(
+          dataDirectory(),
+          constants.R_OK | constants.W_OK | constants.X_OK,
+        );
+      } catch {
+        throw Error(
+          "Set WORKSPACE_DATA_DIR to a writable, persistent directory outside the release.",
+        );
+      }
     }
   }
   return nextConfig;

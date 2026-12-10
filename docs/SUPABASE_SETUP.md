@@ -42,7 +42,7 @@ Setelah project aktif, buka **Project Settings** (ikon gerigi di kiri bawah):
 
 ## 3. Inisialisasi Database & Penerapan 12 Migrasi
 
-FynFlow memiliki **12 file migrasi SQL** di direktori `supabase/migrations/` yang **wajib dijalankan secara berurutan**:
+Jalankan migrasi SQL di direktori `supabase/migrations/` secara berurutan:
 
 | Urutan | Nama File Migrasi | Ringkasan Perubahan |
 |---|---|---|
@@ -58,6 +58,10 @@ FynFlow memiliki **12 file migrasi SQL** di direktori `supabase/migrations/` yan
 | 10 | `20261208114946_mailjet_creative_cache.sql` | Tabel cache HTML kreatif `public.mailjet_creatives` beserta RLS. |
 | 11 | `20261208134631_mailjet_sync_status.sql` | Kolom pelacakan progres & error sinkronisasi pada `public.mailjet_connection`. |
 | 12 | `20261208190432_protect_workspace_migration.sql` | Revisi workspace, simpan atomik sesuai RLS, dan migrasi snapshot dengan pemeriksaan konflik. |
+| 13 | `20261209061624_grant_workspace_migration_privileges.sql` | Hak akses server untuk migrasi workspace. |
+| 14 | `20261209073039_repair_production_database_permissions.sql` | Hak akses tabel dan fungsi untuk operasi produksi. |
+| 15 | `20261209082415_protect_last_active_administrator.sql` | Perlindungan terhadap penghapusan Administrator aktif terakhir. |
+| 16 | `20261210071315_workspace_snapshot_bucket.sql` | Bucket snapshot impor Excel privat dan kebijakan yang membatasi akses ke server. |
 
 ### Opsi A — Menggunakan Supabase CLI (Direkomendasikan)
 
@@ -74,7 +78,7 @@ npx supabase login
 # (Ganti <project-ref> dengan ID di URL dashboard Supabase Anda)
 npx supabase link --project-ref <project-ref>
 
-# 4. Terapkan seluruh 12 migrasi ke database remote secara berurutan
+# 4. Terapkan seluruh migrasi ke database remote secara berurutan
 npx supabase db push
 
 # 5. Verifikasi daftar migrasi yang sudah diterapkan
@@ -83,7 +87,7 @@ npx supabase migration list
 
 ### Opsi B — Menggunakan Supabase Dashboard SQL Editor (Manual)
 
-Jika tidak menggunakan CLI, buka **SQL Editor → New Query** di Dashboard Supabase, lalu salin dan jalankan isi ke-12 file di `supabase/migrations/` **satu per satu sesuai urutan nomor di tabel atas**.
+Jika tidak menggunakan CLI, buka **SQL Editor → New Query** di Dashboard Supabase, lalu jalankan file di `supabase/migrations/` satu per satu sesuai urutan tabel.
 
 ### Data Seed Pengembangan vs Data Produksi
 
@@ -195,11 +199,7 @@ Ringkasan kebijakan RLS pada FynFlow (`202612070002_rls_and_security_policies.sq
 
 ## 7. Supabase Storage
 
-**FynFlow saat ini tidak menggunakan Supabase Storage.**
-
-- Kreatif email Mailjet yang telah disanitasi disimpan sebagai dokumen HTML (dengan gambar statis terverifikasi dalam bentuk data-URI) di tabel PostgreSQL `public.mailjet_creatives`.
-- Ekspor Excel (`.xlsx`), PNG, ZIP, dan PowerPoint (`.pptx`) dihasilkan langsung secara *on-demand* di browser.
-- Oleh karena itu, **tidak ada bucket Storage** yang perlu dibuat saat setup.
+Migrasi `20261210071315_workspace_snapshot_bucket.sql` menyediakan bucket privat `workspace-snapshots` untuk backend snapshot Excel di Vercel. Kebijakan restriktif mencegah akses bucket dan objek untuk `anon` dan `authenticated`, termasuk Administrator aplikasi yang mencoba akses langsung ke Storage. Unggah, verifikasi, dan unduh berjalan melalui server setelah pemeriksaan peran Administrator aktif. Gunakan [panduan backup dan pemulihan](MAINTENANCE.md#snapshot-impor-excel-di-supabase-storage).
 
 ---
 

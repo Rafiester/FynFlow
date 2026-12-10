@@ -2,6 +2,7 @@
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
 
 const [input, destination] = process.argv.slice(2);
 if (!input || !destination || !path.isAbsolute(destination))
@@ -22,6 +23,14 @@ for (const dir of [
     );
 }
 const backup = JSON.parse(await readFile(input, "utf8"));
+if (backup.snapshot || backup.checksum) {
+  const { checksum, ...contents } = backup;
+  if (
+    !backup.snapshot ||
+    createHash("sha256").update(JSON.stringify(contents)).digest("hex") !== checksum
+  )
+    throw Error("Snapshot integrity verification failed.");
+}
 const dataset = backup.dataset;
 if (
   backup.format !== "reporting-workspace/v1" ||

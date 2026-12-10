@@ -24,6 +24,7 @@ Seluruh variabel berikut diverifikasi langsung dari kode sumber (`src/` dan `.en
 | `NEXT_PUBLIC_SUPABASE_URL` | **Wajib (Mode Supabase)** | Public (`NEXT_PUBLIC_`) | Lokal (Supabase) & Produksi | Supabase Dashboard → Project Settings → Data API | `https://your-project-ref.supabase.co` |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | **Wajib (Mode Supabase)** | Public (`NEXT_PUBLIC_`) | Lokal (Supabase) & Produksi | Supabase Dashboard → Project Settings → API Keys (Publishable / `sb_publishable_...`) | `sb_publishable_replace_me` |
 | `SUPABASE_SECRET_KEY` | **Wajib (Mode Supabase)** | **Server-Only** | Lokal (Supabase) & Produksi | Supabase Dashboard → Project Settings → API Keys (Secret / `sb_secret_...`). Kode juga menerima fallback legacy `SUPABASE_SERVICE_ROLE_KEY`. | `sb_secret_replace_me` |
+| `WORKSPACE_SNAPSHOT_BACKEND` | Opsional | **Server-Only** | Snapshot pra-impor Excel pada workspace Supabase | `supabase` pada Vercel dengan `VERCEL=1`, `filesystem` pada host Node lain jika variabel kosong. | `supabase` |
 | `MAILJET_CREDENTIAL_ENCRYPTION_KEY` | **Wajib di Produksi (jika memakai Mailjet)** | **Server-Only** | Lokal (Supabase) & Produksi | Dibuat manual: kunci acak 32-byte dalam format base64 (`44` karakter diakhiri `=`). | `replace_with_base64_32_byte_key` |
 | `MAILJET_CREDENTIAL_ENCRYPTION_KEY_VERSION` | Opsional | **Server-Only** | Produksi (saat rotasi kunci) | Bilangan bulat `1`–`999` (default `"1"` jika tidak diisi). | `2` |
 | `MAILJET_CREDENTIAL_ENCRYPTION_KEY_V2` *(atau `_V<N>`)* | Opsional | **Server-Only** | Produksi (saat rotasi kunci) | Kunci baru 32-byte base64 untuk versi aktif `<N>`. | `replace_with_new_base64_32_byte_key` |
@@ -120,4 +121,4 @@ Jika Anda perlu mengganti kunci enkripsi Mailjet di produksi (misalnya rotasi be
 
 ### Direktori data pada server Node
 
-`WORKSPACE_DATA_DIR` adalah variabel server-only. Sediakan direktori absolut dengan izin 0700 di disk atau volume persisten di luar checkout, direktori sementara, dan hasil build. Pada VPS, jalankan layanan dengan pemilik direktori tersebut. Produksi menggunakan Supabase untuk record dan direktori ini untuk snapshot sebelum migrasi atau impor. Pertahankan secret Supabase dan kunci Mailjet lintas rilis. Lihat [prosedur relokasi dan pemulihan](MAINTENANCE.md).
+`WORKSPACE_DATA_DIR` adalah variabel server-only untuk instalasi lokal dan host Node dengan penyimpanan filesystem. Sediakan direktori absolut dengan izin 0700 pada volume persisten di luar checkout, direktori sementara, dan hasil build. Direktori ini tetap digunakan untuk migrasi workspace dari file lokal. Impor Excel dengan `WORKSPACE_SNAPSHOT_BACKEND=supabase` memakai bucket privat melalui `SUPABASE_SECRET_KEY`. Lihat [prosedur relokasi dan pemulihan](MAINTENANCE.md).

@@ -115,7 +115,7 @@ Ikuti [panduan Altare](docs/ALTARE_DEPLOYMENT.md) untuk variabel build/runtime, 
 |---|---|
 | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Instalasi lokal lengkap untuk macOS & Windows, mock mode, dan transisi ke Supabase. |
 | [docs/ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md) | Referensi seluruh environment variable, generator kunci enkripsi, dan rotasi kunci. |
-| [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) | Setup Supabase dari A sampai Z: project, 12 migrasi, Auth, RLS, Storage, dan Edge Functions/Cron. |
+| [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) | Panduan proyek Supabase, migrasi, Auth, RLS, Storage, dan Edge Functions/Cron. |
 | [docs/ALTARE_DEPLOYMENT.md](docs/ALTARE_DEPLOYMENT.md) | Deployment utama dengan App Hosting, Docker Apps dan Sandbox Altare. |
 | [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md) | Panduan deployment produksi ke Vercel, domain kustom, dan batasan runtime serverless. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Struktur direktori, arsitektur frontend/backend, API routes, dan diagram Mermaid. |

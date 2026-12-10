@@ -11,6 +11,7 @@ import {
   WorkspaceConflict,
 } from "@/services/local/private-file";
 import { emptyWorkspace } from "@/lib/persistence/workspace";
+import { usesSupabaseImportSnapshots } from "@/lib/persistence/snapshot-backend";
 import { z } from "zod";
 import { parseTimeline } from "@/features/excel/parse-timeline";
 import { MAX_FILE_BYTES } from "@/features/excel/ooxml-package";
@@ -25,12 +26,19 @@ import {
   createSupabaseAdminClient,
   requireActiveUser,
 } from "@/lib/supabase/server";
-import { loadSharedWorkspaceDataset } from "@/services/supabase/workspace-service";
+import {
+  excelImportOperationId,
+  saveExcelImportSnapshot,
+} from "@/services/supabase/excel-import-snapshot";
+import {
+  loadSharedWorkspaceDataset,
+  sharedRevision,
+} from "@/services/supabase/workspace-service";
 
 const fail = (message: string, status = 400) =>
   Response.json({ error: message }, { status });
-async function revision() {
-  const res = await createSupabaseAdminClient().rpc("timeline_import_revision");
+async function revision(admin = createSupabaseAdminClient()) {
+  const res = await admin.rpc("timeline_import_revision");
   if (res.error || typeof res.data !== "string")
     throw Error(
       "Cannot read the import revision. Check the workspace migration."
@@ -61,7 +69,7 @@ async function upload(request: Request) {
 export async function POST(request: Request) {
   const shared = getSupabaseBoundaryStatus().configured;
   const auth = shared
-    ? await requireActiveUser(["administrator", "project_manager"])
+    ? await requireActiveUser(["administrator"])
     : null;
   if (auth && !auth.ok) return fail(auth.error, auth.status);
   try {
@@ -78,38 +86,61 @@ export async function POST(request: Request) {
       Buffer.from(await file.arrayBuffer()),
       file.name
     );
-    const initialRevision = auth ? await revision() : null;
+    const admin = auth ? createSupabaseAdminClient() : null;
+    const remoteSnapshots = admin && usesSupabaseImportSnapshots();
+    const [initialRevision, snapshotRevision] = await Promise.all([
+      admin ? revision(admin) : null,
+      remoteSnapshots ? sharedRevision(admin) : null,
+    ]);
     const base = auth
       ? await loadSharedWorkspaceDataset(auth.supabase)
       : ((await loadLocalWorkspaceDataset()) ?? emptyWorkspace());
-    const token = auth ? await revision() : (base.workspaceUpdatedAt ?? "");
+    const [token, checkedSnapshotRevision] = await Promise.all([
+      admin ? revision(admin) : (base.workspaceUpdatedAt ?? ""),
+      remoteSnapshots ? sharedRevision(admin) : null,
+    ]);
+    const changed =
+      auth &&
+      (token !== initialRevision || checkedSnapshotRevision !== snapshotRevision);
     if (action === "review") {
-      if (auth && token !== initialRevision)
+      if (changed)
         return fail("Workspace changed during preview. Retry.", 409);
-      return Response.json({ book, base, revision: token });
+      return Response.json(
+        { book, base, revision: token },
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
     }
-    if (token !== form.get("revision") || (auth && token !== initialRevision))
+    if (token !== form.get("revision") || changed)
       return fail("Workspace changed. Review again.", 409);
     if (book.fingerprint !== form.get("fingerprint"))
       return fail("Workbook changed after review.", 409);
     const options = importOptions.parse(
       JSON.parse(String(form.get("options")))
     );
+    const snapshotId =
+      auth && snapshotRevision
+        ? excelImportOperationId(auth.user.id, snapshotRevision, token, book.fingerprint, options)
+        : undefined;
     const plan = planImport(
       base,
       book,
       options,
       auth?.user.role ?? "administrator",
-      auth?.user.id ?? "Local editor"
+      auth?.user.id ?? "Local editor",
+      snapshotId,
     );
     if (plan.issues.length) return fail(plan.issues.join("\n"), 409);
-    if (action === "confirm" && plan.replacesSavedData && form.get("replaceConfirmed") !== "yes")
+    if (
+      action === "confirm" &&
+      plan.replacesSavedData &&
+      form.get("replaceConfirmed") !== "yes"
+    )
       return fail("Confirm replacement of the reviewed Excel source data.");
-    if (action === "snapshot") {
-      await snapshotWorkspace(base, "reviewed-replacement");
-      return Response.json({ saved: true });
-    }
-    if (!auth) {
+    if (!auth || !admin) {
+      if (action === "snapshot") {
+        await snapshotWorkspace(base, "reviewed-replacement");
+        return Response.json({ saved: true });
+      }
       const saved = await updateLocalWorkspace(
         token || null,
         () => plan.next,
@@ -121,22 +152,68 @@ export async function POST(request: Request) {
         workspaceUpdatedAt: saved.workspaceUpdatedAt,
       });
     }
-    await snapshotWorkspace(base, "excel-import");
+    if (snapshotId && snapshotRevision) {
+      const existingProjects = new Set(base.projects.map((project) => project.id));
+      try {
+        await saveExcelImportSnapshot(admin, base, {
+          operationId: snapshotId,
+          workspaceRevision: snapshotRevision,
+          importRevision: token,
+          mode: options.replace ? "replace" : "merge",
+          scope: {
+            projects: plan.scope.projectIds.map((id, index) => ({
+              id: existingProjects.has(id) ? id : null,
+              name: plan.projectNames[index]!,
+            })),
+            periods: plan.scope.periods,
+          },
+        });
+      } catch {
+        return fail(
+          "Could not save and verify the pre-import snapshot in private Supabase Storage. Check the snapshot bucket configuration.",
+          503,
+        );
+      }
+      if (await sharedRevision(admin) !== snapshotRevision)
+        return fail("Workspace changed while saving the snapshot. Review again.", 409);
+    } else {
+      await snapshotWorkspace(
+        base,
+        action === "snapshot" ? "reviewed-replacement" : "excel-import",
+      );
+    }
+    if (action === "snapshot") return Response.json({ saved: true });
+
     const delta = importDelta(base, plan);
-    const saved = await createSupabaseAdminClient().rpc(
+    const saved = await admin.rpc(
       delta.remove.length
         ? "apply_timeline_import_with_removals"
         : "apply_timeline_import",
       { actor: auth.user.id, expected: token, delta }
     );
-    if (saved.error)
+    if (saved.error?.code === "40001")
+      return fail("Workspace changed. Review again.", 409);
+    // The audit row is inserted in the same transaction as the timeline changes.
+    const verified = await admin
+      .from("import_batches")
+      .select("id,imported_at,details")
+      .eq("id", plan.batch.id)
+      .eq("imported_by", auth.user.id)
+      .maybeSingle();
+    if (
+      verified.error ||
+      verified.data?.id !== plan.batch.id ||
+      verified.data.details?.fingerprint !== book.fingerprint
+    )
       return fail(
-        saved.error.code === "40001"
-          ? "Workspace changed. Review again."
-          : "Import transaction failed. No changes saved.",
-        saved.error.code === "40001" ? 409 : 400
+        `Could not verify import batch ${plan.batch.id}. Check Import History before retrying.`,
+        503,
       );
-    return Response.json({ batch: plan.batch, skipped: plan.skipped });
+    return Response.json({
+      batch: { ...plan.batch, importedAt: verified.data.imported_at },
+      skipped: plan.skipped,
+      snapshotId,
+    });
   } catch (err) {
     return fail(
       err instanceof Error && !(err instanceof z.ZodError)

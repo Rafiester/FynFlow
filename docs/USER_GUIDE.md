@@ -22,7 +22,7 @@ Panduan operasional harian untuk menggunakan seluruh modul **FynFlow** bagi **Ad
 - **Sidebar Kiri:** Berisi tiga kelompok menu (**REPORTING**, **TOOLS**, **SYSTEM**) dan dapat dilipat (*collapse*) menjadi mode ikon ringkas (64px) untuk memperluas area tabel Master Timeline.
 - **Peran & Akses:**
   - **Management Viewer:** Akses baca penuh ke seluruh laporan dan ekspor, tanpa tombol edit/hapus/sync.
-  - **Project Manager:** Dapat mengelola Master Timeline, impor Excel, Push Notification Report, dan menjalankan sinkronisasi manual.
+  - **Project Manager:** Dapat mengelola Master Timeline dan Push Notification Report serta menjalankan sinkronisasi manual. Impor Excel pada workspace Supabase tersedia untuk Administrator.
   - **Administrator:** Akses penuh termasuk konfigurasi integrasi, User Management, pengaturan workspace, dan migrasi data.
 
 ---

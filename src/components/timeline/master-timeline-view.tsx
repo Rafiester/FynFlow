@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { useReportingStore } from "@/hooks/use-reporting-store";
-import { canEditTimeline } from "@/lib/auth/permissions";
+import { canEditMasterData, canEditTimeline } from "@/lib/auth/permissions";
 import {
   buildTimelineIndex,
   makeCellKey,
@@ -487,8 +487,9 @@ function getStatusTriggerStyle(
 export function MasterTimelineView() {
   const searchParams = useSearchParams();
   const urlProjectId = searchParams.get("project");
-  const { effectiveRole } = useAuthSession();
+  const { effectiveRole, supabaseConfigured } = useAuthSession();
   const canEdit = canEditTimeline(effectiveRole);
+  const canImport = supabaseConfigured ? canEditMasterData(effectiveRole) : canEdit;
 
   const {
     dataset,
@@ -1165,7 +1166,7 @@ export function MasterTimelineView() {
             ))}
           </div>
 
-          {canEdit && <Button variant="outline" size="sm" onClick={()=>setImportOpen(true)}><Upload size={14} aria-hidden="true"/>Import Excel</Button>}
+          {canImport && <Button variant="outline" size="sm" onClick={()=>setImportOpen(true)}><Upload size={14} aria-hidden="true"/>Import Excel</Button>}
           <DropdownMenu><DropdownMenuTrigger asChild><Button
             variant="default"
             size="sm"
