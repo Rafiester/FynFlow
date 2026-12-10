@@ -9,11 +9,13 @@ import {
   ChevronDown,
   Trash2,
   ChevronRight,
+  Eye,
   FileSpreadsheet,
   GripVertical,
   Loader2,
   Lock,
   NotebookPen,
+  Palette,
   Pencil,
   Plus,
   RotateCcw,
@@ -41,6 +43,12 @@ import {
   NO_COLOR_OVERRIDE,
   resolveTimelineDisplayColor,
 } from "@/lib/utils/timeline-colors";
+import {
+  createClickDisambiguator,
+  resolveEffectivePopupMode,
+  type TimelineCellPopupState,
+  type TimelinePopupMode,
+} from "@/lib/utils/timeline-cell-interaction";
 import type { PopoverAnchorRect } from "@/components/timeline/compact-cell-popover";
 import { cn } from "@/lib/utils/cn";
 import type {
@@ -100,7 +108,7 @@ import { AddRowDialog } from "@/components/timeline/timeline-dialogs";
 
 const ExcelImportDialog = dynamic(() => import("./excel-import-dialog"), { ssr:false });
 
-const EditTimelineDialog = dynamic(
+const TimelineCellDialog = dynamic(
   () => import("@/components/timeline/rich-text-comment-dialog"),
   { ssr: false }
 );
@@ -162,12 +170,15 @@ interface TimelineCellButtonProps {
   rowName: string;
   statusTone: keyof typeof weeklyCellToneClasses;
   isSelected: boolean;
+  canEdit: boolean;
   suppressTooltipRef: React.RefObject<boolean>;
   disabled?: boolean;
   showCommentDot: boolean;
   highContrast: boolean;
   compact: boolean;
   onSelect: (cell: TimelineCell, event: React.MouseEvent<HTMLButtonElement>) => void;
+  onDoubleClickCell: (cell: TimelineCell) => void;
+  onKeyEditCell: (cell: TimelineCell) => void;
   onContextMenu: (e: React.MouseEvent, cell: TimelineCell) => void;
 }
 
@@ -251,12 +262,15 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
   rowName,
   statusTone,
   isSelected,
+  canEdit,
   suppressTooltipRef,
   disabled = false,
   showCommentDot,
   highContrast,
   compact,
   onSelect,
+  onDoubleClickCell,
+  onKeyEditCell,
   onContextMenu,
 }: TimelineCellButtonProps) {
   const needsRichTooltip =
@@ -285,7 +299,7 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
         setTooltipArmed(true);
         setTooltipOpen(true);
       }
-    }, 180);
+    }, 140);
   }, [clearHoverTimer, disabled, isSelected, needsRichTooltip, suppressTooltipRef, tooltipArmed]);
 
   const imported = cell.entries.find((entry) => entry.excel)?.excel;
@@ -322,6 +336,20 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
         clearHoverTimer();
         setTooltipOpen(false);
         if (!disabled) onSelect(cell, e);
+      }}
+      onDoubleClick={() => {
+        clearHoverTimer();
+        setTooltipOpen(false);
+        if (!disabled) onDoubleClickCell(cell);
+      }}
+      onKeyDown={(e) => {
+        if (disabled) return;
+        if (e.key === "F2" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          e.preventDefault();
+          clearHoverTimer();
+          setTooltipOpen(false);
+          onKeyEditCell(cell);
+        }
       }}
       onContextMenu={(e) => {
         clearHoverTimer();
@@ -505,7 +533,7 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
 
           {/* Subtle Footer */}
           <div className="border-t border-border bg-muted/35 px-3.5 py-1.5 text-[10px] text-muted-foreground">
-            Click to view or edit
+            {canEdit ? "Click to view details · Double-click to edit" : "Click to view details"}
           </div>
         </TooltipContent>
       </Tooltip>
@@ -617,15 +645,20 @@ export function MasterTimelineView() {
         : new Set(dataset.projects.map((p) => p.id))
   );
 
-  // Interactive cell selection, Compact popover, Edit Timeline dialog, Activity Notes dialog, and context menu
+  // Interactive cell selection, Compact popover, Unified View/Edit Timeline dialog, Activity Notes dialog, and context menu
   const [popoverState, setPopoverState] = useState<{
     anchorKey: string;
     selectedKeys: string[];
     rect: PopoverAnchorRect;
   } | null>(null);
-  const [editDialogCellKey, setEditDialogCellKey] = useState<string | null>(
-    null
-  );
+  const [cellDialogState, setCellDialogState] =
+    useState<TimelineCellPopupState | null>(null);
+  const lastAnchorCellKeyRef = useRef<string | null>(null);
+  const clickDisambiguatorRef = useRef(createClickDisambiguator());
+  useEffect(() => {
+    const disambiguator = clickDisambiguatorRef.current;
+    return () => disambiguator.cancel();
+  }, []);
   const [notesDialogRowId, setNotesDialogRowId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [restoreConfirmCell, setRestoreConfirmCell] =
@@ -639,8 +672,8 @@ export function MasterTimelineView() {
   const suppressTooltipsRef = useRef(false);
   useEffect(() => {
     suppressTooltipsRef.current =
-      editDialogCellKey !== null || popoverState !== null || isReorderMode;
-  }, [editDialogCellKey, popoverState, isReorderMode]);
+      cellDialogState !== null || popoverState !== null || isReorderMode;
+  }, [cellDialogState, popoverState, isReorderMode]);
   const [draftRowOrderByProject, setDraftRowOrderByProject] = useState<
     Record<string, string[]>
   >({});
@@ -889,7 +922,9 @@ export function MasterTimelineView() {
     setDraftRowOrderByProject(initial);
     setCollapsedProjects(new Set());
     setContextMenu(null);
-    setEditDialogCellKey(null);
+    setCellDialogState(null);
+    setPopoverState(null);
+    clickDisambiguatorRef.current.cancel();
     setNotesDialogRowId(null);
     setIsReorderMode(true);
   }, [dataset.timelineRows]);
@@ -1024,25 +1059,32 @@ export function MasterTimelineView() {
     return timelineIndex.cellsByKey.get(keys[idx + 1]!) ?? null;
   }, [popoverPrimaryCell, popoverCells.length, months, timelineIndex]);
 
-  const editDialogCell = editDialogCellKey
-    ? timelineIndex.cellsByKey.get(editDialogCellKey) ?? null
+  const cellDialogCell = cellDialogState
+    ? timelineIndex.cellsByKey.get(cellDialogState.cellKey) ?? null
     : null;
 
-  const editProjectName = useMemo(() => {
-    if (!editDialogCell) return "";
+  const cellDialogProjectName = useMemo(() => {
+    if (!cellDialogCell) return "";
     const proj = dataset.projects.find(
-      (p) => p.id === editDialogCell.projectId
+      (p) => p.id === cellDialogCell.projectId
     );
     return proj ? getDisplayProjectName(proj) : "";
-  }, [editDialogCell, dataset.projects]);
+  }, [cellDialogCell, dataset.projects]);
 
-  const editRowName = useMemo(() => {
-    if (!editDialogCell) return "";
+  const cellDialogRow = useMemo(() => {
+    if (!cellDialogCell) return null;
     return (
-      dataset.timelineRows.find((r) => r.id === editDialogCell.rowId)?.name ??
-      ""
+      dataset.timelineRows.find((r) => r.id === cellDialogCell.rowId) ?? null
     );
-  }, [editDialogCell, dataset.timelineRows]);
+  }, [cellDialogCell, dataset.timelineRows]);
+
+  const cellDialogGroupName = useMemo(() => {
+    if (!cellDialogRow?.groupId) return null;
+    return (
+      dataset.activityGroups?.find((g) => g.id === cellDialogRow.groupId)
+        ?.name ?? null
+    );
+  }, [cellDialogRow, dataset.activityGroups]);
 
   const notesDialogRow = useMemo(
     () =>
@@ -1102,6 +1144,20 @@ export function MasterTimelineView() {
     [collapsedGroups]
   );
 
+  const openCellDialog = useCallback(
+    (cellKey: string, requestedMode: TimelinePopupMode) => {
+      clickDisambiguatorRef.current.cancel();
+      setContextMenu(null);
+      setPopoverState(null);
+      lastAnchorCellKeyRef.current = cellKey;
+      setCellDialogState({
+        cellKey,
+        mode: resolveEffectivePopupMode(requestedMode, canEdit),
+      });
+    },
+    [canEdit],
+  );
+
   const handleSelectCell = useCallback(
     (cell: TimelineCell, event: React.MouseEvent<HTMLButtonElement>) => {
       const domRect = event.currentTarget.getBoundingClientRect();
@@ -1113,8 +1169,11 @@ export function MasterTimelineView() {
       };
       setContextMenu(null);
 
-      if (event.shiftKey && popoverState?.anchorKey) {
-        const anchor = timelineIndex.cellsByKey.get(popoverState.anchorKey);
+      const handleRangeSelect = () => {
+        if (!canEdit) return;
+        const anchorKey = popoverState?.anchorKey ?? lastAnchorCellKeyRef.current;
+        const anchor = anchorKey ? timelineIndex.cellsByKey.get(anchorKey) : null;
+        setCellDialogState(null);
         if (
           anchor &&
           anchor.projectId === cell.projectId &&
@@ -1137,15 +1196,41 @@ export function MasterTimelineView() {
             return;
           }
         }
-      }
+        lastAnchorCellKeyRef.current = cell.cellKey;
+        setPopoverState({
+          anchorKey: cell.cellKey,
+          selectedKeys: [cell.cellKey],
+          rect,
+        });
+      };
 
-      setPopoverState({
-        anchorKey: cell.cellKey,
-        selectedKeys: [cell.cellKey],
-        rect,
-      });
+      clickDisambiguatorRef.current.handleClick(
+        { detail: event.detail, shiftKey: event.shiftKey },
+        {
+          onView: () => openCellDialog(cell.cellKey, "view"),
+          onEdit: () => openCellDialog(cell.cellKey, "edit"),
+          onRangeSelect: canEdit ? handleRangeSelect : undefined,
+        },
+      );
     },
-    [months, popoverState, timelineIndex],
+    [canEdit, months, openCellDialog, popoverState, timelineIndex],
+  );
+
+  const handleDoubleClickCell = useCallback(
+    (cell: TimelineCell) => {
+      clickDisambiguatorRef.current.handleDoubleClick(() =>
+        openCellDialog(cell.cellKey, "edit"),
+      );
+    },
+    [openCellDialog],
+  );
+
+  const handleKeyEditCell = useCallback(
+    (cell: TimelineCell) => {
+      if (!canEdit) return;
+      openCellDialog(cell.cellKey, "edit");
+    },
+    [canEdit, openCellDialog],
   );
 
   const handleContextMenu = useCallback(
@@ -1169,6 +1254,10 @@ export function MasterTimelineView() {
     () => new Map(orderedStatuses.map((s) => [s.id, s])),
     [orderedStatuses]
   );
+
+  const cellDialogStatus = cellDialogRow?.statusId
+    ? statusesById.get(cellDialogRow.statusId) ?? null
+    : null;
 
   const activeStatuses = useMemo(
     () => orderedStatuses.filter((s) => !s.isArchived),
@@ -2210,9 +2299,10 @@ export function MasterTimelineView() {
                                         rowName={row.name}
                                         statusTone={weeklyStatusTone}
                                         isSelected={
-                                          editDialogCellKey === key ||
+                                          cellDialogState?.cellKey === key ||
                                           selectedKeysSet.has(key)
                                         }
+                                        canEdit={canEdit}
                                         suppressTooltipRef={suppressTooltipsRef}
                                         disabled={isReorderMode || isDeletingActivities}
                                         showCommentDot={
@@ -2221,6 +2311,8 @@ export function MasterTimelineView() {
                                         highContrast={highContrast}
                                         compact={compactTable}
                                         onSelect={handleSelectCell}
+                                        onDoubleClickCell={handleDoubleClickCell}
+                                        onKeyEditCell={handleKeyEditCell}
                                         onContextMenu={handleContextMenu}
                                       />
                                     );
@@ -2285,7 +2377,19 @@ export function MasterTimelineView() {
                                             summary?.firstWeek ?? 1
                                           );
                                           setViewMode("weekly");
-                                          setEditDialogCellKey(w1Key);
+                                          openCellDialog(w1Key, "view");
+                                        }}
+                                        onDoubleClick={() => {
+                                          if (isReorderMode) return;
+                                          const w1Key = makeCellKey(
+                                            project.id,
+                                            row.id,
+                                            m.year,
+                                            m.month,
+                                            summary?.firstWeek ?? 1
+                                          );
+                                          setViewMode("weekly");
+                                          openCellDialog(w1Key, "edit");
                                         }}
                                         aria-label={`${m.label}: ${val} ${val === 1 ? "activity" : "activities"}${hasMonthlyComment ? " (has comments)" : ""}`}
                                         className={cn(
@@ -2387,13 +2491,47 @@ export function MasterTimelineView() {
             type="button"
             role="menuitem"
             onClick={() => {
-              setEditDialogCellKey(contextMenu.cell.cellKey);
-              setContextMenu(null);
+              openCellDialog(contextMenu.cell.cellKey, "view");
+            }}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-muted cursor-pointer"
+          >
+            <Eye className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+            View Details
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              openCellDialog(contextMenu.cell.cellKey, "edit");
             }}
             className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-muted cursor-pointer"
           >
             <Pencil className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
             Edit Timeline
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const targetCell = contextMenu.cell;
+              setCellDialogState(null);
+              lastAnchorCellKeyRef.current = targetCell.cellKey;
+              setPopoverState({
+                anchorKey: targetCell.cellKey,
+                selectedKeys: [targetCell.cellKey],
+                rect: {
+                  top: contextMenu.y,
+                  left: contextMenu.x,
+                  right: contextMenu.x + 40,
+                  bottom: contextMenu.y + 24,
+                },
+              });
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-muted cursor-pointer"
+          >
+            <Palette className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+            Quick Color &amp; Range
           </button>
           <button
             type="button"
@@ -2483,23 +2621,36 @@ export function MasterTimelineView() {
                 : null,
             );
           }}
-          onOpenRichEditor={(cellKey) => setEditDialogCellKey(cellKey)}
+          onOpenRichEditor={(cellKey) => openCellDialog(cellKey, "edit")}
           onClose={() => setPopoverState(null)}
         />
       )}
 
-      {/* Lazy-Loaded Consolidated Edit Timeline Dialog */}
+      {/* Lazy-Loaded Consolidated View / Edit Timeline Dialog */}
       {importOpen && <ExcelImportDialog onClose={()=>setImportOpen(false)} onView={(start,end)=>{
         setStartYear(Number(start.slice(0,4)));setStartMonth(Number(start.slice(5,7)));setEndYear(Number(end.slice(0,4)));setEndMonth(Number(end.slice(5,7)));
         setUserProjectFilter("all");setActivitySearch("");setViewMode("weekly");setImportOpen(false);
       }}/>}
-      {editDialogCell && (
-        <EditTimelineDialog
-          cell={editDialogCell}
-          projectName={editProjectName}
-          rowName={editRowName}
+      {cellDialogCell && cellDialogState && (
+        <TimelineCellDialog
+          cell={cellDialogCell}
+          mode={cellDialogState.mode}
+          projectName={cellDialogProjectName}
+          activityGroupName={cellDialogGroupName}
+          rowName={cellDialogRow?.name ?? ""}
+          activityStatus={cellDialogStatus}
           readOnly={!canEdit}
-          onClose={() => setEditDialogCellKey(null)}
+          onModeChange={(nextMode) =>
+            setCellDialogState((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    mode: resolveEffectivePopupMode(nextMode, canEdit),
+                  }
+                : null,
+            )
+          }
+          onClose={() => setCellDialogState(null)}
         />
       )}
 
@@ -2570,7 +2721,8 @@ export function MasterTimelineView() {
             if (!canEdit || isReorderMode) return;
             setDeletionSelection(createEmptyDeletionSelection());
             setDeletionStage(null);
-            setEditDialogCellKey(null);
+            setCellDialogState(null);
+            setPopoverState(null);
             setNotesDialogRowId(null);
             setContextMenu(null);
           }}
