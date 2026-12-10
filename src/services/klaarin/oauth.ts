@@ -1,13 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { klaarinScopes, type KlaarinErrorCode } from "@/features/klaarin/connection-model";
+import { klaarinGrantedScopes, type KlaarinErrorCode } from "@/features/klaarin/connection-model";
 
 const issuer = "https://api.klaarin.com";
 export const klaarinResource = `${issuer}/mcp`;
 const consent = "https://klaarin.com/oauth/authorize";
 const registration = `${issuer}/api/oauth/register`;
 const tokenEndpoint = `${issuer}/api/oauth/token`;
-const scope = klaarinScopes.join(" ");
+const scope = klaarinGrantedScopes.join(" ");
 
 export class KlaarinFailure extends Error {
   constructor(readonly code: KlaarinErrorCode) {

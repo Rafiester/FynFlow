@@ -40,7 +40,8 @@ export async function POST(request: NextRequest) {
     const saved = await savedKlaarinConnection();
     if (action.data === "connect") {
       const redirectUri = origin + callbackPath;
-      const clientId = saved.redirect_uri === redirectUri ? saved.client_id : null;
+      const clientId = saved.redirect_uri === redirectUri && saved.last_success?.taskScopeGranted
+        ? saved.client_id : null;
       const { pending, url } = await beginAuthorization(redirectUri, saved.grant_id, clientId);
       const response = NextResponse.json({ url }, { headers });
       response.cookies.set(authorizationCookie, sealKlaarin(JSON.stringify(pending), `oauth:${auth.user.id}:${origin}`, configuration), {

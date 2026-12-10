@@ -22,6 +22,7 @@ import {
   type KlaarinTab,
 } from "@/features/klaarin/integration-view";
 import { KlaarinConnectionCard, klaarinBadge, useKlaarinConnection } from "@/features/klaarin/connection-card";
+import { KlaarinTaskCard } from "@/features/klaarin/task-card";
 import { MailjetWorkspace } from "@/features/mailjet/integration-card";
 import { formatStatsRetrievedAt } from "@/features/mailjet/campaign-report-model";
 import { useMailjet } from "@/features/mailjet/use-mailjet";
@@ -259,7 +260,12 @@ export function IntegrationCenter({
       <TabsContent value={activeProvider}>
         {activeProvider === "klaarin" ? (
           supabaseConfigured
-            ? <KlaarinConnectionCard state={klaarin} canConfigure={canConfigureKlaarin} />
+            ? <div className="min-w-0 space-y-4">
+                <KlaarinConnectionCard state={klaarin} canConfigure={canConfigureKlaarin} />
+                {canConfigureKlaarin ? <KlaarinTaskCard key={user?.id} accountId={user?.id} connection={klaarin.query.data}
+                  previews={klaarin.projects} onPreview={() => klaarin.action.mutate("projects")}
+                  previewing={klaarin.action.isPending && klaarin.action.variables === "projects"} /> : null}
+              </div>
             : <KlaarinWorkspace activeTab={klaarinTab} onTabChange={setKlaarinTab} />
         ) : (
           <MailjetWorkspace

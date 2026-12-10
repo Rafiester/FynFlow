@@ -99,7 +99,7 @@ export function KlaarinConnectionCard({ state, canConfigure }: {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id="klaarin-connection-heading" className="text-subsection font-semibold">Klaarin MCP connection</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Read-only identity and project discovery.</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Read-only access to Klaarin profile, projects, and tasks.</p>
         </div>
         <Badge variant={badge.variant}>{badge.label}</Badge>
       </div>
@@ -116,7 +116,9 @@ export function KlaarinConnectionCard({ state, canConfigure }: {
               <div><dt className="text-muted-foreground">Account</dt><dd>{details.accountName ?? "Name unavailable"} · {details.workspaceRole}</dd></div>
               <div><dt className="text-muted-foreground">Last successful check</dt><dd>{formatTimestampJakarta(details.checkedAt)}</dd></div>
               <div><dt className="text-muted-foreground">Response time</dt><dd className="tabular-nums">{details.responseTimeMs} ms</dd></div>
-              <div className="sm:col-span-2"><dt className="text-muted-foreground">Verified tools</dt><dd className="font-mono wrap-anywhere">{details.tools.join(", ")}</dd></div>
+              <div className="sm:col-span-2"><dt className="text-muted-foreground">Available read tools</dt><dd className="font-mono wrap-anywhere">
+                {[...details.tools, ...(details.taskAccess ? ["list_tasks"] : []), ...(details.archivedTaskAccess ? ["list_archived_tasks"] : [])].join(", ")}
+              </dd></div>
               {connection?.expiresAt ? <div className="sm:col-span-2"><dt className="text-muted-foreground">Authorization expires</dt><dd>{formatTimestampJakarta(connection.expiresAt)}</dd></div> : null}
             </dl>
           ) : null}

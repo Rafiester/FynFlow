@@ -2,11 +2,14 @@ import { z } from "zod";
 
 export const klaarinScopes = ["profile:read", "projects:read"] as const;
 export const klaarinReadTools = ["get_connection_context", "list_projects"] as const;
+export const klaarinTaskScope = "tasks:read";
+export const klaarinGrantedScopes = [...klaarinScopes, klaarinTaskScope] as const;
 export const klaarinAction = z.enum(["connect", "test", "projects"]);
 
 export const connectionError = z.enum([
   "configuration", "authentication", "expired", "permissions", "workspace",
   "quota", "timeout", "provider", "response", "cancelled", "state", "limit", "storage",
+  "task_access", "task_scope", "task_mapping", "task_mapping_conflict", "task_busy", "task_storage", "task_limit",
 ]);
 export type KlaarinErrorCode = z.infer<typeof connectionError>;
 export const klaarinErrorMessage: Record<KlaarinErrorCode, string> = {
@@ -23,6 +26,13 @@ export const klaarinErrorMessage: Record<KlaarinErrorCode, string> = {
   state: "This authorization attempt is no longer valid. Start a new connection.",
   limit: "The project directory exceeded the preview limit. Try again or contact an administrator.",
   storage: "The saved connection is unavailable. Check the Klaarin migration and server encryption key.",
+  task_access: "Reconnect with tasks:read using a Klaarin workspace owner or administrator account.",
+  task_scope: "Klaarin did not return the requested project-wide task scope. Check workspace permissions and deadline filters.",
+  task_mapping: "Choose an active FynFlow project with an approved Klaarin mapping, or verify both projects before approving one.",
+  task_mapping_conflict: "One of these projects already has an approved task mapping. Check the current mappings.",
+  task_busy: "A task synchronization is already running. Refresh the history before trying again.",
+  task_storage: "Task storage could not complete the request. Check the task directory migration and refresh the run history before retrying.",
+  task_limit: "The project exceeded the task synchronization size limit. Select a narrower deadline range and try again.",
 };
 
 export const connectionCheck = z.object({
@@ -35,6 +45,9 @@ export const connectionDetails = z.object({
   accountName: z.string().max(250).nullable(),
   workspaceRole: z.string().min(1).max(100),
   tools: z.array(z.enum(klaarinReadTools)).max(klaarinReadTools.length),
+  taskAccess: z.boolean().optional(),
+  archivedTaskAccess: z.boolean().optional(),
+  taskScopeGranted: z.boolean().optional(),
   checkedAt: z.string().datetime(),
   responseTimeMs: z.number().int().nonnegative(),
 });

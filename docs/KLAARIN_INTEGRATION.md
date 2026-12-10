@@ -12,6 +12,7 @@ Dokumen ini menjelaskan arsitektur, alur konfigurasi, mode koneksi, aturan pemet
 - [6. Sinkronisasi, Jadwal 09:00 WIB & Riwayat](#6-sinkronisasi-jadwal-0900-wib--riwayat)
 - [7. Dampak ke Master Timeline, Workload & Manual Override](#7-dampak-ke-master-timeline-workload--manual-override)
 - [8. Batasan & Safeguards](#8-batasan--safeguards)
+- [9. Sinkronisasi Task Produksi](#9-sinkronisasi-task-produksi)
 
 ---
 
@@ -22,15 +23,15 @@ Phase 2A menyediakan koneksi MCP baca-saja pada workspace Supabase. Administrato
 ### Koneksi MCP dan otorisasi
 
 - Endpoint resmi `https://api.klaarin.com/mcp` memakai Streamable HTTP stateless dengan respons JSON dan protokol `2025-11-25`. FynFlow membuka klien SDK TypeScript per permintaan di runtime Node.js Vercel dan menutup transport setelah selesai. URL tetap berasal dari dokumentasi Klaarin. [Protokol Klaarin](https://developer.klaarin.com/protocol)
-- Klaarin mendukung klien eksternal melalui OAuth 2.1, registrasi dinamis klien publik, dan PKCE S256. FynFlow memverifikasi metadata discovery, meminta `profile:read projects:read`, lalu memeriksa workspace yang dipilih ketika pengguna memberi persetujuan. Grant ChatGPT terpisah. [Autentikasi Klaarin](https://developer.klaarin.com/authentication)
-- Server hanya memanggil `get_connection_context` dan `list_projects` setelah keduanya ditemukan lewat `tools/list`. Test Connection memeriksa izin proyek dengan satu item. Preview Projects mengambil semua halaman yang diizinkan dalam batas pratinjau, memeriksa ID workspace pada setiap halaman dan menghentikan cursor berulang. Task, proyek FynFlow dan laporan berada di luar operasi Phase 2A. [Referensi tool](https://developer.klaarin.com/tools)
+- Klaarin mendukung klien eksternal melalui OAuth 2.1, registrasi dinamis klien publik, dan PKCE S256. FynFlow memverifikasi metadata discovery, meminta `profile:read`, `projects:read`, dan mulai Phase 3 `tasks:read`, lalu memeriksa workspace yang dipilih ketika pengguna memberi persetujuan. Grant ChatGPT terpisah. [Autentikasi Klaarin](https://developer.klaarin.com/authentication)
+- Saat memverifikasi koneksi atau membuka daftar proyek, server memakai `get_connection_context` dan `list_projects` setelah keduanya ditemukan lewat `tools/list`. **Test Connection** memeriksa izin proyek dengan satu item. **Preview Projects** mengambil semua halaman yang diizinkan dalam batas pratinjau, memeriksa ID workspace pada setiap halaman dan menolak cursor berulang. [Referensi tool](https://developer.klaarin.com/tools)
 - FynFlow membaca `expires_in` dari Klaarin. Masa berlaku akses biasanya 3.600 detik. Phase 2A memakai grant `authorization_code`, sehingga Administrator melakukan **Reconnect to Klaarin** setelah kedaluwarsa. Klaarin menawarkan refresh token berotasi bagi klien yang mendaftarkan grant tambahan. Pengelolaan refresh lintas invokasi memerlukan penyimpanan atomik dan perlindungan terhadap pemakaian ulang token. [Siklus token Klaarin](https://developer.klaarin.com/authentication)
 
 ### Pengaturan Vercel dan persetujuan
 
 1. Terapkan migrasi `20261210103410_klaarin_mcp_connection.sql` pada proyek Supabase yang dituju setelah persetujuan deployment. Tabel koneksi memakai RLS dan akses server melalui `service_role`. Token terenkripsi tidak masuk ke dataset pelaporan atau backup biasa.
 2. Di **Vercel → Settings → Environment Variables**, atur `KLAARIN_MCP_WORKSPACE_ID` dengan ID workspace Klaarin yang memang disetujui dan `KLAARIN_MCP_ENCRYPTION_KEY` dengan kunci Base64 32 byte yang dibuat melalui `openssl rand -base64 32`. Simpan kunci sebagai rahasia server. Pertahankan nilai yang sama antar-deployment pada lingkungan yang sama. Pastikan konfigurasi Supabase server dan `NEXT_PUBLIC_APP_URL` sudah sesuai. Pisahkan lingkungan staging dari produksi.
-3. Redeploy kode, masuk ke FynFlow sebagai Administrator, lalu buka **Integration Center → Klaarin → Connect to Klaarin**. Pada halaman Klaarin, masuk dengan akun yang berwenang, pilih workspace yang sesuai dan setujui akses profil dan proyek saja. Klaarin mengembalikan pengguna ke `/api/workspace/klaarin/callback` di origin FynFlow yang didaftarkan oleh server. FynFlow menyimpan grant setelah pemeriksaan identitas dan akses proyek berhasil.
+3. Deploy kode, masuk ke FynFlow sebagai Administrator, lalu buka **Integration Center → Klaarin → Connect to Klaarin**. Pada halaman Klaarin, pilih workspace yang sesuai dan setujui scope baca. Klaarin mengembalikan pengguna ke `/api/workspace/klaarin/callback` di origin FynFlow yang didaftarkan oleh server. FynFlow menyimpan grant setelah pemeriksaan identitas dan akses proyek berhasil.
 4. Klik **Test Connection** untuk melihat akun, workspace, waktu respons dan hasil terakhir. Klik **Preview Projects** untuk meninjau ID, nama, status dan tanggal proyek. Preview tidak menyimpan pemetaan.
 
 ### Troubleshooting dan Phase 2B
@@ -39,7 +40,7 @@ Phase 2A menyediakan koneksi MCP baca-saja pada workspace Supabase. Administrato
 - Klaarin mendokumentasikan biaya dua poin per panggilan tool, kuota per jam yang dibagi per workspace, serta batas 240 permintaan per menit per grant dan 1.500 global. Periksa alokasi poin apabila koneksi dan discovery berhasil tetapi pembacaan gagal. [Kuota Klaarin](https://developer.klaarin.com/mcp-quota)
 - Phase 2B membutuhkan grant terpisah yang berhasil diverifikasi dan pemetaan eksplisit dari ID proyek Klaarin ke ID proyek FynFlow. Jadwal target tetap 09:00 WIB. Phase 2A tidak mengaktifkan sinkronisasi atau job baru.
 
-Bagian berikut mendokumentasikan alur Mock Mode dan rancangan pemetaan untuk fase berikutnya.
+Bagian 2–8 mendokumentasikan alur Mock Mode dan rancangan pemetaan aktivitas. Prosedur sinkronisasi task pada workspace Supabase tersedia di bagian 9.
 
 ---
 
@@ -122,3 +123,31 @@ Cara memetakan:
 - Jika sinkronisasi gagal, snapshot terakhir yang berhasil tetap dipertahankan tanpa kehilangan data.
 - Duplikasi antara catatan Excel/manual dan task Klaarin dicegah melalui tautan eksplisit `linkedKlaarinTaskId` oleh pengguna.
 - Aktivitas Master Timeline yang terikat dengan `klaarin_tasks`, `time_entries`, `manual_overrides`, atau entri `manual` dilindungi dari penghapusan massal (server menolak dengan HTTP `409` beserta rincian pemblokir).
+
+---
+
+## 9. Sinkronisasi Task Produksi
+
+### Persiapan dan prosedur manual
+
+1. Setelah persetujuan deployment, terapkan migrasi `20261210111915_klaarin_task_directory.sql` pada proyek Supabase yang sudah memiliki migrasi koneksi Phase 2A. Deploy versi aplikasi yang memuat Phase 3.
+2. Pertahankan `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, dan kunci server `SUPABASE_SECRET_KEY` pada environment Vercel yang dituju. Atur `KLAARIN_MCP_WORKSPACE_ID` ke ID workspace yang disetujui dan `KLAARIN_MCP_ENCRYPTION_KEY` ke kunci Base64 32 byte. Buat kunci baru dengan `openssl rand -base64 32` untuk lingkungan baru. Simpan kedua variabel Klaarin di server tanpa awalan `NEXT_PUBLIC_`, dan pertahankan kunci yang sama antar-deployment.
+3. Di **Integration Center → Klaarin**, hubungkan atau hubungkan ulang akun owner atau administrator Klaarin dari workspace target. Persetujuan lama yang hanya mencakup profil dan proyek masih dapat digunakan untuk pratinjau proyek. Proses task memerlukan persetujuan `tasks:read` serta hasil **Task access verified**.
+4. Di **Tasks → Approved project mappings**, muat proyek Klaarin, pilih satu proyek FynFlow aktif dan satu proyek Klaarin yang telah diverifikasi, lalu klik **Approve mapping**. Gunakan identitas proyek yang telah disetujui pemilik workspace. Server memeriksa kedua ID sebelum menyimpan tautan satu-ke-satu. Sinkronisasi membaca tautan ini dan tidak membuat tautan baru.
+5. Pilih satu proyek atau **All mapped projects**. Isi batas tanggal tenggat jika diperlukan. Batas awal dan akhir bersifat inklusif dalam zona waktu Asia/Jakarta. Setelah mendapat persetujuan untuk penulisan produksi pertama, klik **Sync Tasks**. Tunggu hasil setiap proyek. **Refresh directory and history** membaca status terakhir yang tersimpan, termasuk setelah halaman dimuat ulang.
+
+### Kemampuan MCP dan perilaku sinkronisasi
+
+- Server hanya memakai `get_connection_context`, `list_projects`, `list_tasks`, dan `list_archived_tasks` jika grant menampilkan tool tersebut. Untuk task, server meminta `projectId`, `mine: false`, `limit: 100`, batas `deadlineFrom` dan `deadlineTo` bila dipilih, serta cursor halaman sebelumnya. Server memeriksa role dan scope, ID workspace dan proyek pada setiap halaman, serta filter efektif dari `list_tasks`. Role member dan client tetap dibatasi Klaarin pada task miliknya. [Referensi tool](https://developer.klaarin.com/tools)
+- API mendukung filter `status` dan `query` untuk pencarian sumber. Sinkronisasi mengambil seluruh status pada cakupan yang dipilih. Pencarian nama, proyek, status, dan assignee pada direktori bekerja terhadap data tersimpan. API tidak menyediakan filter `updatedSince`. FynFlow mengambil semua halaman tiap cakupan dan membandingkan ID, timestamp sumber, serta metadata sebelum menulis perubahan. [Penggunaan MCP](https://developer.klaarin.com/mcp-usage)
+- Hasil kosong dengan halaman akhir yang valid berhasil tanpa menghapus task terdahulu. Direktori menandai task sebagai **Archived** jika task tersebut muncul di `list_archived_tasks`. Tool ini tidak mencakup proyek arsip. Ketiadaan task dari suatu respons tidak membuktikan penghapusan atau pencabutan akses. [Batasan MCP](https://developer.klaarin.com/limitations)
+- Browser menjalankan proyek secara berurutan dalam satu tindakan manual. Setiap proyek memiliki satu permintaan server dan satu transaksi penyimpanan sesudah halaman akhir diverifikasi. Batas pengambilan MCP adalah 22 detik, 50 halaman dan payload penyimpanan 4 MiB per proyek. Jika batas ukuran tercapai, pilih rentang tenggat lebih sempit. Permintaan jaringan dengan HTTP 502 atau 504 dapat diulang sekali. Bila kuota habis, tunggu hingga kuota tersedia. Riwayat membedakan proses aktif, halaman yang berhasil dibaca, kegagalan, dan hasil yang telah tersimpan. Lease 90 detik membatasi dampak permintaan yang terputus.
+
+### Penyimpanan, kepemilikan, dan privasi
+
+- `klaarin_task_project_links` mencatat ID workspace eksternal, ID proyek eksternal dan internal, serta identitas dan waktu persetujuan. `klaarin_task_directory` menyimpan task dengan kunci `(workspace_id, external_task_id)` dan hubungan ke proyek yang disetujui. `klaarin_task_sync_runs` menyimpan cakupan, tahap, jumlah halaman dan task, waktu mulai/selesai serta kode kegagalan. Transaksi hanya mengubah task setelah mengonfirmasi pemetaan dan grant yang masih berlaku.
+- Metadata mencakup judul asli, status, prioritas, ID dan nama tampilan assignee, tanggal mulai dan tenggat, estimasi hari/jam/menit, ID kategori/tipe/timeline, tautan HTTPS resmi Klaarin, serta timestamp sumber. Estimasi kosong tetap kosong dan estimasi nol tetap nol. Timestamp pada baris menunjukkan penyimpanan perubahan terakhir. Waktu pemeriksaan koneksi dan waktu sinkronisasi proyek/task dicatat terpisah dari perubahan baris.
+- Direktori hanya dapat dibaca oleh Administrator FynFlow melalui API server. RLS aktif dan peran browser tidak diberi akses tabel atau RPC. Server menyimpan metadata hanya untuk task yang secara eksplisit berstatus nonprivat pada respons yang telah diverifikasi. Jika task yang pernah tersimpan muncul sebagai privat, metadata disembunyikan dalam transaksi sinkronisasi yang berhasil. Respons dengan visibilitas yang tidak dapat diverifikasi menggagalkan proyek. Direktori merupakan salinan dari sinkronisasi terakhir, sehingga perubahan visibilitas yang tidak dikirim Klaarin tidak dapat disimpulkan dari salinan ini.
+- Master Timeline Excel tetap menjadi sumber pelaporan historis. Penyimpanan task tidak menulis ke tabel `klaarin_tasks` yang dipakai oleh pelaporan lama, timeline, warna, catatan, pengaturan, atau manual override. Sinkronisasi task tidak mengambil deskripsi, lampiran, komentar, atau log waktu rinci.
+- Vercel menjalankan permintaan manual melalui runtime Node.js dan menyimpan status di Supabase. Tidak perlu direktori persisten lokal, worker tambahan, atau cron untuk Phase 3. Jadwal target untuk fase mendatang tetap **09:00 WIB**.
+- Phase 4 masih memerlukan daftar anggota tim, kalender kerja, izin log waktu, dan aturan atribusi yang disetujui. ID assignee, tanggal, dan estimasi sumber tersedia untuk perancangan berikutnya. Estimasi tidak digunakan sebagai jam aktual atau untuk menyimpulkan kapasitas, utilisasi, dan beban kerja pada Phase 3.

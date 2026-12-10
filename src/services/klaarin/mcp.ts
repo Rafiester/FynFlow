@@ -4,10 +4,11 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
-  connectionDetails, klaarinReadTools, klaarinScopes, projectPage,
+  connectionDetails, klaarinGrantedScopes, klaarinReadTools, klaarinScopes, klaarinTaskScope, projectPage,
   type KlaarinPreviewProject,
 } from "@/features/klaarin/connection-model";
 import { KlaarinFailure, klaarinResource, providerFailure } from "./oauth";
+import { archivedTaskPage, taskPage, type KlaarinTask, type TaskSyncScope } from "@/features/klaarin/task-model";
 
 const identity = z.object({
   actor: z.object({ displayName: z.string().max(250).nullable() }),
@@ -22,7 +23,10 @@ const providerIssue = z.object({ error: z.object({ code: z.string() }) });
 type ReadArgs = {
   get_connection_context: Record<string, never>;
   list_projects: { limit: number; cursor?: string };
+  list_tasks: TaskSyncScope & { projectId: number; mine: false; limit: number; cursor?: string };
+  list_archived_tasks: ReadArgs["list_tasks"];
 };
+type Call = <N extends keyof ReadArgs>(name: N, args: ReadArgs[N]) => Promise<unknown>;
 
 function decode<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
@@ -43,13 +47,12 @@ function boundedResponse(response: Response): Response {
   return new Response(body, { status: response.status, headers: response.headers });
 }
 
-export async function readKlaarin(
+async function withKlaarin<T>(
   token: string,
   expectedWorkspaceId: string,
-  mode: "test" | "projects",
+  read: (call: Call, context: z.infer<typeof identity>, access: { tasks: boolean; archived: boolean }) => Promise<T>,
 ) {
   if (typeof window !== "undefined") throw new KlaarinFailure("configuration");
-  const started = performance.now();
   const signal = AbortSignal.timeout(22_000);
   const options = { signal, timeout: 5_000 };
   let retried = false;
@@ -107,13 +110,30 @@ export async function readKlaarin(
 
     const context = decode(identity, await call("get_connection_context", {}));
     if (context.workspace.id !== expectedWorkspaceId) throw new KlaarinFailure("workspace");
-    const allowed: readonly string[] = klaarinScopes;
-    if (!allowed.every((scope) => context.scopes.includes(scope)) ||
+    const allowed: readonly string[] = klaarinGrantedScopes;
+    if (!klaarinScopes.every((scope) => context.scopes.includes(scope)) ||
         context.scopes.some((scope) => !allowed.includes(scope)))
       throw new KlaarinFailure("permissions");
+    const taskAccess = advertised.has("list_tasks") && context.scopes.includes(klaarinTaskScope) &&
+      ["owner", "admin", "administrator"].includes(context.workspace.role.toLowerCase());
+    return await read(call, context, { tasks: taskAccess, archived: taskAccess && advertised.has("list_archived_tasks") });
+  } catch (error) {
+    if (error instanceof KlaarinFailure) throw error;
+    if (signal.aborted || (error instanceof McpError && error.code === ErrorCode.RequestTimeout))
+      throw new KlaarinFailure("timeout");
+    if (error instanceof StreamableHTTPError) throw providerFailure(error.code);
+    throw new KlaarinFailure("provider");
+  } finally {
+    await transport.close().catch(() => {});
+  }
+}
+
+export async function readKlaarin(token: string, expectedWorkspaceId: string, mode: "test" | "projects") {
+  const started = performance.now();
+  return withKlaarin(token, expectedWorkspaceId, async (call, context, access) => {
     const projects = new Map<number, KlaarinPreviewProject>();
-    cursors.clear();
-    cursor = undefined;
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
     do {
       const page: z.infer<typeof projectPage> = decode(
         projectPage,
@@ -135,18 +155,61 @@ export async function readKlaarin(
         accountName: context.actor.displayName,
         workspaceRole: context.workspace.role,
         tools: klaarinReadTools,
+        taskAccess: access.tasks,
+        archivedTaskAccess: access.archived,
+        taskScopeGranted: context.scopes.includes(klaarinTaskScope),
         checkedAt: new Date().toISOString(),
         responseTimeMs: Math.round(performance.now() - started),
       }),
       projects: [...projects.values()],
     };
-  } catch (error) {
-    if (error instanceof KlaarinFailure) throw error;
-    if (signal.aborted || (error instanceof McpError && error.code === ErrorCode.RequestTimeout))
-      throw new KlaarinFailure("timeout");
-    if (error instanceof StreamableHTTPError) throw providerFailure(error.code);
-    throw new KlaarinFailure("provider");
-  } finally {
-    await transport.close().catch(() => {});
-  }
+  });
+}
+
+export async function readKlaarinTasks(
+  token: string,
+  workspaceId: string,
+  projectId: number,
+  scope: TaskSyncScope,
+  onPage: (pages: number, retrieved: number) => Promise<void>,
+) {
+  return withKlaarin(token, workspaceId, async (call, _context, access) => {
+    if (!access.tasks) throw new KlaarinFailure("task_access");
+    const tasks = new Map<number, KlaarinTask>();
+    let pages = 0;
+    let retrieved = 0;
+    const sources = access.archived ? ["list_tasks", "list_archived_tasks"] as const : ["list_tasks"] as const;
+    for (const source of sources) {
+      const cursors = new Set<string>();
+      let cursor: string | undefined;
+      do {
+        if (pages >= 50) throw new KlaarinFailure("task_limit");
+        const response = await call(source, { ...scope, projectId, mine: false, limit: 100, cursor });
+        const archived = source === "list_archived_tasks";
+        const activePage = archived ? null : decode(taskPage, response);
+        const page = activePage ?? decode(archivedTaskPage, response);
+        if (page.workspaceId !== workspaceId) throw new KlaarinFailure("workspace");
+        const filters = activePage?.filters;
+        if (filters && (filters.mine || filters.projectId !== projectId || filters.query !== null ||
+          filters.status !== null || filters.deadlineFrom !== (scope.deadlineFrom ?? null) ||
+          filters.deadlineTo !== (scope.deadlineTo ?? null))) throw new KlaarinFailure("task_scope");
+        for (const item of page.items) {
+          if (item.projectId !== projectId) throw new KlaarinFailure("task_scope");
+          const task = { ...item, archived };
+          // Identical overlapping pages are safe. Conflicting copies make the sweep ambiguous.
+          const previous = tasks.get(task.id);
+          if (previous && JSON.stringify(previous) !== JSON.stringify(task)) throw new KlaarinFailure("response");
+          tasks.set(task.id, task);
+        }
+        retrieved += page.items.length;
+        await onPage(++pages, retrieved);
+        if (!page.hasMore && page.nextCursor === null) break;
+        if (!page.hasMore || !page.nextCursor || cursors.has(page.nextCursor))
+          throw new KlaarinFailure("response");
+        cursors.add(page.nextCursor);
+        cursor = page.nextCursor;
+      } while (cursor);
+    }
+    return [...tasks.values()];
+  });
 }
