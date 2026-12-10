@@ -75,8 +75,8 @@ describe("KlaarinProjectDirectoryCard UI states", () => {
     expect(defaultHtml).toContain("IntraCopenta");
     expect(defaultHtml).toContain("Manual + Klaarin");
     expect(defaultHtml).toContain("Hidden from Timeline");
-    expect(defaultHtml).toContain("Change mapping");
-    expect(defaultHtml).toContain("Unlink");
+    expect(defaultHtml).toContain("Manage Mapping");
+    expect(defaultHtml).toContain("More actions for IntraCopenta");
     expect(defaultHtml).not.toContain("New Client Portal");
 
     const suggestedHtml = renderToStaticMarkup(
@@ -86,8 +86,8 @@ describe("KlaarinProjectDirectoryCard UI states", () => {
     );
     expect(suggestedHtml).toContain("Suzuki Web Maintenance");
     expect(suggestedHtml).toContain("Suggested Match");
-    expect(suggestedHtml).toContain("Review match");
-    expect(suggestedHtml).toContain("Register new");
+    expect(suggestedHtml).toContain("Link Project");
+    expect(suggestedHtml).toContain("More actions for Suzuki Web Maintenance");
 
     const ignoredHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>

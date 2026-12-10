@@ -1,8 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, EyeOff, FolderGit2, Link2, Plus, RefreshCw, Unlink2 } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronsUpDown,
+  ExternalLink,
+  EyeOff,
+  FolderGit2,
+  Link2,
+  MoreHorizontal,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Unlink2,
+  X,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,21 +27,44 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/controls";
 import { SectionMessage } from "@/components/ui/feedback";
-import { NativeSelect, SearchInput, Input } from "@/components/ui/input";
+import { Input, NativeSelect, SearchInput } from "@/components/ui/input";
 import { useReportingStore } from "@/hooks/use-reporting-store";
-import { invalidateKlaarinOperationalQueries, invalidateWorkspaceDependentQueries } from "@/lib/query/cache-invalidation";
+import {
+  invalidateKlaarinOperationalQueries,
+  invalidateWorkspaceDependentQueries,
+} from "@/lib/query/cache-invalidation";
 import { formatTimestampJakarta } from "@/lib/utils/date";
+import { cn } from "@/lib/utils/cn";
 import { klaarinErrorMessage, type KlaarinConnectionSummary } from "./connection-model";
 import type {
   KlaarinProjectDirectoryItem,
   KlaarinProjectDirectorySummary,
   ProjectDirectoryAction,
   ProjectMappingStatus,
+  WorkspaceProjectMappingSummary,
 } from "./project-directory-model";
+import {
+  classifyMappingOperation,
+  formatConciseProjectLabel,
+} from "./project-mapping-helpers";
 
 const endpoint = "/api/workspace/klaarin/projects";
-const fieldLabel = "grid gap-1 text-xs font-medium text-foreground";
+const fieldLabel = "grid gap-1.5 text-xs font-medium text-foreground";
 const timestamp = (value: string | null | undefined) => (value ? formatTimestampJakarta(value) : "Never");
 
 function mappingBadge(status: ProjectMappingStatus): {
@@ -51,7 +88,10 @@ function mappingBadge(status: ProjectMappingStatus): {
   }
 }
 
-function externalStatusVariant(status: string | null, isUnavailable: boolean): "success" | "warning" | "info" | "neutral" {
+function externalStatusVariant(
+  status: string | null,
+  isUnavailable: boolean,
+): "success" | "warning" | "info" | "neutral" {
   if (isUnavailable) return "warning";
   const norm = (status ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (norm === "completed" || norm === "done") return "success";
@@ -64,10 +104,204 @@ export type ProjectDirectoryView = "mapped" | "suggested" | "all" | "ignored" | 
 
 type ModalState =
   | { kind: "link"; item: KlaarinProjectDirectoryItem; preselectedProjectId: string }
-  | { kind: "remap"; item: KlaarinProjectDirectoryItem }
   | { kind: "register"; item: KlaarinProjectDirectoryItem }
   | { kind: "unlink"; item: KlaarinProjectDirectoryItem }
   | { kind: "ignore"; item: KlaarinProjectDirectoryItem; targetIgnored: boolean };
+
+function SearchableProjectSelector({
+  projects,
+  value,
+  currentExternalProjectId,
+  onChange,
+}: {
+  projects: WorkspaceProjectMappingSummary[];
+  value: string;
+  currentExternalProjectId: number;
+  onChange: (projectId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const listboxId = useId();
+
+  const selected = useMemo(
+    () => projects.find((p) => p.projectId === value) ?? null,
+    [projects, value],
+  );
+
+  const filtered = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return projects;
+    return projects.filter(
+      (p) =>
+        p.projectName.toLowerCase().includes(q) ||
+        p.projectCode.toLowerCase().includes(q) ||
+        (p.externalProjectName?.toLowerCase().includes(q) ?? false),
+    );
+  }, [projects, filter]);
+
+  const unmappedOptions = useMemo(
+    () => filtered.filter((p) => p.externalProjectId === null),
+    [filtered],
+  );
+  const mappedOptions = useMemo(
+    () => filtered.filter((p) => p.externalProjectId !== null),
+    [filtered],
+  );
+
+  const selectedDisplay = selected
+    ? formatConciseProjectLabel(selected.projectName, selected.projectCode)
+    : null;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listboxId}
+          aria-label="Target FynFlow project"
+          className={cn(
+            "flex h-9 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control border border-input bg-surface px-3 text-left text-xs text-foreground transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            !selected && "text-muted-foreground",
+          )}
+        >
+          <span className="min-w-0 flex-1 truncate">
+            {selectedDisplay
+              ? selectedDisplay.codeBadge
+                ? `${selectedDisplay.title} · ${selectedDisplay.codeBadge}`
+                : selectedDisplay.title
+              : "Choose a FynFlow project..."}
+          </span>
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-3rem)] p-0"
+      >
+        <div className="border-b border-border p-2">
+          <SearchInput
+            aria-label="Search FynFlow workspace projects"
+            placeholder="Search FynFlow projects..."
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="h-8 w-full text-xs"
+          />
+        </div>
+        <div
+          id={listboxId}
+          data-lenis-prevent
+          role="listbox"
+          aria-label="FynFlow workspace projects"
+          className="max-h-60 overflow-y-auto p-1 text-xs"
+        >
+          {filtered.length === 0 ? (
+            <div className="px-2.5 py-4 text-center text-muted-foreground">
+              No matching FynFlow projects.
+            </div>
+          ) : (
+            <>
+              {unmappedOptions.length > 0 ? (
+                <div className="py-0.5">
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Available FynFlow Projects
+                  </div>
+                  {unmappedOptions.map((p) => {
+                    const label = formatConciseProjectLabel(p.projectName, p.projectCode);
+                    const isSelected = p.projectId === value;
+                    return (
+                      <button
+                        key={p.projectId}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          onChange(p.projectId);
+                          setOpen(false);
+                        }}
+                        className={cn(
+                          "flex w-full cursor-pointer items-start justify-between gap-2 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-muted",
+                          isSelected && "bg-selected-surface",
+                        )}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
+                            <span className="break-words">{label.title}</span>
+                            {label.codeBadge ? (
+                              <span className="font-mono text-[10px] text-muted-foreground">
+                                {label.codeBadge}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {p.sourceClassification} · Unlinked
+                          </div>
+                        </div>
+                        {isSelected ? (
+                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+
+              {mappedOptions.length > 0 ? (
+                <div className="py-0.5">
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Already Mapped
+                  </div>
+                  {mappedOptions.map((p) => {
+                    const label = formatConciseProjectLabel(p.projectName, p.projectCode);
+                    const isSelected = p.projectId === value;
+                    const isSameExternal = p.externalProjectId === currentExternalProjectId;
+                    return (
+                      <button
+                        key={p.projectId}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          onChange(p.projectId);
+                          setOpen(false);
+                        }}
+                        className={cn(
+                          "flex w-full cursor-pointer items-start justify-between gap-2 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-muted",
+                          isSelected && "bg-selected-surface",
+                        )}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
+                            <span className="break-words">{label.title}</span>
+                            {label.codeBadge ? (
+                              <span className="font-mono text-[10px] text-muted-foreground">
+                                {label.codeBadge}
+                              </span>
+                            ) : null}
+                            {isSameExternal ? (
+                              <Badge variant="success">Current</Badge>
+                            ) : null}
+                          </div>
+                          <div className="break-words text-[11px] text-muted-foreground">
+                            {p.sourceClassification} · Linked to {p.externalProjectName ?? `#${p.externalProjectId}`}
+                          </div>
+                        </div>
+                        {isSelected ? (
+                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 export function KlaarinProjectDirectoryCard({
   accountId,
@@ -90,7 +324,10 @@ export function KlaarinProjectDirectoryCard({
   const [mappingStatusFilter, setMappingStatusFilter] = useState<"all" | ProjectMappingStatus>("all");
   const [pageSize, setPageSize] = useState<10 | 25 | 50>(initialPageSize);
   const [page, setPage] = useState(1);
-  const [notice, setNotice] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
+
+  const [toast, setToast] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalState | null>(null);
 
   const [targetProjectId, setTargetProjectId] = useState("");
@@ -98,10 +335,16 @@ export function KlaarinProjectDirectoryCard({
   const [registerCode, setRegisterCode] = useState("");
   const [registerVisibleInTimeline, setRegisterVisibleInTimeline] = useState(false);
 
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
   const connected = Boolean(
     connection?.details &&
-    !connection.error &&
-    (!connection.accessTokenExpired || connection.refreshSupported),
+      !connection.error &&
+      (!connection.accessTokenExpired || connection.refreshSupported),
   );
 
   const query = useQuery({
@@ -130,12 +373,14 @@ export function KlaarinProjectDirectoryCard({
       }
       return body;
     },
-    onSuccess: async (nextData, payload) => {
+    onSuccess: (nextData, payload) => {
+      // Update directory cache immediately so dialog can close cleanly without waiting on background refreshes.
       queryClient.setQueryData(queryKey, nextData);
-      await invalidateKlaarinOperationalQueries(queryClient);
+      void invalidateKlaarinOperationalQueries(queryClient);
       if (payload.action === "link" || payload.action === "register" || payload.action === "unlink") {
-        await reloadWorkspace(true);
-        await invalidateWorkspaceDependentQueries(queryClient);
+        void reloadWorkspace(true)
+          .then(() => invalidateWorkspaceDependentQueries(queryClient))
+          .catch(() => {});
       }
     },
   });
@@ -163,8 +408,10 @@ export function KlaarinProjectDirectoryCard({
       case "suggested":
         return raw
           .filter((item) => item.mappingStatus === "suggested" || item.mappingStatus === "ambiguous")
-          .sort((a, b) =>
-            (a.mappingStatus === "suggested" ? 0 : 1) - (b.mappingStatus === "suggested" ? 0 : 1),
+          .sort(
+            (a, b) =>
+              (a.mappingStatus === "suggested" ? 0 : 1) -
+              (b.mappingStatus === "suggested" ? 0 : 1),
           );
       case "ignored":
         return raw.filter((item) => item.mappingStatus === "ignored");
@@ -215,37 +462,32 @@ export function KlaarinProjectDirectoryCard({
     setPage(1);
   }
 
-  const unlinkedLocalProjects = useMemo(
-    () => (data?.workspaceProjects ?? []).filter((p) => !p.isArchived && p.mappingStatus === "unmapped"),
-    [data?.workspaceProjects],
-  );
   const activeLocalProjects = useMemo(
     () => (data?.workspaceProjects ?? []).filter((p) => !p.isArchived),
     [data?.workspaceProjects],
   );
-  const selectedRemapTarget = useMemo(
-    () => activeLocalProjects.find((p) => p.projectId === targetProjectId) ?? null,
-    [activeLocalProjects, targetProjectId],
-  );
+
   const selectedLinkTarget = useMemo(
     () => activeLocalProjects.find((p) => p.projectId === targetProjectId) ?? null,
     [activeLocalProjects, targetProjectId],
   );
 
-  function openLinkModal(item: KlaarinProjectDirectoryItem, preselected = "") {
-    setNotice(null);
-    setTargetProjectId(preselected);
-    setModal({ kind: "link", item, preselectedProjectId: preselected });
-  }
+  const linkClassification = useMemo(() => {
+    if (modal?.kind !== "link") return null;
+    return classifyMappingOperation(modal.item, selectedLinkTarget);
+  }, [modal, selectedLinkTarget]);
 
-  function openRemapModal(item: KlaarinProjectDirectoryItem) {
-    setNotice(null);
-    setTargetProjectId(item.linkedProject?.projectId ?? "");
-    setModal({ kind: "remap", item });
+  function openLinkOrManageModal(item: KlaarinProjectDirectoryItem, preselected = "") {
+    setModalError(null);
+    setSyncError(null);
+    const initialTarget = item.linkedProject?.projectId ?? preselected;
+    setTargetProjectId(initialTarget);
+    setModal({ kind: "link", item, preselectedProjectId: initialTarget });
   }
 
   function openRegisterModal(item: KlaarinProjectDirectoryItem) {
-    setNotice(null);
+    setModalError(null);
+    setSyncError(null);
     setRegisterName(item.name);
     setRegisterCode("");
     setRegisterVisibleInTimeline(false);
@@ -253,62 +495,44 @@ export function KlaarinProjectDirectoryCard({
   }
 
   async function handleSyncProjects() {
-    setNotice(null);
+    setSyncError(null);
     try {
       const updated = await mutation.mutateAsync({ action: "sync" });
-      setNotice({
-        tone: "success",
-        text: `Synchronized ${updated.total} Klaarin projects cleanly. Existing approved mappings and Master Timeline records preserved.`,
-      });
+      setToast(`Synchronized ${updated.total} Klaarin projects.`);
     } catch (error) {
-      setNotice({
-        tone: "warning",
-        text: error instanceof Error ? error.message : klaarinErrorMessage.provider,
-      });
+      setSyncError(error instanceof Error ? error.message : klaarinErrorMessage.provider);
     }
   }
 
   async function confirmModal() {
-    if (!modal) return;
-    setNotice(null);
+    if (!modal || mutation.isPending) return;
+    setModalError(null);
     try {
       if (modal.kind === "link") {
         const target = selectedLinkTarget;
-        if (!target) return;
-        await mutation.mutateAsync({
-          action: "link",
-          projectId: target.projectId,
-          externalProjectId: modal.item.externalProjectId,
-          confirmReplaceExternalId: target.externalProjectId ?? undefined,
-        });
-        setNotice({
-          tone: "success",
-          text: `Approved mapping: "${modal.item.name}" → "${target.projectName}".`,
-        });
-      } else if (modal.kind === "remap") {
-        const target = selectedRemapTarget;
-        if (!target || !modal.item.linkedProject) return;
-        if (target.projectId === modal.item.linkedProject.projectId) {
-          setModal(null);
+        const classification = linkClassification;
+        if (!target || !classification || classification.isNoOp) {
           return;
         }
-        // Detach old local project from external project, then link new local project safely.
-        await mutation.mutateAsync({
-          action: "unlink",
-          projectId: modal.item.linkedProject.projectId,
-          externalProjectId: modal.item.externalProjectId,
-        });
+        // If this external project was previously linked to another FynFlow project, unlink old link first.
+        if (modal.item.linkedProject && modal.item.linkedProject.projectId !== target.projectId) {
+          await mutation.mutateAsync({
+            action: "unlink",
+            projectId: modal.item.linkedProject.projectId,
+            externalProjectId: modal.item.externalProjectId,
+          });
+        }
         await mutation.mutateAsync({
           action: "link",
           projectId: target.projectId,
           externalProjectId: modal.item.externalProjectId,
-          confirmReplaceExternalId: target.externalProjectId ?? undefined,
+          confirmReplaceExternalId:
+            classification.replacedExternalProjectId ?? undefined,
         });
-        setNotice({
-          tone: "success",
-          text: `Remapped "${modal.item.name}" to "${target.projectName}". Historical Master Timeline records preserved.`,
-        });
+        setModal(null);
+        setToast(`Project ${target.projectName} successfully linked to Klaarin.`);
       } else if (modal.kind === "register") {
+        const resolvedName = registerName.trim() || modal.item.name;
         await mutation.mutateAsync({
           action: "register",
           externalProjectId: modal.item.externalProjectId,
@@ -316,47 +540,39 @@ export function KlaarinProjectDirectoryCard({
           code: registerCode.trim() || undefined,
           inMasterTimeline: registerVisibleInTimeline,
         });
-        setNotice({
-          tone: "success",
-          text: `Registered "${registerName.trim() || modal.item.name}" in FynFlow${registerVisibleInTimeline ? " and enabled in Master Timeline" : " (hidden from Master Timeline by default)"}.`,
-        });
+        setModal(null);
+        setToast(`Project ${resolvedName} registered and linked to Klaarin.`);
       } else if (modal.kind === "unlink" && modal.item.linkedProject) {
+        const prevName = modal.item.linkedProject.projectName;
         await mutation.mutateAsync({
           action: "unlink",
           projectId: modal.item.linkedProject.projectId,
           externalProjectId: modal.item.externalProjectId,
         });
-        setNotice({
-          tone: "success",
-          text: `Unlinked "${modal.item.name}" from "${modal.item.linkedProject.projectName}". All historical Master Timeline records preserved.`,
-        });
+        setModal(null);
+        setToast(`Unlinked ${prevName} from Klaarin.`);
       } else if (modal.kind === "ignore") {
         await mutation.mutateAsync({
           action: "ignore",
           externalProjectId: modal.item.externalProjectId,
           ignored: modal.targetIgnored,
         });
-        setNotice({
-          tone: "success",
-          text: modal.targetIgnored
-            ? `Ignored "${modal.item.name}" — excluded from unlinked alerts.`
-            : `Restored "${modal.item.name}" to active discovery queue.`,
-        });
+        const name = modal.item.name;
+        const ignored = modal.targetIgnored;
+        setModal(null);
+        setToast(ignored ? `Ignored "${name}".` : `Restored "${name}".`);
       }
-      setModal(null);
     } catch (error) {
-      setNotice({
-        tone: "warning",
-        text: error instanceof Error ? error.message : "Could not complete project mapping update.",
-      });
+      setModalError(error instanceof Error ? error.message : "Could not complete project mapping update.");
     }
   }
 
   return (
-    <section
-      aria-labelledby="klaarin-projects-heading"
-      className="min-w-0 space-y-4 rounded-panel border border-border bg-card p-4"
-    >
+    <TooltipProvider delayDuration={250}>
+      <section
+        aria-labelledby="klaarin-projects-heading"
+        className="min-w-0 space-y-4 rounded-panel border border-border bg-card p-4"
+      >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id="klaarin-projects-heading" className="text-subsection font-semibold">
@@ -380,14 +596,16 @@ export function KlaarinProjectDirectoryCard({
         </div>
       </div>
 
-      {notice ? <SectionMessage tone={notice.tone} role="status">{notice.text}</SectionMessage> : null}
-      {query.error ? (
-        <SectionMessage tone="warning" role="status">{query.error.message}</SectionMessage>
-      ) : null}
+      {syncError ? <SectionMessage tone="warning" role="status">{syncError}</SectionMessage> : null}
+      {query.error ? <SectionMessage tone="warning" role="status">{query.error.message}</SectionMessage> : null}
 
       {/* Segmented View Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-        <div role="group" aria-label="Klaarin project directory view" className="inline-flex flex-wrap gap-1 rounded-panel border border-border bg-muted/30 p-1 text-xs">
+        <div
+          role="group"
+          aria-label="Klaarin project directory view"
+          className="inline-flex flex-wrap gap-1 rounded-panel border border-border bg-muted/30 p-1 text-xs"
+        >
           {[
             { id: "mapped" as const, label: "Mapped Projects", count: data?.linked ?? 0 },
             { id: "suggested" as const, label: "Suggested Matches", count: (data?.suggested ?? 0) + ambiguousCount },
@@ -402,11 +620,12 @@ export function KlaarinProjectDirectoryCard({
                 type="button"
                 aria-pressed={active}
                 onClick={() => switchView(tab.id)}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control px-2.5 py-1 font-medium transition-colors ${
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-control px-2.5 py-1 font-medium transition-colors",
                   active
                     ? "bg-card text-foreground shadow-xs ring-1 ring-border"
-                    : "text-text-secondary hover:bg-muted hover:text-foreground"
-                }`}
+                    : "text-text-secondary hover:bg-muted hover:text-foreground",
+                )}
               >
                 <span>{tab.label}</span>
                 <span className="rounded-sm bg-muted px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
@@ -496,45 +715,53 @@ export function KlaarinProjectDirectoryCard({
         role="region"
         aria-label="Klaarin project directory"
         aria-busy={query.isFetching || mutation.isPending}
-        className="overflow-auto rounded-panel border border-border"
+        className="overflow-x-auto rounded-panel border border-border"
       >
-        <table className="w-full min-w-[54rem] border-collapse text-left text-xs">
+        <table className="w-full min-w-[48rem] border-collapse text-left text-xs">
           <thead className="border-b border-border bg-muted/60 text-text-secondary">
             <tr>
-              <th scope="col" className="px-3 py-2 font-medium">Klaarin Project</th>
-              <th scope="col" className="px-3 py-2 font-medium">Linked FynFlow Project</th>
-              <th scope="col" className="px-3 py-2 font-medium">External Status</th>
-              <th scope="col" className="px-3 py-2 font-medium">Data Source</th>
-              <th scope="col" className="px-3 py-2 font-medium">Mapping Status</th>
-              <th scope="col" className="px-3 py-2 font-medium">Last Synchronized</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Actions</th>
+              <th scope="col" className="min-w-[14rem] max-w-[20rem] px-3 py-2 font-medium">Klaarin Project</th>
+              <th scope="col" className="min-w-[12rem] max-w-[18rem] px-3 py-2 font-medium">FynFlow Project</th>
+              <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">Status</th>
+              <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">Source</th>
+              <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">Mapping</th>
+              <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">Last Sync</th>
+              <th scope="col" className="w-[1%] whitespace-nowrap px-3 py-2 text-right font-medium">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {pagedItems.map((item) => {
               const badge = mappingBadge(item.mappingStatus);
+              const linkedLabel = item.linkedProject
+                ? formatConciseProjectLabel(item.linkedProject.projectName, item.linkedProject.projectCode)
+                : null;
               return (
                 <tr key={item.externalProjectId} className="hover:bg-muted/30">
-                  <td className="px-3 py-2 align-top">
-                    <div className="flex items-start gap-2">
-                      <div className="min-w-0">
-                        <div className="font-medium text-foreground">{item.name}</div>
-                        <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                          #{item.externalProjectId}
-                          {item.startDate ? ` · Start ${item.startDate}` : ""}
-                          {item.deadline ? ` · Due ${item.deadline}` : ""}
-                        </div>
-                      </div>
+                  <td className="max-w-[20rem] px-3 py-2 align-middle">
+                    <div className="truncate font-medium text-foreground" title={item.name}>
+                      {item.name}
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] text-muted-foreground tabular-nums">
+                      #{item.externalProjectId}
+                      {item.startDate ? ` · Start ${item.startDate}` : ""}
+                      {item.deadline ? ` · Due ${item.deadline}` : ""}
                     </div>
                   </td>
-                  <td className="px-3 py-2.5 align-top">
-                    {item.linkedProject ? (
+
+                  <td className="max-w-[18rem] px-3 py-2 align-middle">
+                    {item.linkedProject && linkedLabel ? (
                       <div>
-                        <div className="font-medium text-foreground">
-                          {item.linkedProject.projectName}{" "}
-                          <span className="font-mono text-[11px] text-muted-foreground">({item.linkedProject.projectCode})</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-medium text-foreground" title={item.linkedProject.projectName}>
+                            {linkedLabel.title}
+                          </span>
+                          {linkedLabel.codeBadge ? (
+                            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                              ({linkedLabel.codeBadge})
+                            </span>
+                          ) : null}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                        <div className="mt-0.5 truncate text-[11px] text-muted-foreground tabular-nums">
                           {item.linkedProject.syncedTaskCount} tasks cached
                           {!item.linkedProject.inMasterTimeline ? " · Hidden from Timeline" : ""}
                           {item.linkedProject.isArchived ? " · Local Archived" : ""}
@@ -542,10 +769,10 @@ export function KlaarinProjectDirectoryCard({
                       </div>
                     ) : item.suggestedMatch ? (
                       <div>
-                        <div className="font-medium text-foreground">
+                        <div className="truncate font-medium text-foreground" title={item.suggestedMatch.projectName}>
                           Suggestion: {item.suggestedMatch.projectName}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-muted-foreground">
+                        <div className="mt-0.5 truncate text-[11px] text-muted-foreground" title={item.suggestedMatch.reason}>
                           {item.suggestedMatch.reason}
                         </div>
                       </div>
@@ -553,109 +780,180 @@ export function KlaarinProjectDirectoryCard({
                       <span className="text-muted-foreground">—</span>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 align-top">
+
+                  <td className="whitespace-nowrap px-3 py-2 align-middle">
                     <Badge variant={externalStatusVariant(item.status, item.isUnavailable)}>
                       {item.isUnavailable ? "Unavailable" : item.status ?? "Unknown"}
                     </Badge>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 align-top">
+
+                  <td className="whitespace-nowrap px-3 py-2 align-middle">
                     {item.linkedProject ? (
                       <Badge variant="neutral">{item.linkedProject.sourceClassification}</Badge>
                     ) : (
                       <span className="text-muted-foreground">External only</span>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 align-top">
+
+                  <td className="whitespace-nowrap px-3 py-2 align-middle">
                     <Badge variant={badge.variant}>{badge.label}</Badge>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 align-top text-muted-foreground tabular-nums">
+
+                  <td className="whitespace-nowrap px-3 py-2 align-middle text-muted-foreground tabular-nums">
                     {timestamp(item.lastSyncedAt)}
                   </td>
-                  <td className="px-3 py-2 text-right align-top">
-                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+
+                  <td className="whitespace-nowrap px-3 py-2 text-right align-middle">
+                    <div className="inline-flex items-center justify-end gap-1.5">
                       {item.linkedProject ? (
                         <>
                           <Button
-                            size="xs"
+                            size="sm"
                             variant="outline"
+                            className="h-8 whitespace-nowrap px-2.5 text-xs"
                             disabled={mutation.isPending}
-                            onClick={() => openRemapModal(item)}
+                            onClick={() => openLinkOrManageModal(item)}
                           >
-                            <Link2 className="size-3" aria-hidden="true" />
-                            <span>Change mapping</span>
+                            <Link2 className="size-3.5" aria-hidden="true" />
+                            <span>Manage Mapping</span>
                           </Button>
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            disabled={mutation.isPending}
-                            className="text-destructive hover:bg-primary-subtle"
-                            onClick={() => setModal({ kind: "unlink", item })}
-                          >
-                            <Unlink2 className="size-3" aria-hidden="true" />
-                            <span>Unlink</span>
-                          </Button>
+                          <DropdownMenu>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    className="h-8 w-8"
+                                    aria-label={`More actions for ${item.name}`}
+                                    disabled={mutation.isPending}
+                                  >
+                                    <MoreHorizontal className="size-4" aria-hidden="true" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                              </TooltipTrigger>
+                              <TooltipContent side="top">More actions</TooltipContent>
+                            </Tooltip>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onSelect={() => openLinkOrManageModal(item)}>
+                                <ArrowLeftRight className="mr-2 size-3.5 text-muted-foreground" aria-hidden="true" />
+                                Change Mapping
+                              </DropdownMenuItem>
+                              {item.url ? (
+                                <DropdownMenuItem asChild>
+                                  <a href={item.url} target="_blank" rel="noreferrer">
+                                    <ExternalLink className="mr-2 size-3.5 text-muted-foreground" aria-hidden="true" />
+                                    Open in Klaarin
+                                  </a>
+                                </DropdownMenuItem>
+                              ) : null}
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                className="text-destructive focus:text-destructive"
+                                onSelect={() => {
+                                  setModalError(null);
+                                  setModal({ kind: "unlink", item });
+                                }}
+                              >
+                                <Unlink2 className="mr-2 size-3.5" aria-hidden="true" />
+                                Unlink Project
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </>
                       ) : item.isIgnored ? (
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          disabled={mutation.isPending}
-                          onClick={() => setModal({ kind: "ignore", item, targetIgnored: false })}
-                        >
-                          Restore
-                        </Button>
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 whitespace-nowrap px-2.5 text-xs"
+                            disabled={mutation.isPending}
+                            onClick={() => {
+                              setModalError(null);
+                              setModal({ kind: "ignore", item, targetIgnored: false });
+                            }}
+                          >
+                            <RotateCcw className="size-3.5" aria-hidden="true" />
+                            <span>Restore</span>
+                          </Button>
+                          {item.url ? (
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  aria-label={`Open ${item.name} in Klaarin`}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-control border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                >
+                                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                                </a>
+                              </TooltipTrigger>
+                              <TooltipContent side="top">Open in Klaarin</TooltipContent>
+                            </Tooltip>
+                          ) : null}
+                        </>
                       ) : (
                         <>
-                          {item.suggestedMatch ? (
-                            <Button
-                              size="xs"
-                              variant="default"
-                              disabled={mutation.isPending}
-                              onClick={() => openLinkModal(item, item.suggestedMatch?.projectId ?? "")}
-                            >
-                              Review match
-                            </Button>
-                          ) : null}
                           <Button
-                            size="xs"
-                            variant="outline"
+                            size="sm"
+                            variant={item.suggestedMatch ? "default" : "outline"}
+                            className="h-8 whitespace-nowrap px-2.5 text-xs"
                             disabled={mutation.isPending}
-                            onClick={() => openLinkModal(item)}
+                            onClick={() => openLinkOrManageModal(item, item.suggestedMatch?.projectId ?? "")}
                           >
-                            <Link2 className="size-3" aria-hidden="true" />
-                            <span>Link existing</span>
+                            <Link2 className="size-3.5" aria-hidden="true" />
+                            <span>Link Project</span>
                           </Button>
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            disabled={mutation.isPending || item.isUnavailable}
-                            onClick={() => openRegisterModal(item)}
-                          >
-                            <Plus className="size-3" aria-hidden="true" />
-                            <span>Register new</span>
-                          </Button>
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            aria-label={`Ignore ${item.name}`}
-                            disabled={mutation.isPending}
-                            onClick={() => setModal({ kind: "ignore", item, targetIgnored: true })}
-                          >
-                            <EyeOff className="size-3.5" aria-hidden="true" />
-                          </Button>
+                          <DropdownMenu>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    className="h-8 w-8"
+                                    aria-label={`More actions for ${item.name}`}
+                                    disabled={mutation.isPending}
+                                  >
+                                    <MoreHorizontal className="size-4" aria-hidden="true" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                              </TooltipTrigger>
+                              <TooltipContent side="top">More actions</TooltipContent>
+                            </Tooltip>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                disabled={item.isUnavailable}
+                                onSelect={() => openRegisterModal(item)}
+                              >
+                                <Plus className="mr-2 size-3.5 text-muted-foreground" aria-hidden="true" />
+                                Register New Project
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  setModalError(null);
+                                  setModal({ kind: "ignore", item, targetIgnored: true });
+                                }}
+                              >
+                                <EyeOff className="mr-2 size-3.5 text-muted-foreground" aria-hidden="true" />
+                                Ignore Project
+                              </DropdownMenuItem>
+                              {item.url ? (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem asChild>
+                                    <a href={item.url} target="_blank" rel="noreferrer">
+                                      <ExternalLink className="mr-2 size-3.5 text-muted-foreground" aria-hidden="true" />
+                                      Open in Klaarin
+                                    </a>
+                                  </DropdownMenuItem>
+                                </>
+                              ) : null}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </>
                       )}
-                      {item.url ? (
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={`Open ${item.name} in Klaarin`}
-                          className="inline-flex h-7 items-center gap-1 rounded-control border border-border px-2 text-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                        >
-                          <ExternalLink className="size-3" aria-hidden="true" />
-                        </a>
-                      ) : null}
                     </div>
                   </td>
                 </tr>
@@ -701,6 +999,7 @@ export function KlaarinProjectDirectoryCard({
             <Button
               size="sm"
               variant="outline"
+              className="h-8"
               disabled={safePage <= 1}
               onClick={() => setPage(safePage - 1)}
             >
@@ -709,6 +1008,7 @@ export function KlaarinProjectDirectoryCard({
             <Button
               size="sm"
               variant="outline"
+              className="h-8"
               disabled={safePage >= totalPages}
               onClick={() => setPage(safePage + 1)}
             >
@@ -723,16 +1023,26 @@ export function KlaarinProjectDirectoryCard({
           <summary className="cursor-pointer font-medium">Project directory sync history</summary>
           <ul className="mt-2 divide-y divide-border">
             {data.history.map((run) => (
-              <li key={run.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-muted-foreground tabular-nums">
+              <li
+                key={run.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-muted-foreground tabular-nums"
+              >
                 <div className="flex items-center gap-2">
-                  <Badge variant={run.status === "succeeded" ? "success" : run.status === "failed" ? "error" : "info"}>
+                  <Badge
+                    variant={
+                      run.status === "succeeded" ? "success" : run.status === "failed" ? "error" : "info"
+                    }
+                  >
                     {run.status}
                   </Badge>
                   <span>{timestamp(run.started_at)}</span>
                 </div>
                 <span>
-                  {run.retrieved} retrieved · {run.inserted} new · {run.updated} updated · {run.marked_unavailable} unavailable
-                  {run.error ? ` · ${klaarinErrorMessage[run.error as keyof typeof klaarinErrorMessage] ?? run.error}` : ""}
+                  {run.retrieved} retrieved · {run.inserted} new · {run.updated} updated ·{" "}
+                  {run.marked_unavailable} unavailable
+                  {run.error
+                    ? ` · ${klaarinErrorMessage[run.error as keyof typeof klaarinErrorMessage] ?? run.error}`
+                    : ""}
                 </span>
               </li>
             ))}
@@ -740,120 +1050,141 @@ export function KlaarinProjectDirectoryCard({
         </details>
       ) : null}
 
-      {/* Confirmation Dialogs */}
-      <Dialog open={modal !== null} onOpenChange={(open) => !open && setModal(null)}>
-        <DialogContent className="max-w-md">
-          {modal?.kind === "link" ? (
+      {/* Mapping & Action Dialogs */}
+      <Dialog
+        open={modal !== null}
+        onOpenChange={(open) => {
+          if (!open && !mutation.isPending) {
+            setModalError(null);
+            setModal(null);
+          }
+        }}
+      >
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-[520px] rounded-[12px]">
+          {modal?.kind === "link" && linkClassification ? (
             <>
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <FolderGit2 className="size-4 text-primary" aria-hidden="true" />
-                  <span>Confirm Klaarin Project Mapping</span>
+                  <span>{modal.item.linkedProject ? "Manage Klaarin Mapping" : "Link Klaarin Project"}</span>
                 </DialogTitle>
                 <DialogDescription>
-                  Link Klaarin project <strong>{modal.item.name}</strong> (#{modal.item.externalProjectId}) to a FynFlow workspace project.
+                  Connect an external Klaarin project to its corresponding FynFlow workspace project.
                 </DialogDescription>
               </DialogHeader>
-              <div className="space-y-3 py-1 text-xs">
-                {modal.item.suggestedMatch?.ambiguousCandidates.length ? (
-                  <SectionMessage tone="warning">
-                    Multiple FynFlow projects matched by alias/name similarity ({modal.item.suggestedMatch.ambiguousCandidates.map((c) => c.projectName).join(", ")}). Confirm the intended target below.
+
+              <div className="space-y-3.5 py-1 text-xs">
+                {modalError ? (
+                  <SectionMessage tone="warning" role="alert">
+                    {modalError}
                   </SectionMessage>
                 ) : null}
-                <label className={fieldLabel}>
-                  FynFlow Workspace Project
-                  <NativeSelect
-                    value={targetProjectId}
-                    onChange={(e) => setTargetProjectId(e.target.value)}
-                    aria-label="Target FynFlow project"
-                  >
-                    <option value="">Choose a FynFlow project...</option>
-                    {unlinkedLocalProjects.map((p) => (
-                      <option key={p.projectId} value={p.projectId}>
-                        {p.projectName} ({p.projectCode}) · {p.sourceClassification}
-                      </option>
-                    ))}
-                    {activeLocalProjects.some((p) => p.mappingStatus !== "unmapped") ? (
-                      <optgroup label="Already mapped (will replace previous Klaarin link)">
-                        {activeLocalProjects
-                          .filter((p) => p.mappingStatus !== "unmapped")
-                          .map((p) => (
-                            <option key={p.projectId} value={p.projectId}>
-                              {p.projectName} (currently → {p.externalProjectName})
-                            </option>
-                          ))}
-                      </optgroup>
+
+                {/* External Project Summary */}
+                <div className="rounded-md border border-border bg-muted/30 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      External Klaarin Project
+                    </span>
+                    <Badge variant={externalStatusVariant(modal.item.status, modal.item.isUnavailable)}>
+                      {modal.item.isUnavailable ? "Unavailable" : modal.item.status ?? "Unknown"}
+                    </Badge>
+                  </div>
+                  <div className="mt-1 break-words text-sm font-semibold text-foreground">
+                    {modal.item.name}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground tabular-nums">
+                    <span>ID #{modal.item.externalProjectId}</span>
+                    {modal.item.linkedProject ? (
+                      <span>
+                        · Current link: <strong className="text-foreground">{modal.item.linkedProject.projectName}</strong>
+                      </span>
                     ) : null}
-                  </NativeSelect>
-                </label>
-                {selectedLinkTarget && selectedLinkTarget.externalProjectId !== null ? (
+                  </div>
+                </div>
+
+                {/* Relationship Indicator */}
+                <div className="flex items-center justify-center gap-2 text-[11px] text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                  <ArrowLeftRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>Maps to FynFlow Project</span>
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                </div>
+
+                {modal.item.suggestedMatch?.ambiguousCandidates.length ? (
                   <SectionMessage tone="warning">
-                    <strong>Remap Impact:</strong> {selectedLinkTarget.projectName} is currently mapped to{" "}
-                    <strong>{selectedLinkTarget.externalProjectName}</strong> (#{selectedLinkTarget.externalProjectId}). Replacing it clears{" "}
-                    {selectedLinkTarget.syncedTaskCount} cached Klaarin task(s) from that old link while preserving all Master Timeline and Excel entries.
+                    Multiple FynFlow projects matched by alias/name similarity (
+                    {modal.item.suggestedMatch.ambiguousCandidates.map((c) => c.projectName).join(", ")}). Confirm the
+                    intended destination below.
+                  </SectionMessage>
+                ) : null}
+
+                {/* Searchable FynFlow Workspace Project Selector */}
+                <div className={fieldLabel}>
+                  <span>FynFlow Workspace Project</span>
+                  <SearchableProjectSelector
+                    projects={activeLocalProjects}
+                    value={targetProjectId}
+                    currentExternalProjectId={modal.item.externalProjectId}
+                    onChange={(nextId) => {
+                      setModalError(null);
+                      setTargetProjectId(nextId);
+                    }}
+                  />
+                </div>
+
+                {/* Idempotent / Impact Notice */}
+                {linkClassification.kind === "identical" && selectedLinkTarget ? (
+                  <div className="rounded-md border border-border bg-muted/25 px-3 py-2.5 text-xs text-muted-foreground">
+                    <span className="font-semibold text-foreground">Already Linked · No Changes:</span>{" "}
+                    <strong>{selectedLinkTarget.projectName}</strong> is already mapped to{" "}
+                    <strong>{modal.item.name}</strong> (#{modal.item.externalProjectId}). Cached tasks and Master
+                    Timeline records remain untouched.
+                  </div>
+                ) : linkClassification.kind === "replace_target" && selectedLinkTarget ? (
+                  <SectionMessage tone="warning">
+                    <strong>Remap Impact:</strong> <strong>{selectedLinkTarget.projectName}</strong> is currently linked
+                    to <strong>{linkClassification.replacedExternalProjectName ?? `#${linkClassification.replacedExternalProjectId}`}</strong>{" "}
+                    (#{linkClassification.replacedExternalProjectId}). Replacing it with{" "}
+                    <strong>{modal.item.name}</strong> (#{modal.item.externalProjectId}) clears{" "}
+                    {linkClassification.replacedTaskCount} cached Klaarin task(s) from that previous link while
+                    preserving all Master Timeline and Excel entries.
+                  </SectionMessage>
+                ) : linkClassification.kind === "remap_external" && selectedLinkTarget ? (
+                  <SectionMessage tone="warning">
+                    <strong>Remap Impact:</strong> <strong>{modal.item.name}</strong> (#{modal.item.externalProjectId}
+                    ) is currently linked to <strong>{linkClassification.currentLocalProjectName}</strong>. Switching to{" "}
+                    <strong>{selectedLinkTarget.projectName}</strong> clears {linkClassification.currentLocalTaskCount}{" "}
+                    cached Klaarin task(s) from the old link while preserving all Master Timeline and Excel records.
                   </SectionMessage>
                 ) : (
                   <p className="text-muted-foreground">
-                    Approved mapping enables read-only task sync and operational dashboard attribution without changing Master Timeline history.
+                    Approving this link enables read-only Klaarin task synchronization and operational dashboard
+                    attribution while keeping Master Timeline history intact.
                   </p>
                 )}
               </div>
-              <DialogFooter>
-                <Button variant="outline" size="sm" onClick={() => setModal(null)}>Cancel</Button>
-                <Button
-                  variant="default"
-                  size="sm"
-                  disabled={!targetProjectId || mutation.isPending}
-                  loading={mutation.isPending}
-                  onClick={() => void confirmModal()}
-                >
-                  Approve Mapping
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
 
-          {modal?.kind === "remap" && modal.item.linkedProject ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>Change Klaarin Project Mapping</DialogTitle>
-                <DialogDescription>
-                  Update which FynFlow project receives synchronized operational data from <strong>{modal.item.name}</strong> (#{modal.item.externalProjectId}).
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-3 py-1 text-xs">
-                <div className="rounded-control border border-border bg-muted/40 p-3 space-y-1">
-                  <div>Current link: <strong>{modal.item.linkedProject.projectName}</strong> ↔ <strong>{modal.item.name}</strong></div>
-                  <div className="text-muted-foreground">
-                    Affected synchronized cache: {modal.item.linkedProject.syncedTaskCount} Klaarin task record(s)
-                  </div>
-                </div>
-                <label className={fieldLabel}>
-                  Replacement FynFlow Project
-                  <NativeSelect value={targetProjectId} onChange={(e) => setTargetProjectId(e.target.value)}>
-                    {activeLocalProjects.map((p) => (
-                      <option key={p.projectId} value={p.projectId}>
-                        {p.projectName} ({p.projectCode})
-                        {p.projectId === modal.item.linkedProject?.projectId ? " (Current)" : ""}
-                        {p.externalProjectId && p.projectId !== modal.item.linkedProject?.projectId ? ` — currently ${p.externalProjectName}` : ""}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </label>
-                <SectionMessage tone="warning">
-                  Reassigning removes cached Klaarin tasks from {modal.item.linkedProject.projectName} so old task records cannot mix with another project. Master Timeline, Excel historical rows, and manual overrides are never deleted.
-                </SectionMessage>
-              </div>
               <DialogFooter>
-                <Button variant="outline" size="sm" onClick={() => setModal(null)}>Cancel</Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={mutation.isPending}
+                  onClick={() => {
+                    setModalError(null);
+                    setModal(null);
+                  }}
+                >
+                  Cancel
+                </Button>
                 <Button
                   variant="default"
                   size="sm"
-                  disabled={!targetProjectId || targetProjectId === modal.item.linkedProject.projectId || mutation.isPending}
+                  disabled={!targetProjectId || linkClassification.isNoOp || mutation.isPending}
                   loading={mutation.isPending}
                   onClick={() => void confirmModal()}
                 >
-                  Confirm Change
+                  {linkClassification.kind === "identical" ? "Already Linked" : "Confirm Mapping"}
                 </Button>
               </DialogFooter>
             </>
@@ -864,10 +1195,12 @@ export function KlaarinProjectDirectoryCard({
               <DialogHeader>
                 <DialogTitle>Register New FynFlow Project</DialogTitle>
                 <DialogDescription>
-                  Create a new workspace project for <strong>{modal.item.name}</strong> (#{modal.item.externalProjectId}) with source <strong>Klaarin</strong>.
+                  Create a new workspace project for <strong>{modal.item.name}</strong> (#{modal.item.externalProjectId}
+                  ) with source <strong>Klaarin</strong>.
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-3 py-1 text-xs">
+                {modalError ? <SectionMessage tone="warning" role="alert">{modalError}</SectionMessage> : null}
                 <label className={fieldLabel}>
                   Project Name
                   <Input
@@ -896,13 +1229,21 @@ export function KlaarinProjectDirectoryCard({
                   <span>
                     <span className="font-medium text-foreground">Show in Master Timeline immediately</span>
                     <span className="block text-[11px] text-muted-foreground">
-                      Unchecked by default: the project appears in Workspace Settings, Task Sync, and Operational Reporting without adding fabricated Master Timeline rows.
+                      Unchecked by default: the project appears in Workspace Settings, Task Sync, and Operational
+                      Reporting without adding fabricated Master Timeline rows.
                     </span>
                   </span>
                 </label>
               </div>
               <DialogFooter>
-                <Button variant="outline" size="sm" onClick={() => setModal(null)}>Cancel</Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={mutation.isPending}
+                  onClick={() => setModal(null)}
+                >
+                  Cancel
+                </Button>
                 <Button
                   variant="default"
                   size="sm"
@@ -921,19 +1262,31 @@ export function KlaarinProjectDirectoryCard({
               <DialogHeader>
                 <DialogTitle>Unlink Klaarin Project</DialogTitle>
                 <DialogDescription>
-                  Detach <strong>{modal.item.linkedProject.projectName}</strong> from Klaarin project <strong>{modal.item.name}</strong> (#{modal.item.externalProjectId})?
+                  Detach <strong>{modal.item.linkedProject.projectName}</strong> from Klaarin project{" "}
+                  <strong>{modal.item.name}</strong> (#{modal.item.externalProjectId})?
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-2 py-1 text-xs">
+                {modalError ? <SectionMessage tone="warning" role="alert">{modalError}</SectionMessage> : null}
                 <SectionMessage tone="warning">
-                  <strong>Impact Summary:</strong> Unlinking clears {modal.item.linkedProject.syncedTaskCount} cached Klaarin task(s) from this mapping and detaches future task attribution for {modal.item.linkedProject.projectName}.
+                  <strong>Impact Summary:</strong> Unlinking clears {modal.item.linkedProject.syncedTaskCount} cached
+                  Klaarin task(s) from this mapping and detaches future task attribution for{" "}
+                  {modal.item.linkedProject.projectName}.
                 </SectionMessage>
                 <p className="text-muted-foreground">
-                  Protected Master Timeline rows, Excel imported cells, historical notes, manual overrides, and raw time logs are preserved untouched.
+                  Protected Master Timeline rows, Excel imported cells, historical notes, manual overrides, and raw time
+                  logs are preserved untouched.
                 </p>
               </div>
               <DialogFooter>
-                <Button variant="outline" size="sm" onClick={() => setModal(null)}>Cancel</Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={mutation.isPending}
+                  onClick={() => setModal(null)}
+                >
+                  Cancel
+                </Button>
                 <Button
                   variant="destructive"
                   size="sm"
@@ -949,18 +1302,29 @@ export function KlaarinProjectDirectoryCard({
           {modal?.kind === "ignore" ? (
             <>
               <DialogHeader>
-                <DialogTitle>{modal.targetIgnored ? "Ignore External Project" : "Restore External Project"}</DialogTitle>
+                <DialogTitle>
+                  {modal.targetIgnored ? "Ignore External Project" : "Restore External Project"}
+                </DialogTitle>
                 <DialogDescription>
                   {modal.targetIgnored
                     ? `Mark "${modal.item.name}" (#${modal.item.externalProjectId}) as ignored so it does not appear as an unmapped action item.`
                     : `Restore "${modal.item.name}" (#${modal.item.externalProjectId}) so it participates in project matching again.`}
                 </DialogDescription>
               </DialogHeader>
+              {modalError ? <SectionMessage tone="warning" role="alert">{modalError}</SectionMessage> : null}
               <p className="text-xs text-muted-foreground">
-                This preference is persisted across manual and automatic daily synchronizations and never modifies FynFlow projects or timelines.
+                This preference is persisted across manual and automatic daily synchronizations and never modifies FynFlow
+                projects or timelines.
               </p>
               <DialogFooter>
-                <Button variant="outline" size="sm" onClick={() => setModal(null)}>Cancel</Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={mutation.isPending}
+                  onClick={() => setModal(null)}
+                >
+                  Cancel
+                </Button>
                 <Button
                   variant="default"
                   size="sm"
@@ -974,6 +1338,26 @@ export function KlaarinProjectDirectoryCard({
           ) : null}
         </DialogContent>
       </Dialog>
-    </section>
+
+      {/* Compact Toast Notification */}
+      {toast ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-[10px] border border-border bg-surface px-3.5 py-2.5 text-xs font-medium text-foreground shadow-overlay"
+        >
+          <span>{toast}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setToast(null)}
+            className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+      </section>
+    </TooltipProvider>
   );
 }

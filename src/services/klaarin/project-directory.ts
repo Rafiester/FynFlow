@@ -324,6 +324,25 @@ export async function linkKlaarinProject(params: {
   if (extErr) throw new KlaarinFailure("task_storage");
   if (!ext) throw new KlaarinFailure("task_mapping");
 
+  // Idempotency guard: if the exact (project_id, external_project_id) mapping is already approved,
+  // return without modifying links or clearing cached tasks.
+  const { data: existingExact, error: existingErr } = await db
+    .from(linksTable)
+    .select("project_id,external_project_id")
+    .eq("workspace_id", workspaceId)
+    .eq("project_id", params.projectId)
+    .eq("external_project_id", ext.external_project_id)
+    .maybeSingle();
+
+  if (existingErr) throw new KlaarinFailure("task_storage");
+  if (
+    existingExact &&
+    existingExact.project_id === params.projectId &&
+    existingExact.external_project_id === ext.external_project_id
+  ) {
+    return;
+  }
+
   const { error } = await db.rpc("approve_klaarin_project_link", {
     p_workspace: workspaceId,
     p_project_id: params.projectId,
