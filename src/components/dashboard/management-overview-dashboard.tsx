@@ -34,6 +34,23 @@ const ProjectDetailDrawer = dynamic(
 );
 
 type ProjectSortKey = "health" | "name" | "completion" | "overdue" | "actualHours";
+export type DashboardProjectScope = "mapped" | "fynflow" | "all";
+
+function diagnosticHref(category: string, fallbackHref?: string): string {
+  switch (category) {
+    case "no_approved_mappings":
+      return "/integration?tab=projects";
+    case "no_team_selected":
+    case "migration_missing":
+      return "/integration?tab=workload";
+    case "sync_required":
+      return "/integration?tab=tasks";
+    case "missing_oauth_scopes":
+      return "/integration?tab=overview";
+    default:
+      return fallbackHref || "/integration";
+  }
+}
 
 function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const dt = new Date(`${isoDate}T00:00:00Z`);
@@ -71,7 +88,11 @@ function freshnessBadge(state: ManagementOverviewResponse["freshness"]["overallS
   }
 }
 
-export function ManagementOverviewDashboard() {
+export function ManagementOverviewDashboard({
+  initialProjectScope = "mapped",
+}: {
+  initialProjectScope?: DashboardProjectScope;
+} = {}) {
   const queryClient = useQueryClient();
   const { effectiveRole } = useAuthSession();
   const isAdmin = effectiveRole === "administrator";
@@ -86,6 +107,7 @@ export function ManagementOverviewDashboard() {
     return day <= 7 ? 1 : day <= 14 ? 2 : day <= 21 ? 3 : 4;
   });
   const [teamId, setTeamId] = useState<string>("");
+  const [projectScope, setProjectScope] = useState<DashboardProjectScope>(initialProjectScope);
   const [projectFilter, setProjectFilter] = useState<string>("all");
   const [assigneeId, setAssigneeId] = useState<string>("");
   const [upcomingDays, setUpcomingDays] = useState<number>(7);
@@ -193,9 +215,33 @@ export function ManagementOverviewDashboard() {
     }
   }
 
-  const projectStatuses = useMemo(
-    () => [...new Set((data?.projects ?? []).map((p) => p.nativeProjectStatus))].sort(),
+  const scopedProjectOptions = useMemo(() => {
+    const opts = data?.options.projects ?? [];
+    if (projectScope === "mapped") return opts.filter((p) => p.isMapped);
+    if (projectScope === "fynflow") return opts.filter((p) => p.isMapped || p.key.startsWith("local:"));
+    return opts;
+  }, [data?.options.projects, projectScope]);
+
+  const mappedProjectsTotal = useMemo(
+    () => (data?.projects ?? []).filter((p) => p.isMapped).length,
     [data?.projects],
+  );
+
+  const fynflowProjectsTotal = useMemo(
+    () => (data?.projects ?? []).filter((p) => p.isMapped || p.projectId !== null).length,
+    [data?.projects],
+  );
+
+  const scopedProjects = useMemo(() => {
+    const list = data?.projects ?? [];
+    if (projectScope === "mapped") return list.filter((p) => p.isMapped);
+    if (projectScope === "fynflow") return list.filter((p) => p.isMapped || p.projectId !== null);
+    return list;
+  }, [data?.projects, projectScope]);
+
+  const projectStatuses = useMemo(
+    () => [...new Set(scopedProjects.map((p) => p.nativeProjectStatus))].sort(),
+    [scopedProjects],
   );
 
   const filteredProjects = useMemo(() => {
@@ -203,7 +249,7 @@ export function ManagementOverviewDashboard() {
     const healthRank: Record<ProjectHealthStatus, number> = {
       "At Risk": 0, "Needs Attention": 1, "On Track": 2, "On Hold": 3, "Completed": 4, "Data Unavailable": 5,
     };
-    return [...(data?.projects ?? [])]
+    return [...scopedProjects]
       .filter((p) => (healthFilter === "all" ? true : p.health === healthFilter))
       .filter((p) => (statusFilter === "all" ? true : p.nativeProjectStatus === statusFilter))
       .filter((p) => !q || p.projectName.toLowerCase().includes(q) || p.projectCode.toLowerCase().includes(q) || (p.externalProjectName ?? "").toLowerCase().includes(q))
@@ -229,7 +275,13 @@ export function ManagementOverviewDashboard() {
         }
         return sortAsc ? cmp : -cmp;
       });
-  }, [data?.projects, healthFilter, statusFilter, search, sortKey, sortAsc]);
+  }, [scopedProjects, healthFilter, statusFilter, search, sortKey, sortAsc]);
+
+  const consolidatedDiagnostics = data?.diagnostics ?? [];
+  const consolidatedNotes = data?.freshness.coverageNotes ?? [];
+  const primaryDiagnostic = consolidatedDiagnostics[0] ?? null;
+  const secondaryNotesCount = Math.max(0, consolidatedDiagnostics.length - (primaryDiagnostic ? 1 : 0)) +
+    consolidatedNotes.length - (!primaryDiagnostic && consolidatedNotes.length > 0 ? 1 : 0);
 
   const badge = query.isPending && !data
     ? { label: "Loading Overview…", variant: "info" as const }
@@ -255,9 +307,9 @@ export function ManagementOverviewDashboard() {
                 ? "Could not load overview dataset — retry or check diagnostics below."
                 : (
                   <>
-                    Tasks: {data?.freshness.lastTaskSyncAt ? formatTimestampJakarta(data.freshness.lastTaskSyncAt) : "Not synced"}
+                    Klaarin Tasks synced: {data?.freshness.lastTaskSyncAt ? formatTimestampJakarta(data.freshness.lastTaskSyncAt) : "Not synced"}
                     {" · "}
-                    Time/Workload: {data?.freshness.lastTimeSyncAt ? formatTimestampJakarta(data.freshness.lastTimeSyncAt) : "Not synced"}
+                    Time/Workload synced: {data?.freshness.lastTimeSyncAt ? formatTimestampJakarta(data.freshness.lastTimeSyncAt) : "Not synced"}
                     {" · "}
                     Cutoff: {data?.period.cutoffDate ?? "None"} WIB
                   </>
@@ -270,37 +322,13 @@ export function ManagementOverviewDashboard() {
             Refresh Overview
           </Button>
           {isAdmin ? (
-            <Link href="/integration" className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground">
+            <Link href="/integration?tab=automation" className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground">
               Manage Sync
             </Link>
           ) : null}
         </div>
       </div>
 
-      {data?.freshness.coverageNotes.length ? (
-        <SectionMessage tone="info" role="status">
-          {data.freshness.coverageNotes[0]}
-        </SectionMessage>
-      ) : null}
-      {(data?.diagnostics ?? []).map((diag, idx) => (
-        <SectionMessage
-          key={`${diag.category}-${idx}`}
-          tone={diag.severity === "error" ? "warning" : diag.severity === "warning" ? "warning" : "info"}
-          role="status"
-          className="[&>div:last-child]:flex-1"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>
-              <strong>{diag.title}:</strong> {diag.detail}
-            </span>
-            {diag.actionHref && diag.actionLabel ? (
-              <Link href={diag.actionHref} className="text-xs font-medium underline underline-offset-2 hover:text-foreground">
-                {diag.actionLabel}
-              </Link>
-            ) : null}
-          </div>
-        </SectionMessage>
-      ))}
       {query.error ? (
         <SectionMessage tone="warning" role="status" className="[&>div:last-child]:flex-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -308,6 +336,61 @@ export function ManagementOverviewDashboard() {
             <Button size="sm" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
               Retry
             </Button>
+          </div>
+        </SectionMessage>
+      ) : null}
+
+      {(primaryDiagnostic || consolidatedNotes.length > 0) ? (
+        <SectionMessage
+          tone={primaryDiagnostic?.severity === "error" || primaryDiagnostic?.severity === "warning" ? "warning" : "info"}
+          role="status"
+          className="[&>div:last-child]:flex-1"
+        >
+          <div className="space-y-1.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {primaryDiagnostic ? (
+                  <>
+                    <strong>{primaryDiagnostic.title}:</strong> {primaryDiagnostic.detail}
+                  </>
+                ) : (
+                  consolidatedNotes[0]
+                )}
+              </span>
+              {primaryDiagnostic?.actionLabel ? (
+                <Link
+                  href={diagnosticHref(primaryDiagnostic.category, primaryDiagnostic.actionHref)}
+                  className="shrink-0 font-medium underline underline-offset-2 hover:text-foreground"
+                >
+                  {primaryDiagnostic.actionLabel}
+                </Link>
+              ) : null}
+            </div>
+            {secondaryNotesCount > 0 ? (
+              <details className="text-[11px] text-muted-foreground">
+                <summary className="cursor-pointer font-medium text-foreground">
+                  Additional coverage &amp; sync notes ({secondaryNotesCount})
+                </summary>
+                <ul className="mt-1.5 space-y-1">
+                  {consolidatedDiagnostics.slice(1).map((diag, idx) => (
+                    <li key={`${diag.category}-${idx}`} className="flex flex-wrap items-center justify-between gap-2">
+                      <span><strong>{diag.title}:</strong> {diag.detail}</span>
+                      {diag.actionLabel ? (
+                        <Link
+                          href={diagnosticHref(diag.category, diag.actionHref)}
+                          className="underline underline-offset-2 hover:text-foreground"
+                        >
+                          {diag.actionLabel}
+                        </Link>
+                      ) : null}
+                    </li>
+                  ))}
+                  {(primaryDiagnostic ? consolidatedNotes : consolidatedNotes.slice(1)).map((note, idx) => (
+                    <li key={idx}>{note}</li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
           </div>
         </SectionMessage>
       ) : null}
@@ -365,9 +448,22 @@ export function ManagementOverviewDashboard() {
             ))}
           </NativeSelect>
 
+          <NativeSelect
+            aria-label="Project reporting scope"
+            value={projectScope}
+            onChange={(e) => {
+              setProjectScope(e.target.value as DashboardProjectScope);
+              setProjectFilter("all");
+            }}
+          >
+            <option value="mapped">Scope: Mapped Projects ({mappedProjectsTotal})</option>
+            <option value="fynflow">Scope: FynFlow Projects ({fynflowProjectsTotal})</option>
+            <option value="all">Scope: All Eligible ({data?.projects.length ?? 0})</option>
+          </NativeSelect>
+
           <NativeSelect aria-label="Filter dashboard by project" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
-            <option value="all">All Projects</option>
-            {(data?.options.projects ?? []).map((p) => (
+            <option value="all">All Projects in Scope</option>
+            {scopedProjectOptions.map((p) => (
               <option key={p.key} value={p.key}>{p.label}{p.isMapped ? "" : " (Unmapped)"}</option>
             ))}
           </NativeSelect>
@@ -463,7 +559,7 @@ export function ManagementOverviewDashboard() {
             <div>
               <CardTitle>Project Health Overview ({filteredProjects.length})</CardTitle>
               <p className="text-support text-muted-foreground">
-                Deterministic health status derived from overdue tasks, deadlines, review staleness, explicit blocked status, and sync coverage.
+                Showing {projectScope === "mapped" ? "approved mapped projects" : projectScope === "fynflow" ? "FynFlow workspace projects" : "all eligible projects"}. Team workload KPIs above always preserve workspace-wide utilization.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -589,7 +685,23 @@ export function ManagementOverviewDashboard() {
               ) : filteredProjects.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-3 py-6 text-center text-xs text-muted-foreground">
-                    No matching projects found for this filter.
+                    {projectScope === "mapped" && mappedProjectsTotal === 0 && fynflowProjectsTotal > 0 ? (
+                      <div className="space-y-2">
+                        <p>No approved Klaarin project mappings yet.</p>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <Button size="xs" variant="outline" onClick={() => setProjectScope("fynflow")}>
+                            View FynFlow Projects ({fynflowProjectsTotal})
+                          </Button>
+                          {isAdmin ? (
+                            <Link href="/integration?tab=projects" className="font-medium text-link underline underline-offset-2">
+                              Manage Mappings
+                            </Link>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : (
+                      "No matching projects found for this filter."
+                    )}
                   </td>
                 </tr>
               ) : null}

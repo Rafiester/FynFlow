@@ -10,8 +10,24 @@ vi.mock("@/hooks/use-reporting-store", () => ({
   }),
 }));
 
+const baseConnection = {
+  details: {
+    workspaceId: "w1",
+    workspaceName: "Floothink",
+    accountName: "Rafi",
+    workspaceRole: "admin",
+    tools: ["get_connection_context", "list_projects"] as ("get_connection_context" | "list_projects")[],
+    refreshCapable: true,
+    checkedAt: "2026-12-10T02:00:00Z",
+    responseTimeMs: 120,
+  },
+  expiresAt: "2026-12-10T03:00:00Z",
+  checks: [{ at: "2026-12-10T02:00:00Z", error: null }],
+  error: null,
+};
+
 describe("KlaarinProjectDirectoryCard UI states", () => {
-  it("renders summary metrics, source classifications, suggested matches, and mapping actions cleanly", () => {
+  it("defaults to Mapped Projects view and keeps Suggested, Ignored, and All views cleanly separated", () => {
     const queryClient = new QueryClient();
     const summary = buildKlaarinProjectDirectorySummary({
       workspaceProjects: [
@@ -47,41 +63,79 @@ describe("KlaarinProjectDirectoryCard UI states", () => {
 
     queryClient.setDefaultOptions({ queries: { initialData: summary } });
 
-    const html = renderToStaticMarkup(
+    const defaultHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
-        <KlaarinProjectDirectoryCard
-          accountId="admin-1"
-          connection={{
-            details: {
-              workspaceId: "w1",
-              workspaceName: "Floothink",
-              accountName: "Rafi",
-              workspaceRole: "admin",
-              tools: ["get_connection_context", "list_projects"],
-              refreshCapable: true,
-              checkedAt: "2026-12-10T02:00:00Z",
-              responseTimeMs: 120,
-            },
-            expiresAt: "2026-12-10T03:00:00Z",
-            checks: [{ at: "2026-12-10T02:00:00Z", error: null }],
-            error: null,
-          }}
-        />
+        <KlaarinProjectDirectoryCard accountId="admin-1" connection={baseConnection} />
       </QueryClientProvider>,
     );
 
-    expect(html).toContain("Projects Directory &amp; Mapping");
-    expect(html).toContain("Sync Projects");
-    expect(html).toContain("IntraCopenta");
-    expect(html).toContain("Manual + Klaarin");
-    expect(html).toContain("Hidden from Timeline");
-    expect(html).toContain("Suzuki Web Maintenance");
-    expect(html).toContain("Suggested Match");
-    expect(html).toContain("Review match");
-    expect(html).toContain("Register new");
-    expect(html).toContain("Change mapping");
-    expect(html).toContain("Unlink");
-    expect(html).toContain("New Client Portal");
-    expect(html).toContain("Restore");
+    expect(defaultHtml).toContain("Projects Directory &amp; Mapping");
+    expect(defaultHtml).toContain("Sync Projects");
+    expect(defaultHtml).toContain("Mapped Projects");
+    expect(defaultHtml).toContain("IntraCopenta");
+    expect(defaultHtml).toContain("Manual + Klaarin");
+    expect(defaultHtml).toContain("Hidden from Timeline");
+    expect(defaultHtml).toContain("Change mapping");
+    expect(defaultHtml).toContain("Unlink");
+    expect(defaultHtml).not.toContain("New Client Portal");
+
+    const suggestedHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <KlaarinProjectDirectoryCard accountId="admin-1" connection={baseConnection} initialView="suggested" />
+      </QueryClientProvider>,
+    );
+    expect(suggestedHtml).toContain("Suzuki Web Maintenance");
+    expect(suggestedHtml).toContain("Suggested Match");
+    expect(suggestedHtml).toContain("Review match");
+    expect(suggestedHtml).toContain("Register new");
+
+    const ignoredHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <KlaarinProjectDirectoryCard accountId="admin-1" connection={baseConnection} initialView="ignored" />
+      </QueryClientProvider>,
+    );
+    expect(ignoredHtml).toContain("New Client Portal");
+    expect(ignoredHtml).toContain("Restore");
+  });
+
+  it("paginates directory records with a default page size of 10", () => {
+    const queryClient = new QueryClient();
+    const externalProjects = Array.from({ length: 12 }, (_, idx) => ({
+      workspace_id: "w1",
+      external_project_id: 100 + idx,
+      name: `External Project ${idx + 1}`,
+      status: "in-progress",
+      start_date: null,
+      deadline: null,
+      url: null,
+      external_created_at: null,
+      external_updated_at: null,
+      is_ignored: false,
+      ignored_at: null,
+      is_unavailable: false,
+      unavailable_at: null,
+      last_synced_at: "2026-12-10T02:00:00Z",
+    }));
+
+    const summary = buildKlaarinProjectDirectorySummary({
+      workspaceProjects: [],
+      approvedLinks: [],
+      externalProjects,
+      taskCountsByPair: new Map(),
+      timeEntryCountsByExtProject: new Map(),
+      history: [],
+      lastSyncedAt: "2026-12-10T02:00:00Z",
+    });
+    queryClient.setDefaultOptions({ queries: { initialData: summary } });
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <KlaarinProjectDirectoryCard accountId="admin-1" connection={baseConnection} initialView="all" />
+      </QueryClientProvider>,
+    );
+    expect(html).toContain("Showing 1–10 of 12 matching (12 total)");
+    expect(html).toContain("Page 1 of 2");
+    expect(html).toContain("External Project 10");
+    expect(html).not.toContain("External Project 11");
   });
 });

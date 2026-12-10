@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionMessage } from "@/components/ui/feedback";
-import { DAILY_SYNC_TIME_WIB, formatTimestampJakarta } from "@/lib/utils/date";
+import { formatTimestampJakarta } from "@/lib/utils/date";
 import {
   connectionError, klaarinErrorMessage,
   type KlaarinConnectionSummary, type KlaarinErrorCode, type KlaarinPreviewProject,
@@ -127,42 +127,36 @@ export function KlaarinConnectionCard({ state, canConfigure }: {
             <SectionMessage tone="success" role="status">Klaarin authorization and project access verified.</SectionMessage>
           ) : null}
           {details ? (
-            <dl className="grid gap-2 text-xs sm:grid-cols-2">
-              <div><dt className="text-muted-foreground">Workspace</dt><dd>{details.workspaceName}</dd></div>
-              <div><dt className="text-muted-foreground">Account</dt><dd>{details.accountName ?? "Name unavailable"} · {details.workspaceRole}</dd></div>
-              <div><dt className="text-muted-foreground">Last successful check</dt><dd>{formatTimestampJakarta(details.checkedAt)}</dd></div>
-              <div><dt className="text-muted-foreground">Response time</dt><dd className="tabular-nums">{details.responseTimeMs} ms</dd></div>
-              <div className="sm:col-span-2"><dt className="text-muted-foreground">Available read tools</dt><dd className="font-mono wrap-anywhere">
-                {[
-                  ...details.tools,
-                  ...(details.taskAccess ? ["list_tasks"] : []),
-                  ...(details.archivedTaskAccess ? ["list_archived_tasks"] : []),
-                  ...(details.teamAccess ? ["list_teams", "get_team", "get_dashboard_team_members"] : []),
-                  ...(details.timeAccess ? ["list_time_report_entries", "get_time_report"] : []),
-                  ...(details.workloadAccess ? ["get_dashboard_workload", "get_workload_report"] : []),
-                  ...(details.holidayAccess ? ["list_persisted_public_holidays"] : []),
-                ].join(", ")}
-              </dd></div>
+            <dl className="grid gap-3 border-t border-border/60 pt-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <dt className="text-[11px] text-muted-foreground">Workspace</dt>
+                <dd className="mt-0.5 font-medium text-foreground">{details.workspaceName}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-muted-foreground">Account</dt>
+                <dd className="mt-0.5 font-medium text-foreground">{details.accountName ?? "Name unavailable"} · {details.workspaceRole}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-muted-foreground">Last successful check</dt>
+                <dd className="mt-0.5 font-medium text-foreground tabular-nums">{formatTimestampJakarta(details.checkedAt)}</dd>
+              </div>
               {connection?.expiresAt ? (
-                <div className="sm:col-span-2">
-                  <dt className="text-muted-foreground">{expiresLabel}</dt>
-                  <dd>
+                <div>
+                  <dt className="text-[11px] text-muted-foreground">{expiresLabel}</dt>
+                  <dd className="mt-0.5 font-medium text-foreground tabular-nums">
                     {formatTimestampJakarta(connection.expiresAt)}
-                    <span className="text-muted-foreground">{expiresHint}</span>
+                    <span className="block text-[11px] font-normal text-muted-foreground">{expiresHint.replace(/^ · /, "")}</span>
                   </dd>
                 </div>
               ) : null}
             </dl>
           ) : null}
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" disabled={connecting || unavailable} loading={action.isPending && action.variables === "connect"} onClick={() => action.mutate("connect")}>
               {connection?.expiresAt ? "Reconnect to Klaarin" : "Connect to Klaarin"}
             </Button>
             <Button size="sm" variant="outline" disabled={connecting || unavailable || !connection?.expiresAt || (connection.error === "expired" && !connection.refreshSupported)} loading={action.isPending && action.variables === "test"} onClick={() => action.mutate("test")}>
               Test Connection
-            </Button>
-            <Button size="sm" variant="outline" disabled={connecting || badge.label !== "Connected"} loading={action.isPending && action.variables === "projects"} onClick={() => action.mutate("projects")}>
-              Preview Projects
             </Button>
             {query.isError ? <Button size="sm" variant="outline" onClick={() => void query.refetch()}>Retry</Button> : null}
           </div>
@@ -176,39 +170,73 @@ export function KlaarinConnectionCard({ state, canConfigure }: {
               </div>
             </SectionMessage>
           ) : null}
-          {projects ? (
-            <div tabIndex={0} role="region" aria-label="Klaarin project preview" className="overflow-auto rounded-panel border border-border">
-              <table className="w-full text-left text-xs">
-                <caption className="px-3 py-2 text-left font-medium">Authorized projects ({projects.length})</caption>
-                <thead className="bg-muted text-text-secondary">
-                  <tr>{["External ID", "Project", "Status", "Start date", "Deadline"].map((label) => <th key={label} scope="col" className="px-3 py-2">{label}</th>)}</tr>
-                </thead>
-                <tbody>
-                  {projects.map((project) => (
-                    <tr key={project.id} className="border-t border-border">
-                      <td className="px-3 py-2 font-mono tabular-nums">{project.id}</td>
-                      <th scope="row" className="min-w-36 px-3 py-2 font-medium wrap-anywhere">{project.name}</th>
-                      <td className="px-3 py-2">{project.status ?? "–"}</td>
-                      <td className="px-3 py-2 tabular-nums">{project.startDate?.slice(0, 10) ?? "–"}</td>
-                      <td className="px-3 py-2 tabular-nums">{project.deadline?.slice(0, 10) ?? "–"}</td>
-                    </tr>
-                  ))}
-                  {projects.length === 0 ? <tr><td colSpan={5} className="px-3 py-3">No projects are visible to this account.</td></tr> : null}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-          {connection?.checks.length ? (
-            <details className="text-xs">
-              <summary className="cursor-pointer font-medium">Recent connection checks</summary>
-              <ul className="mt-2 space-y-1 text-muted-foreground">
-                {connection.checks.map((check, index) => <li key={`${check.at}:${index}`}>{formatTimestampJakarta(check.at)} · {checkLabel(check.error)}</li>)}
-              </ul>
+          {(details || connection?.checks.length) ? (
+            <details className="rounded-control border border-border/80 bg-muted/20 px-3 py-2 text-xs">
+              <summary className="cursor-pointer font-medium text-foreground">
+                Technical details, MCP tools &amp; connection checks
+              </summary>
+              <div className="mt-2.5 space-y-2.5 border-t border-border/60 pt-2.5">
+                {details ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-muted-foreground">
+                        MCP ping latency: <span className="font-mono text-foreground tabular-nums">{details.responseTimeMs} ms</span>
+                      </span>
+                      <Button size="xs" variant="outline" disabled={connecting || badge.label !== "Connected"} loading={action.isPending && action.variables === "projects"} onClick={() => action.mutate("projects")}>
+                        Preview Raw Projects
+                      </Button>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-muted-foreground">Verified MCP read tools</div>
+                      <div className="mt-0.5 font-mono text-[11px] text-foreground wrap-anywhere">
+                        {[
+                          ...details.tools,
+                          ...(details.taskAccess ? ["list_tasks"] : []),
+                          ...(details.archivedTaskAccess ? ["list_archived_tasks"] : []),
+                          ...(details.teamAccess ? ["list_teams", "get_team", "get_dashboard_team_members"] : []),
+                          ...(details.timeAccess ? ["list_time_report_entries", "get_time_report"] : []),
+                          ...(details.workloadAccess ? ["get_dashboard_workload", "get_workload_report"] : []),
+                          ...(details.holidayAccess ? ["list_persisted_public_holidays"] : []),
+                        ].join(", ")}
+                      </div>
+                    </div>
+                  </>
+                ) : null}
+                {projects ? (
+                  <div tabIndex={0} role="region" aria-label="Klaarin project preview" className="overflow-auto rounded-panel border border-border bg-card">
+                    <table className="w-full text-left text-xs">
+                      <caption className="px-3 py-2 text-left font-medium">Authorized projects preview ({projects.length})</caption>
+                      <thead className="bg-muted text-text-secondary">
+                        <tr>{["External ID", "Project", "Status", "Start date", "Deadline"].map((label) => <th key={label} scope="col" className="px-3 py-2">{label}</th>)}</tr>
+                      </thead>
+                      <tbody>
+                        {projects.map((project) => (
+                          <tr key={project.id} className="border-t border-border">
+                            <td className="px-3 py-2 font-mono tabular-nums">{project.id}</td>
+                            <th scope="row" className="min-w-36 px-3 py-2 font-medium wrap-anywhere">{project.name}</th>
+                            <td className="px-3 py-2">{project.status ?? "–"}</td>
+                            <td className="px-3 py-2 tabular-nums">{project.startDate?.slice(0, 10) ?? "–"}</td>
+                            <td className="px-3 py-2 tabular-nums">{project.deadline?.slice(0, 10) ?? "–"}</td>
+                          </tr>
+                        ))}
+                        {projects.length === 0 ? <tr><td colSpan={5} className="px-3 py-3">No projects are visible to this account.</td></tr> : null}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+                {connection?.checks.length ? (
+                  <div>
+                    <div className="text-[11px] font-medium text-muted-foreground">Recent connection checks</div>
+                    <ul className="mt-1 space-y-1 text-muted-foreground">
+                      {connection.checks.map((check, index) => <li key={`${check.at}:${index}`}>{formatTimestampJakarta(check.at)} · {checkLabel(check.error)}</li>)}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
             </details>
           ) : null}
         </>
       ) : <SectionMessage>Only FynFlow administrators can authorize, test, or preview this connection.</SectionMessage>}
-      <p className="text-xs text-muted-foreground">Daily synchronization is planned for {DAILY_SYNC_TIME_WIB} WIB.</p>
     </section>
   );
 }

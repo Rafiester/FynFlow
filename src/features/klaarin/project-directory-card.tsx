@@ -60,6 +60,8 @@ function externalStatusVariant(status: string | null, isUnavailable: boolean): "
   return "neutral";
 }
 
+export type ProjectDirectoryView = "mapped" | "suggested" | "all" | "ignored" | "archived";
+
 type ModalState =
   | { kind: "link"; item: KlaarinProjectDirectoryItem; preselectedProjectId: string }
   | { kind: "remap"; item: KlaarinProjectDirectoryItem }
@@ -70,16 +72,24 @@ type ModalState =
 export function KlaarinProjectDirectoryCard({
   accountId,
   connection,
+  initialView = "mapped",
+  initialPageSize = 10,
 }: {
   accountId: string | undefined;
   connection: KlaarinConnectionSummary | undefined;
+  initialView?: ProjectDirectoryView;
+  initialPageSize?: 10 | 25 | 50;
 }) {
   const queryClient = useQueryClient();
   const { reloadWorkspace } = useReportingStore();
   const queryKey = ["klaarin-project-directory", accountId];
 
+  const [view, setView] = useState<ProjectDirectoryView>(initialView);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | ProjectMappingStatus>("all");
+  const [externalStatusFilter, setExternalStatusFilter] = useState<string>("all");
+  const [mappingStatusFilter, setMappingStatusFilter] = useState<"all" | ProjectMappingStatus>("all");
+  const [pageSize, setPageSize] = useState<10 | 25 | 50>(initialPageSize);
+  const [page, setPage] = useState(1);
   const [notice, setNotice] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
   const [modal, setModal] = useState<ModalState | null>(null);
 
@@ -131,19 +141,79 @@ export function KlaarinProjectDirectoryCard({
   });
 
   const data = query.data;
+  const externalStatusOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of data?.items ?? []) {
+      if (item.isUnavailable) set.add("__unavailable__");
+      else if (item.status) set.add(item.status);
+    }
+    return [...set].sort();
+  }, [data?.items]);
+
+  const ambiguousCount = useMemo(
+    () => (data?.items ?? []).filter((item) => item.mappingStatus === "ambiguous").length,
+    [data?.items],
+  );
+
+  const viewItems = useMemo(() => {
+    const raw = data?.items ?? [];
+    switch (view) {
+      case "mapped":
+        return raw.filter((item) => item.mappingStatus === "linked");
+      case "suggested":
+        return raw
+          .filter((item) => item.mappingStatus === "suggested" || item.mappingStatus === "ambiguous")
+          .sort((a, b) =>
+            (a.mappingStatus === "suggested" ? 0 : 1) - (b.mappingStatus === "suggested" ? 0 : 1),
+          );
+      case "ignored":
+        return raw.filter((item) => item.mappingStatus === "ignored");
+      case "archived":
+        return raw.filter((item) => item.mappingStatus === "archived_unavailable");
+      case "all":
+      default:
+        return raw;
+    }
+  }, [data?.items, view]);
+
   const items = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (data?.items ?? []).filter((item) => {
-      if (statusFilter !== "all" && item.mappingStatus !== statusFilter) return false;
+    return viewItems.filter((item) => {
+      if (view === "all" && mappingStatusFilter !== "all" && item.mappingStatus !== mappingStatusFilter) {
+        return false;
+      }
+      if (externalStatusFilter !== "all") {
+        if (externalStatusFilter === "__unavailable__") {
+          if (!item.isUnavailable) return false;
+        } else if (item.isUnavailable || item.status !== externalStatusFilter) {
+          return false;
+        }
+      }
       if (!q) return true;
       return (
         item.name.toLowerCase().includes(q) ||
         String(item.externalProjectId).includes(q) ||
         (item.linkedProject?.projectName.toLowerCase().includes(q) ?? false) ||
+        (item.linkedProject?.projectCode.toLowerCase().includes(q) ?? false) ||
         (item.suggestedMatch?.projectName.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [data?.items, search, statusFilter]);
+  }, [viewItems, view, mappingStatusFilter, externalStatusFilter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedItems = useMemo(
+    () => items.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [items, safePage, pageSize],
+  );
+  const rangeStart = items.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const rangeEnd = Math.min(items.length, safePage * pageSize);
+
+  function switchView(nextView: ProjectDirectoryView) {
+    setView(nextView);
+    setMappingStatusFilter("all");
+    setPage(1);
+  }
 
   const unlinkedLocalProjects = useMemo(
     () => (data?.workspaceProjects ?? []).filter((p) => !p.isArchived && p.mappingStatus === "unmapped"),
@@ -315,33 +385,42 @@ export function KlaarinProjectDirectoryCard({
         <SectionMessage tone="warning" role="status">{query.error.message}</SectionMessage>
       ) : null}
 
-      {/* Summary metrics bar */}
-      <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3 lg:grid-cols-6">
-        {[
-          { label: "Total Discovered", value: data?.total ?? 0, filter: "all" as const },
-          { label: "Linked", value: data?.linked ?? 0, filter: "linked" as const },
-          { label: "Suggested", value: data?.suggested ?? 0, filter: "suggested" as const },
-          { label: "Unlinked", value: data?.unlinked ?? 0, filter: "unlinked" as const },
-          { label: "Ignored", value: data?.ignored ?? 0, filter: "ignored" as const },
-          { label: "Unavailable / Arch.", value: data?.unavailableOrArchived ?? 0, filter: "archived_unavailable" as const },
-        ].map((metric) => {
-          const active = statusFilter === metric.filter;
-          return (
-            <button
-              key={metric.label}
-              type="button"
-              onClick={() => setStatusFilter(metric.filter)}
-              className={`rounded-control border px-3 py-2 text-left transition-colors ${
-                active
-                  ? "border-primary bg-primary-subtle/70 text-foreground"
-                  : "border-border bg-muted/30 hover:bg-muted/60"
-              }`}
-            >
-              <div className="text-[11px] text-muted-foreground">{metric.label}</div>
-              <div className="mt-0.5 text-base font-semibold tabular-nums">{metric.value}</div>
-            </button>
-          );
-        })}
+      {/* Segmented View Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+        <div role="group" aria-label="Klaarin project directory view" className="inline-flex flex-wrap gap-1 rounded-panel border border-border bg-muted/30 p-1 text-xs">
+          {[
+            { id: "mapped" as const, label: "Mapped Projects", count: data?.linked ?? 0 },
+            { id: "suggested" as const, label: "Suggested Matches", count: (data?.suggested ?? 0) + ambiguousCount },
+            { id: "all" as const, label: "All Klaarin Projects", count: data?.total ?? 0 },
+            { id: "ignored" as const, label: "Ignored", count: data?.ignored ?? 0 },
+            { id: "archived" as const, label: "Archived", count: data?.unavailableOrArchived ?? 0 },
+          ].map((tab) => {
+            const active = view === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => switchView(tab.id)}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control px-2.5 py-1 font-medium transition-colors ${
+                  active
+                    ? "bg-card text-foreground shadow-xs ring-1 ring-border"
+                    : "text-text-secondary hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span className="rounded-sm bg-muted px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {items.length > 0
+            ? `Showing ${rangeStart}–${rangeEnd} of ${items.length} matching (${data?.total ?? 0} total)`
+            : `${data?.total ?? 0} total discovered`}
+        </span>
       </div>
 
       {/* Filters */}
@@ -349,29 +428,66 @@ export function KlaarinProjectDirectoryCard({
         <div className="flex flex-wrap items-center gap-2">
           <SearchInput
             aria-label="Search Klaarin or FynFlow projects"
-            placeholder="Search projects or #ID..."
+            placeholder="Search projects, code, or #ID..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             className="h-8 w-56 text-xs"
           />
           <NativeSelect
-            aria-label="Filter by mapping status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as "all" | ProjectMappingStatus)}
+            aria-label="Filter by external Klaarin status"
+            value={externalStatusFilter}
+            onChange={(e) => {
+              setExternalStatusFilter(e.target.value);
+              setPage(1);
+            }}
             className="h-8 text-xs"
           >
-            <option value="all">All statuses</option>
-            <option value="linked">Linked</option>
-            <option value="suggested">Suggested matches</option>
-            <option value="ambiguous">Ambiguous matches</option>
-            <option value="unlinked">Unlinked</option>
-            <option value="ignored">Ignored</option>
-            <option value="archived_unavailable">Archived / Unavailable</option>
+            <option value="all">All external statuses</option>
+            {externalStatusOptions.map((st) => (
+              <option key={st} value={st}>
+                {st === "__unavailable__" ? "Unavailable" : st}
+              </option>
+            ))}
           </NativeSelect>
+          {view === "all" ? (
+            <NativeSelect
+              aria-label="Filter by mapping status"
+              value={mappingStatusFilter}
+              onChange={(e) => {
+                setMappingStatusFilter(e.target.value as "all" | ProjectMappingStatus);
+                setPage(1);
+              }}
+              className="h-8 text-xs"
+            >
+              <option value="all">All mapping states</option>
+              <option value="linked">Linked</option>
+              <option value="suggested">Suggested matches</option>
+              <option value="ambiguous">Ambiguous matches</option>
+              <option value="unlinked">Unlinked</option>
+              <option value="ignored">Ignored</option>
+              <option value="archived_unavailable">Archived / Unavailable</option>
+            </NativeSelect>
+          ) : null}
         </div>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          Showing {items.length} of {data?.total ?? 0} projects
-        </span>
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span>Rows</span>
+          <NativeSelect
+            aria-label="Projects per page"
+            value={String(pageSize)}
+            onChange={(e) => {
+              setPageSize(Number(e.target.value) as 10 | 25 | 50);
+              setPage(1);
+            }}
+            className="h-8 text-xs"
+          >
+            <option value="10">10</option>
+            <option value="25">25</option>
+            <option value="50">50</option>
+          </NativeSelect>
+        </label>
       </div>
 
       {/* Unified Project Directory Table */}
@@ -395,11 +511,11 @@ export function KlaarinProjectDirectoryCard({
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {items.map((item) => {
+            {pagedItems.map((item) => {
               const badge = mappingBadge(item.mappingStatus);
               return (
                 <tr key={item.externalProjectId} className="hover:bg-muted/30">
-                  <td className="px-3 py-2.5 align-top">
+                  <td className="px-3 py-2 align-top">
                     <div className="flex items-start gap-2">
                       <div className="min-w-0">
                         <div className="font-medium text-foreground">{item.name}</div>
@@ -548,17 +664,59 @@ export function KlaarinProjectDirectoryCard({
             {items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-6 text-center text-xs text-muted-foreground">
-                  {query.isPending
-                    ? "Loading persisted Klaarin project directory..."
-                    : data?.total === 0
-                      ? "No Klaarin projects synchronized yet. Click Sync Projects above to retrieve all authorized Klaarin projects."
-                      : "No projects match the current search or filter."}
+                  {query.isPending ? (
+                    "Loading persisted Klaarin project directory..."
+                  ) : data?.total === 0 ? (
+                    "No Klaarin projects synchronized yet. Click Sync Projects above to retrieve all authorized Klaarin projects."
+                  ) : view === "mapped" && (data?.linked ?? 0) === 0 ? (
+                    <div className="space-y-2">
+                      <p>No approved Klaarin project mappings yet.</p>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {(data?.suggested ?? 0) + ambiguousCount > 0 ? (
+                          <Button size="xs" variant="default" onClick={() => switchView("suggested")}>
+                            Review Suggested Matches ({(data?.suggested ?? 0) + ambiguousCount})
+                          </Button>
+                        ) : null}
+                        <Button size="xs" variant="outline" onClick={() => switchView("all")}>
+                          Browse All Klaarin Projects ({data?.total ?? 0})
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    "No projects match the current view or filter."
+                  )}
                 </td>
               </tr>
             ) : null}
           </tbody>
         </table>
       </div>
+
+      {items.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="tabular-nums">
+            Page {safePage} of {totalPages} · {items.length} project(s) in view
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={safePage <= 1}
+              onClick={() => setPage(safePage - 1)}
+            >
+              Previous
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage(safePage + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {data?.history.length ? (
         <details className="text-xs">

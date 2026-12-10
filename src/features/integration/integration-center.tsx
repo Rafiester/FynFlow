@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMemo, useState, useSyncExternalStore } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Mail, Plug } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,18 +15,41 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { SectionMessage } from "@/components/ui/feedback";
 import { useReportingStore } from "@/hooks/use-reporting-store";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { cn } from "@/lib/utils/cn";
 import { DAILY_SYNC_TIME_WIB, formatTimestampJakarta } from "@/lib/utils/date";
 import type { KlaarinTab } from "@/features/klaarin/integration-view";
-import { KlaarinConnectionCard, klaarinBadge, useKlaarinConnection } from "@/features/klaarin/connection-card";
-import { KlaarinProjectDirectoryCard } from "@/features/klaarin/project-directory-card";
-import { KlaarinScheduledSyncCard } from "@/features/klaarin/scheduled-sync-card";
-import { KlaarinTaskCard } from "@/features/klaarin/task-card";
-import { KlaarinTeamWorkloadCard } from "@/features/klaarin/team-workload-card";
+import { klaarinBadge, useKlaarinConnection } from "@/features/klaarin/connection-card";
+import {
+  KlaarinOverviewTab,
+  resolveAutomationReadiness,
+  type KlaarinCenterTab,
+} from "@/features/klaarin/klaarin-overview-tab";
+import type { KlaarinAutomationOverview } from "@/features/klaarin/schedule-model";
 import { formatStatsRetrievedAt } from "@/features/mailjet/campaign-report-model";
 import { useMailjet } from "@/features/mailjet/use-mailjet";
+
+const KlaarinProjectDirectoryCard = dynamic(
+  () => import("@/features/klaarin/project-directory-card").then((m) => m.KlaarinProjectDirectoryCard),
+  { ssr: false },
+);
+
+const KlaarinTaskCard = dynamic(
+  () => import("@/features/klaarin/task-card").then((m) => m.KlaarinTaskCard),
+  { ssr: false },
+);
+
+const KlaarinTeamWorkloadCard = dynamic(
+  () => import("@/features/klaarin/team-workload-card").then((m) => m.KlaarinTeamWorkloadCard),
+  { ssr: false },
+);
+
+const KlaarinScheduledSyncCard = dynamic(
+  () => import("@/features/klaarin/scheduled-sync-card").then((m) => m.KlaarinScheduledSyncCard),
+  { ssr: false },
+);
 
 const KlaarinWorkspace = dynamic(
   () => import("@/features/klaarin/integration-view").then((m) => m.KlaarinWorkspace),
@@ -36,6 +60,32 @@ const MailjetWorkspace = dynamic(
   () => import("@/features/mailjet/integration-card").then((m) => m.MailjetWorkspace),
   { ssr: false },
 );
+
+const klaarinCenterTabs: { id: KlaarinCenterTab; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "projects", label: "Projects" },
+  { id: "tasks", label: "Tasks" },
+  { id: "workload", label: "Teams & Workload" },
+  { id: "automation", label: "Automation" },
+];
+
+function parseKlaarinSectionTab(search: string): KlaarinCenterTab {
+  if (!search) return "overview";
+  const tab = new URLSearchParams(search).get("tab");
+  if (tab === "projects" || tab === "tasks" || tab === "workload" || tab === "automation") {
+    return tab;
+  }
+  return "overview";
+}
+
+function getSearchSnapshot() {
+  return typeof window === "undefined" ? "" : window.location.search;
+}
+
+function subscribePopState(callback: () => void) {
+  window.addEventListener("popstate", callback);
+  return () => window.removeEventListener("popstate", callback);
+}
 
 type ProviderId = "klaarin" | "mailjet";
 
@@ -64,7 +114,15 @@ export function IntegrationCenter({
     getHashSnapshot,
     getServerHashSnapshot,
   );
+  const searchStr = useSyncExternalStore(
+    subscribePopState,
+    getSearchSnapshot,
+    getServerHashSnapshot,
+  );
   const [selectedProvider, setSelectedProvider] = useState<ProviderId | null>(
+    null,
+  );
+  const [selectedKlaarinSection, setSelectedKlaarinSection] = useState<KlaarinCenterTab | null>(
     null,
   );
   const [klaarinTab, setKlaarinTab] = useState<KlaarinTab>("projects");
@@ -73,12 +131,37 @@ export function IntegrationCenter({
 
   const activeProvider: ProviderId =
     selectedProvider ?? (hash === "#mailjet" ? "mailjet" : "klaarin");
+  const activeKlaarinTab: KlaarinCenterTab =
+    selectedKlaarinSection ?? parseKlaarinSectionTab(searchStr);
 
   const { dataset, isHydrated, isSyncing } = useReportingStore();
   const { effectiveRole, supabaseConfigured, user } = useAuthSession();
   const canConfigureKlaarin = supabaseConfigured && effectiveRole === "administrator";
   const klaarin = useKlaarinConnection(user?.id, canConfigureKlaarin);
+  const automationOverview = useQuery({
+    queryKey: ["klaarin-automation-overview", user?.id],
+    enabled: canConfigureKlaarin,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }): Promise<KlaarinAutomationOverview> => {
+      const res = await fetch("/api/workspace/klaarin/schedule", { signal, cache: "no-store" });
+      const body = await res.json();
+      if (!res.ok) throw Error(body.error ?? "Could not load scheduled synchronization status.");
+      return body;
+    },
+  });
+  const automationReadiness = resolveAutomationReadiness(automationOverview.data);
   const mailjet = useMailjet(undefined, localMailjet);
+
+  function selectKlaarinSection(next: KlaarinCenterTab) {
+    setSelectedKlaarinSection(next);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (next === "overview") url.searchParams.delete("tab");
+      else url.searchParams.set("tab", next);
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+  }
 
   const activeProjects = useMemo(
     () => (supabaseConfigured ? [] : dataset.projects.filter((p) => !p.isArchived)),
@@ -193,7 +276,7 @@ export function IntegrationCenter({
               <dt className="text-[11px] text-muted-foreground">Schedule</dt>
               <dd className="mt-0.5 truncate font-medium text-foreground tabular-nums">
                 {supabaseConfigured
-                  ? `Daily ${DAILY_SYNC_TIME_WIB} WIB`
+                  ? (automationReadiness?.label ?? (canConfigureKlaarin ? "Checking…" : "Managed by admin"))
                   : dataset.settings.sync.dailyAutoSyncEnabled
                     ? `Daily ${DAILY_SYNC_TIME_WIB} WIB`
                     : "Paused"}
@@ -272,19 +355,116 @@ export function IntegrationCenter({
 
       <TabsContent value={activeProvider}>
         {activeProvider === "klaarin" ? (
-          supabaseConfigured
-            ? <div className="min-w-0 space-y-4">
-                <KlaarinConnectionCard state={klaarin} canConfigure={canConfigureKlaarin} />
-                {canConfigureKlaarin ? <KlaarinProjectDirectoryCard key={`proj-dir-${user?.id}`} accountId={user?.id} connection={klaarin.query.data} /> : null}
-                {canConfigureKlaarin ? <KlaarinTaskCard key={user?.id} accountId={user?.id} connection={klaarin.query.data} /> : null}
-                {canConfigureKlaarin ? <KlaarinTeamWorkloadCard key={`workload-${user?.id}`} accountId={user?.id}
-                  connection={klaarin.query.data}
-                  onUpgradePermissions={() => klaarin.action.mutate("upgrade")}
-                  upgrading={klaarin.action.isPending && klaarin.action.variables === "upgrade"} /> : null}
-                {canConfigureKlaarin ? <KlaarinScheduledSyncCard key={`schedule-${user?.id}`} accountId={user?.id}
-                  connection={klaarin.query.data} /> : null}
-              </div>
-            : <KlaarinWorkspace activeTab={klaarinTab} onTabChange={setKlaarinTab} />
+          supabaseConfigured ? (
+            <Tabs
+              value={activeKlaarinTab}
+              activationMode="manual"
+              onValueChange={(value) => {
+                if (
+                  value === "overview" ||
+                  value === "projects" ||
+                  value === "tasks" ||
+                  value === "workload" ||
+                  value === "automation"
+                ) {
+                  selectKlaarinSection(value);
+                }
+              }}
+              className="min-w-0 space-y-4"
+            >
+              <TabsList aria-label="Klaarin integration sections" className="gap-1 border-b border-border">
+                {klaarinCenterTabs.map((tab) => (
+                  <TabsTrigger
+                    key={tab.id}
+                    value={tab.id}
+                    className="min-h-9 px-3 text-table data-[state=active]:border-primary data-[state=active]:text-foreground"
+                  >
+                    {tab.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+
+              {activeKlaarinTab === "overview" ? (
+                <TabsContent value="overview" className="mt-0">
+                  <KlaarinOverviewTab
+                    connectionState={klaarin}
+                    automationQuery={automationOverview}
+                    canConfigure={canConfigureKlaarin}
+                    onNavigateTab={selectKlaarinSection}
+                  />
+                </TabsContent>
+              ) : null}
+
+              {activeKlaarinTab === "projects" ? (
+                <TabsContent value="projects" className="mt-0">
+                  {canConfigureKlaarin ? (
+                    <KlaarinProjectDirectoryCard
+                      key={`proj-dir-${user?.id}`}
+                      accountId={user?.id}
+                      connection={klaarin.query.data}
+                    />
+                  ) : (
+                    <SectionMessage>
+                      Only FynFlow administrators can synchronize or manage Klaarin project mappings.
+                    </SectionMessage>
+                  )}
+                </TabsContent>
+              ) : null}
+
+              {activeKlaarinTab === "tasks" ? (
+                <TabsContent value="tasks" className="mt-0">
+                  {canConfigureKlaarin ? (
+                    <KlaarinTaskCard
+                      key={user?.id}
+                      accountId={user?.id}
+                      connection={klaarin.query.data}
+                      onOpenProjects={() => selectKlaarinSection("projects")}
+                    />
+                  ) : (
+                    <SectionMessage>
+                      Only FynFlow administrators can run or inspect Klaarin task synchronizations here.
+                    </SectionMessage>
+                  )}
+                </TabsContent>
+              ) : null}
+
+              {activeKlaarinTab === "workload" ? (
+                <TabsContent value="workload" className="mt-0">
+                  {canConfigureKlaarin ? (
+                    <KlaarinTeamWorkloadCard
+                      key={`workload-${user?.id}`}
+                      accountId={user?.id}
+                      connection={klaarin.query.data}
+                      onUpgradePermissions={() => klaarin.action.mutate("upgrade")}
+                      upgrading={klaarin.action.isPending && klaarin.action.variables === "upgrade"}
+                    />
+                  ) : (
+                    <SectionMessage>
+                      Only FynFlow administrators can configure Klaarin teams and workload data sources.
+                    </SectionMessage>
+                  )}
+                </TabsContent>
+              ) : null}
+
+              {activeKlaarinTab === "automation" ? (
+                <TabsContent value="automation" className="mt-0">
+                  {canConfigureKlaarin ? (
+                    <KlaarinScheduledSyncCard
+                      key={`schedule-${user?.id}`}
+                      accountId={user?.id}
+                      connection={klaarin.query.data}
+                    />
+                  ) : (
+                    <SectionMessage>
+                      Only FynFlow administrators can configure or run automatic Klaarin synchronization.
+                    </SectionMessage>
+                  )}
+                </TabsContent>
+              ) : null}
+            </Tabs>
+          ) : (
+            <KlaarinWorkspace activeTab={klaarinTab} onTabChange={setKlaarinTab} />
+          )
         ) : (
           <MailjetWorkspace
             local={localMailjet}

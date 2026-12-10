@@ -151,7 +151,6 @@ export function KlaarinTeamWorkloadCard({
   const canReadHolidays = Boolean(details?.holidayAccess);
 
   const tree = buildTeamTree(data?.teams ?? []);
-  const refresh = () => queryClient.invalidateQueries({ queryKey });
 
   async function runSimpleAction(
     kind: "teams" | "selection" | "workload" | "calendar",
@@ -249,37 +248,7 @@ export function KlaarinTeamWorkloadCard({
       {query.error ? <SectionMessage tone="warning" role="status">{query.error.message}</SectionMessage> : null}
       {feedback ? <SectionMessage tone={feedback.tone} role="status">{feedback.text}</SectionMessage> : null}
 
-      <div className="grid gap-3 rounded-panel border border-border bg-muted/30 p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <span className="text-muted-foreground">Selected team members</span>
-          <p className="mt-0.5 font-medium tabular-nums">
-            {data ? `${data.members.length} members` : "—"}
-            {data?.selectedTeamIds.length ? ` (${data.resolvedTeamIds.length} teams incl. subteams)` : ""}
-          </p>
-        </div>
-        <div>
-          <span className="text-muted-foreground">Working capacity (Klaarin)</span>
-          <p className="mt-0.5 font-medium tabular-nums">
-            {data?.settings
-              ? `${data.settings.workingHoursPerDay}h/day · ${data.settings.workingDaysPerMonth}d/mo (${data.settings.totalMonthlyHours}h)`
-              : "Not yet retrieved"}
-          </p>
-        </div>
-        <div>
-          <span className="text-muted-foreground">Persisted holidays in range</span>
-          <p className="mt-0.5 font-medium tabular-nums">
-            {data ? `${data.holidays.length} holidays` : "—"} · Synced {timestamp(data?.lastCalendarSyncAt ?? null)}
-          </p>
-        </div>
-        <div>
-          <span className="text-muted-foreground">Last sync (Teams / Time / Workload)</span>
-          <p className="mt-0.5 truncate">
-            {timestamp(data?.lastTeamSyncAt ?? null)} · {timestamp(data?.lastTimeSyncAt ?? null)} · {timestamp(data?.lastWorkloadSyncAt ?? null)}
-          </p>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-3 text-xs">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-y border-border py-3 text-xs">
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid gap-1">Period from (WIB)
             <input type="date" className={field} value={periodFrom} onChange={(e) => setPeriodFrom(e.target.value)} disabled={busyKind !== null} />
@@ -288,45 +257,127 @@ export function KlaarinTeamWorkloadCard({
             <input type="date" className={field} value={periodTo} min={periodFrom} onChange={(e) => setPeriodTo(e.target.value)} disabled={busyKind !== null} />
           </label>
         </div>
+        <span className="text-[11px] text-muted-foreground">
+          Selected teams: {activeSelection.length} root ({data?.resolvedTeamIds.length ?? 0} total incl. subteams) · Target benchmark: 70% monthly
+        </span>
+      </div>
 
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            loading={busyKind === "teams"}
-            disabled={!connected || !canReadTeams || busyKind !== null}
-            onClick={() => void runSimpleAction("teams", { action: "sync_teams" }, "Team directory synchronized.")}
-          >
-            Sync Team Directory
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            loading={busyKind === "time_logs"}
-            disabled={!connected || !canReadTime || busyKind !== null}
-            onClick={() => void handleSyncTimeLogs()}
-          >
-            Sync Time Logs
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            loading={busyKind === "workload"}
-            disabled={!connected || !canReadWorkload || busyKind !== null}
-            onClick={() => void runSimpleAction("workload", { action: "sync_workload", mode: "monthly", periodFrom, periodTo }, "Native workload snapshot synchronized.")}
-          >
-            Sync Workload
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            loading={busyKind === "calendar"}
-            disabled={!connected || !canReadHolidays || busyKind !== null}
-            onClick={() => void runSimpleAction("calendar", { action: "sync_calendar", periodFrom, periodTo }, "Persisted holidays synchronized (read-only).")}
-          >
-            Sync Holidays
-          </Button>
-        </div>
+      {/* Compact Sync Sources Table */}
+      <div className="overflow-auto rounded-panel border border-border">
+        <table className="w-full text-left text-xs">
+          <thead className="border-b border-border bg-muted/60 text-text-secondary">
+            <tr>
+              <th scope="col" className="px-3 py-2 font-medium">Data Source</th>
+              <th scope="col" className="px-3 py-2 font-medium">Status</th>
+              <th scope="col" className="px-3 py-2 font-medium">Last Successful Sync</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border tabular-nums">
+            <tr>
+              <th scope="row" className="px-3 py-2 font-medium text-foreground">
+                Team Directory
+                <div className="text-[11px] font-normal text-muted-foreground">
+                  {data ? `${data.members.length} members across ${data.resolvedTeamIds.length} team(s)` : "Teams & nested members"}
+                </div>
+              </th>
+              <td className="px-3 py-2">
+                <Badge variant={!canReadTeams ? "warning" : data?.lastTeamSyncAt ? "success" : "neutral"}>
+                  {!canReadTeams ? "Scope required" : data?.lastTeamSyncAt ? "Synced" : "Not synced"}
+                </Badge>
+              </td>
+              <td className="px-3 py-2 text-muted-foreground">{timestamp(data?.lastTeamSyncAt ?? null)}</td>
+              <td className="px-3 py-2 text-right">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  loading={busyKind === "teams"}
+                  disabled={!connected || !canReadTeams || busyKind !== null}
+                  onClick={() => void runSimpleAction("teams", { action: "sync_teams" }, "Team directory synchronized.")}
+                >
+                  Sync Teams
+                </Button>
+              </td>
+            </tr>
+            <tr>
+              <th scope="row" className="px-3 py-2 font-medium text-foreground">
+                Public Holidays
+                <div className="text-[11px] font-normal text-muted-foreground">
+                  {data ? `${data.holidays.length} holiday(s) in range` : "Read-only calendar exclusions"}
+                </div>
+              </th>
+              <td className="px-3 py-2">
+                <Badge variant={!canReadHolidays ? "warning" : data?.lastCalendarSyncAt ? "success" : "neutral"}>
+                  {!canReadHolidays ? "Scope required" : data?.lastCalendarSyncAt ? "Synced" : "Not synced"}
+                </Badge>
+              </td>
+              <td className="px-3 py-2 text-muted-foreground">{timestamp(data?.lastCalendarSyncAt ?? null)}</td>
+              <td className="px-3 py-2 text-right">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  loading={busyKind === "calendar"}
+                  disabled={!connected || !canReadHolidays || busyKind !== null}
+                  onClick={() => void runSimpleAction("calendar", { action: "sync_calendar", periodFrom, periodTo }, "Persisted holidays synchronized (read-only).")}
+                >
+                  Sync Holidays
+                </Button>
+              </td>
+            </tr>
+            <tr>
+              <th scope="row" className="px-3 py-2 font-medium text-foreground">
+                Actual Time Logs
+                <div className="text-[11px] font-normal text-muted-foreground">
+                  Deduplicated member entries ({periodFrom} to {periodTo})
+                </div>
+              </th>
+              <td className="px-3 py-2">
+                <Badge variant={!canReadTime ? "warning" : data?.lastTimeSyncAt ? "success" : "neutral"}>
+                  {!canReadTime ? "Scope required" : data?.lastTimeSyncAt ? "Synced" : "Not synced"}
+                </Badge>
+              </td>
+              <td className="px-3 py-2 text-muted-foreground">{timestamp(data?.lastTimeSyncAt ?? null)}</td>
+              <td className="px-3 py-2 text-right">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  loading={busyKind === "time_logs"}
+                  disabled={!connected || !canReadTime || busyKind !== null}
+                  onClick={() => void handleSyncTimeLogs()}
+                >
+                  Sync Time Logs
+                </Button>
+              </td>
+            </tr>
+            <tr>
+              <th scope="row" className="px-3 py-2 font-medium text-foreground">
+                Native Workload &amp; Capacity
+                <div className="text-[11px] font-normal text-muted-foreground">
+                  {data?.settings
+                    ? `${data.settings.workingHoursPerDay}h/day · ${data.settings.workingDaysPerMonth}d/mo (${data.settings.totalMonthlyHours}h)`
+                    : "Klaarin capacity calibration & snapshot"}
+                </div>
+              </th>
+              <td className="px-3 py-2">
+                <Badge variant={!canReadWorkload ? "warning" : data?.lastWorkloadSyncAt ? "success" : "neutral"}>
+                  {!canReadWorkload ? "Scope required" : data?.lastWorkloadSyncAt ? "Synced" : "Not synced"}
+                </Badge>
+              </td>
+              <td className="px-3 py-2 text-muted-foreground">{timestamp(data?.lastWorkloadSyncAt ?? null)}</td>
+              <td className="px-3 py-2 text-right">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  loading={busyKind === "workload"}
+                  disabled={!connected || !canReadWorkload || busyKind !== null}
+                  onClick={() => void runSimpleAction("workload", { action: "sync_workload", mode: "monthly", periodFrom, periodTo }, "Native workload snapshot synchronized.")}
+                >
+                  Sync Workload
+                </Button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       {streamRun && busyKind === "time_logs" ? (
@@ -378,59 +429,61 @@ export function KlaarinTeamWorkloadCard({
         )}
       </details>
 
-      <div tabIndex={0} role="region" aria-label="Synchronized team directory" className="overflow-auto rounded-panel border border-border">
-        <table className="w-full text-left text-xs">
-          <caption className="px-3 py-2 text-left font-medium">
-            Team directory ({data?.members.length ?? 0})
-          </caption>
-          <thead className="bg-muted text-text-secondary">
-            <tr>
-              <th scope="col" className="px-3 py-2">Member name</th>
-              <th scope="col" className="px-3 py-2">Team(s)</th>
-              <th scope="col" className="px-3 py-2 text-right">Tasks</th>
-              <th scope="col" className="px-3 py-2 text-right">Actual logged hours</th>
-              <th scope="col" className="px-3 py-2">Data availability</th>
-              <th scope="col" className="px-3 py-2">Last synchronized</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(data?.members ?? []).map((member) => {
-              const badge = availabilityBadge(member);
-              return (
-                <tr key={member.external_user_id} className="border-t border-border">
-                  <th scope="row" className="px-3 py-2 font-medium">
-                    <div>{member.display_name ?? member.external_user_id}</div>
-                    <div className="font-mono text-[11px] font-normal text-muted-foreground">
-                      {member.workspace_role ?? "member"}
-                    </div>
-                  </th>
-                  <td className="px-3 py-2">{member.team_names.length ? member.team_names.join(", ") : "—"}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{member.task_count}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">
-                    {formatHours(member.actual_logged_seconds)}
-                    {member.running_timer_count > 0 ? (
-                      <span className="ml-1 text-[11px] text-muted-foreground">
-                        (+{member.running_timer_count} running)
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-2">
-                    <Badge variant={badge.variant}>{badge.label}</Badge>
-                  </td>
-                  <td className="px-3 py-2">{timestamp(member.last_synced_at)}</td>
-                </tr>
-              );
-            })}
-            {!data?.members.length ? (
-              <tr className="border-t border-border">
-                <td colSpan={6} className="px-3 py-3 text-muted-foreground">
-                  No synchronized team members yet for this selection.
-                </td>
+      <details className="rounded-panel border border-border px-3 py-2 text-xs">
+        <summary className="cursor-pointer font-medium">
+          Synchronized team directory details ({data?.members.length ?? 0} members)
+        </summary>
+        <div tabIndex={0} role="region" aria-label="Synchronized team directory" className="mt-2 overflow-auto rounded-panel border border-border">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-muted text-text-secondary">
+              <tr>
+                <th scope="col" className="px-3 py-2">Member name</th>
+                <th scope="col" className="px-3 py-2">Team(s)</th>
+                <th scope="col" className="px-3 py-2 text-right">Tasks</th>
+                <th scope="col" className="px-3 py-2 text-right">Actual logged hours</th>
+                <th scope="col" className="px-3 py-2">Data availability</th>
+                <th scope="col" className="px-3 py-2">Last synchronized</th>
               </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {(data?.members ?? []).map((member) => {
+                const badge = availabilityBadge(member);
+                return (
+                  <tr key={member.external_user_id} className="border-t border-border">
+                    <th scope="row" className="px-3 py-2 font-medium">
+                      <div>{member.display_name ?? member.external_user_id}</div>
+                      <div className="font-mono text-[11px] font-normal text-muted-foreground">
+                        {member.workspace_role ?? "member"}
+                      </div>
+                    </th>
+                    <td className="px-3 py-2">{member.team_names.length ? member.team_names.join(", ") : "—"}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{member.task_count}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {formatHours(member.actual_logged_seconds)}
+                      {member.running_timer_count > 0 ? (
+                        <span className="ml-1 text-[11px] text-muted-foreground">
+                          (+{member.running_timer_count} running)
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="px-3 py-2">
+                      <Badge variant={badge.variant}>{badge.label}</Badge>
+                    </td>
+                    <td className="px-3 py-2">{timestamp(member.last_synced_at)}</td>
+                  </tr>
+                );
+              })}
+              {!data?.members.length ? (
+                <tr className="border-t border-border">
+                  <td colSpan={6} className="px-3 py-3 text-muted-foreground">
+                    No synchronized team members yet for this selection.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </details>
 
       {data?.history.length ? (
         <details className="text-xs">

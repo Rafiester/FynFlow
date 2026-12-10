@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/controls";
 import { formatTimestampJakarta } from "@/lib/utils/date";
 import { klaarinErrorMessage, type KlaarinConnectionSummary } from "./connection-model";
 import { invalidateKlaarinOperationalQueries } from "@/lib/query/cache-invalidation";
+import { automationStatusBadgeVariant, resolveAutomationReadiness } from "./klaarin-overview-tab";
 import {
   scheduledStepKeys,
   type KlaarinAutomationOverview, type ScheduledRunStatus, type ScheduledStepKey,
@@ -53,6 +54,7 @@ export function KlaarinScheduledSyncCard({
   const queryKey = ["klaarin-automation-overview", accountId];
   const [busy, setBusy] = useState<"run" | "retry" | "toggle" | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
+  const [runsPage, setRunsPage] = useState(1);
 
   const query = useQuery({
     queryKey,
@@ -67,8 +69,16 @@ export function KlaarinScheduledSyncCard({
   });
 
   const data = query.data;
-  const latestRun = data?.runs[0] ?? null;
-  const retryableRun = data?.runs.find((r) => (r.status === "partial" || r.status === "failed") && r.attempt < r.max_attempts) ?? null;
+  const readiness = resolveAutomationReadiness(data);
+  const runs = data?.runs ?? [];
+  const latestRun = runs[0] ?? null;
+  const lastSucceededRun = runs.find((r) => r.status === "succeeded") ?? null;
+  const retryableRun = runs.find((r) => (r.status === "partial" || r.status === "failed") && r.attempt < r.max_attempts) ?? null;
+  const runsPerPage = 5;
+  const totalRunPages = Math.max(1, Math.ceil(runs.length / runsPerPage));
+  const safeRunsPage = Math.min(runsPage, totalRunPages);
+  const pagedRuns = runs.slice((safeRunsPage - 1) * runsPerPage, safeRunsPage * runsPerPage);
+  const manualSyncAuthorized = Boolean(connection?.details && !connection.error);
 
   async function runAction(
     kind: "run" | "retry" | "toggle",
@@ -102,79 +112,150 @@ export function KlaarinScheduledSyncCard({
             Automatic Daily Sync &amp; Job Monitoring
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Server-side Supabase Cron ({data?.schedule.cronUtc ?? "0 2 * * *"} UTC = {data?.schedule.localTimeWib ?? "09:00"} WIB daily) triggering Vercel orchestration without active browser sessions.
+            Daily schedule ({data?.schedule.cronUtc ?? "0 2 * * *"} UTC = {data?.schedule.localTimeWib ?? "09:00"} {data?.schedule.timezone ?? "Asia/Jakarta"}) via Supabase Cron &amp; Vercel orchestration.
           </p>
         </div>
-        <Badge
-          variant={
-            data?.freshness.overallStatus === "fresh"
-              ? "success"
-              : data?.freshness.overallStatus === "auth_required"
-                ? "error"
-                : "warning"
-          }
-        >
-          {data?.freshness.overallStatus === "fresh"
-            ? "Data Fresh"
-            : data?.freshness.overallStatus === "auth_required"
-              ? "Authorization Required"
-              : data?.freshness.overallStatus === "missing"
-                ? "Not Yet Synced"
-                : "Refresh Needed"}
-        </Badge>
+        <div className="flex items-center gap-2">
+          {readiness ? (
+            <Badge variant={automationStatusBadgeVariant(readiness.effectiveStatus)}>
+              {readiness.label}
+            </Badge>
+          ) : (
+            <Badge variant="neutral">Loading Status…</Badge>
+          )}
+        </div>
       </div>
 
       {data && !data.schedule.migrationApplied ? (
         <SectionMessage tone="warning" role="status">
-          Phase 5 database migration (<code>20261210161956_klaarin_scheduled_sync.sql</code>) has not been applied to this database yet.
+          <strong>Status Unavailable:</strong> Phase 5 migration (<code>20261210161956_klaarin_scheduled_sync.sql</code>) has not been applied to this database yet.
         </SectionMessage>
       ) : null}
 
-      {data && data.schedule.migrationApplied && (!data.schedule.cronSecretConfigured || !data.schedule.vaultConfigured) ? (
-        <SectionMessage tone="warning" role="status">
-          Automated cron readiness incomplete:{" "}
-          {!data.schedule.cronSecretConfigured ? "set KLAARIN_CRON_SECRET on Vercel" : ""}
-          {!data.schedule.cronSecretConfigured && !data.schedule.vaultConfigured ? " and " : ""}
-          {!data.schedule.vaultConfigured ? "provision klaarin_daily_sync_url & klaarin_daily_sync_secret in Supabase Vault" : ""}.
+      {data && data.schedule.migrationApplied && readiness && !readiness.mandatoryConfigReady ? (
+        <SectionMessage tone="warning" role="status" className="[&>div:last-child]:flex-1">
+          <div className="space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>Setup Required:</strong> Automatic daily cron is not ready ({readiness.missingPrerequisites.join(", ")}). Manual synchronization remains available whenever OAuth is connected.
+              </span>
+            </div>
+            <details className="rounded-control border border-border/80 bg-card/70 px-3 py-2 text-xs">
+              <summary className="cursor-pointer font-medium text-foreground">
+                Scheduler setup &amp; presence verification checklist
+              </summary>
+              <ul className="mt-2 space-y-1.5 text-muted-foreground">
+                <li className="flex items-center justify-between gap-2">
+                  <span><code>KLAARIN_CRON_SECRET</code> (Vercel server env)</span>
+                  <Badge variant={data.schedule.cronSecretConfigured ? "success" : "warning"}>
+                    {data.schedule.cronSecretConfigured ? "Configured" : "Missing"}
+                  </Badge>
+                </li>
+                <li className="flex items-center justify-between gap-2">
+                  <span><code>klaarin_daily_sync_url</code> (Supabase Vault secret)</span>
+                  <Badge variant={data.schedule.vaultUrlConfigured ? "success" : "warning"}>
+                    {data.schedule.vaultUrlConfigured ? "Configured" : "Pending"}
+                  </Badge>
+                </li>
+                <li className="flex items-center justify-between gap-2">
+                  <span><code>klaarin_daily_sync_secret</code> (Supabase Vault secret)</span>
+                  <Badge variant={data.schedule.vaultSecretConfigured ? "success" : "warning"}>
+                    {data.schedule.vaultSecretConfigured ? "Configured" : "Pending"}
+                  </Badge>
+                </li>
+                <li className="flex items-center justify-between gap-2">
+                  <span><code>pg_cron</code> job <code>{data.schedule.jobName}</code> ({data.schedule.cronUtc} {data.schedule.dbTimezone ?? "UTC"})</span>
+                  <Badge variant={data.schedule.jobActive ? "success" : "warning"}>
+                    {data.schedule.jobActive ? "Active" : "Inactive"}
+                  </Badge>
+                </li>
+              </ul>
+              <p className="mt-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+                Secret values are never exposed in UI responses. Provision secrets on Vercel and Supabase Vault, run <strong>Run Full Sync Now</strong> to verify, then enable the <code>{data.schedule.jobName}</code> job in Supabase Cron.
+              </p>
+            </details>
+          </div>
         </SectionMessage>
       ) : null}
 
       {connection?.error ? (
         <SectionMessage tone="warning" role="status">
-          OAuth connection requires attention ({klaarinErrorMessage[connection.error]}) before scheduled runs can succeed.
+          Klaarin OAuth connection requires attention ({klaarinErrorMessage[connection.error]}) before scheduled or manual runs can succeed.
         </SectionMessage>
       ) : null}
 
       {query.error ? <SectionMessage tone="warning" role="status">{query.error.message}</SectionMessage> : null}
       {feedback ? <SectionMessage tone={feedback.tone} role="status">{feedback.text}</SectionMessage> : null}
 
-      {/* Daily Schedule Toggle & Readiness Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-border bg-muted/30 px-3.5 py-2.5 text-xs">
-        <div>
-          <div className="font-medium text-foreground">Daily Automatic Synchronization (09:00 WIB)</div>
-          <p className="text-muted-foreground">
-            Cron: <span className="font-mono">{data?.schedule.jobName ?? "klaarin-daily-sync"}</span> ·
-            DB TZ: <span className="font-mono">{data?.schedule.dbTimezone ?? "UTC"}</span> ·
-            Job: {data?.schedule.jobActive ? "Active" : "Inactive"} ·
-            Vault: {data?.schedule.vaultConfigured ? "Configured" : "Pending"} ·
-            Next WIB window: {data ? timestamp(data.schedule.nextRunAt) : "—"}
-          </p>
+      {/* Effective Runtime Readiness vs Saved Preference */}
+      <div className="space-y-3 rounded-panel border border-border bg-muted/30 p-3.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="font-medium text-foreground">
+              Scheduler State: {readiness?.label ?? "—"}
+              <span className="ml-2 font-normal text-muted-foreground">
+                (Saved preference: {data ? (data.dailyAutoSyncEnabled ? "Enabled" : "Disabled") : "—"})
+              </span>
+            </div>
+            <p className="mt-0.5 text-muted-foreground">
+              {readiness?.summary ?? "Inspecting scheduler readiness…"}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Switch
+              checked={Boolean(data?.dailyAutoSyncEnabled)}
+              disabled={
+                busy !== null ||
+                !data ||
+                (!data.dailyAutoSyncEnabled && !readiness?.mandatoryConfigReady)
+              }
+              aria-label="Desired daily automatic Klaarin synchronization preference"
+              onCheckedChange={(checked) =>
+                void runAction(
+                  "toggle",
+                  { action: "toggle_auto_sync", enabled: checked },
+                  checked
+                    ? "Auto-sync preference saved as enabled."
+                    : "Auto-sync preference paused.",
+                )
+              }
+            />
+            <span className="text-xs font-medium text-muted-foreground">
+              {data?.dailyAutoSyncEnabled
+                ? (readiness?.mandatoryConfigReady ? "Preference: Enabled" : "Preference: Enabled (awaiting setup)")
+                : "Preference: Disabled"}
+            </span>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Switch
-            checked={Boolean(data?.dailyAutoSyncEnabled)}
-            disabled={busy !== null || !data}
-            aria-label="Enable daily automatic Klaarin synchronization"
-            onCheckedChange={(checked) =>
-              void runAction(
-                "toggle",
-                { action: "toggle_auto_sync", enabled: checked },
-                checked ? "Daily 09:00 WIB synchronization enabled." : "Daily 09:00 WIB synchronization paused.",
-              )
-            }
-          />
-          <span className="text-xs font-medium">{data?.dailyAutoSyncEnabled ? "Enabled" : "Paused"}</span>
-        </div>
+
+        <dl className="grid gap-2 border-t border-border/60 pt-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <dt className="text-[11px] text-muted-foreground">Schedule &amp; Timezone</dt>
+            <dd className="mt-0.5 font-medium text-foreground tabular-nums">
+              {data?.schedule.localTimeWib ?? "09:00"} WIB ({data?.schedule.cronUtc ?? "0 2 * * *"} {data?.schedule.dbTimezone ?? "UTC"})
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[11px] text-muted-foreground">Next Scheduled Execution</dt>
+            <dd className="mt-0.5 font-medium text-foreground tabular-nums">
+              {readiness?.nextScheduledWindowGuaranteed && data
+                ? timestamp(data.schedule.nextRunAt)
+                : `Not scheduled (${data?.schedule.jobActive ? "setup incomplete" : "cron inactive"})`}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[11px] text-muted-foreground">Last Attempted Sync</dt>
+            <dd className="mt-0.5 font-medium text-foreground tabular-nums">
+              {latestRun ? `${timestamp(latestRun.started_at)} (${latestRun.trigger})` : "Never"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[11px] text-muted-foreground">Last Successful Sync</dt>
+            <dd className="mt-0.5 font-medium text-foreground tabular-nums">
+              {lastSucceededRun ? timestamp(lastSucceededRun.finished_at ?? lastSucceededRun.started_at) : "Never"}
+            </dd>
+          </div>
+        </dl>
       </div>
 
       {/* Data Freshness Indicators */}
@@ -199,7 +280,7 @@ export function KlaarinScheduledSyncCard({
         <Button
           size="sm"
           loading={busy === "run"}
-          disabled={busy !== null || !connection?.details}
+          disabled={busy !== null || !manualSyncAuthorized}
           onClick={() => void runAction("run", { action: "run_now" }, "Full Klaarin synchronization finished.")}
         >
           Run Full Sync Now
@@ -218,18 +299,20 @@ export function KlaarinScheduledSyncCard({
         <Button size="sm" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
           Refresh Status
         </Button>
-        {latestRun?.next_retry_at ? (
+        {!manualSyncAuthorized ? (
+          <span className="text-xs text-muted-foreground">Authorize Klaarin on Overview to enable manual sync.</span>
+        ) : latestRun?.next_retry_at ? (
           <span className="text-xs text-muted-foreground">
             Next retry eligible: {timestamp(latestRun.next_retry_at)}
           </span>
         ) : null}
       </div>
 
-      {/* Scheduled Runs History */}
+      {/* Paginated Scheduled Runs History */}
       <div tabIndex={0} role="region" aria-label="Klaarin automated sync history" className="overflow-auto rounded-panel border border-border">
         <table className="w-full text-left text-xs">
           <caption className="px-3 py-2 text-left font-medium">
-            Orchestration Run History ({data?.runs.length ?? 0})
+            Orchestration Run History ({runs.length})
           </caption>
           <thead className="bg-muted text-text-secondary">
             <tr>
@@ -242,7 +325,7 @@ export function KlaarinScheduledSyncCard({
             </tr>
           </thead>
           <tbody className="divide-y divide-border tabular-nums">
-            {(data?.runs ?? []).map((run) => (
+            {pagedRuns.map((run) => (
               <tr key={run.id}>
                 <td className="px-3 py-2 whitespace-nowrap">{timestamp(run.started_at)}</td>
                 <td className="px-3 py-2 font-mono">{run.trigger}</td>
@@ -251,28 +334,33 @@ export function KlaarinScheduledSyncCard({
                 </td>
                 <td className="px-3 py-2">{run.attempt}/{run.max_attempts}</td>
                 <td className="px-3 py-2">
-                  <div className="flex flex-wrap gap-1">
-                    {scheduledStepKeys.map((key) => {
-                      const step = run.steps[key];
-                      if (!step) return null;
-                      return (
-                        <Badge
-                          key={key}
-                          variant={step.status === "succeeded" ? "success" : step.status === "failed" ? "error" : "neutral"}
-                          title={step.message ?? (step.error ? klaarinErrorMessage[step.error] : undefined)}
-                        >
-                          {stepLabel[key]}: {step.status}{step.retries > 0 ? ` (${step.retries}r)` : ""}
-                        </Badge>
-                      );
-                    })}
-                  </div>
+                  <details className="text-[11px]">
+                    <summary className="cursor-pointer font-medium text-foreground">
+                      {scheduledStepKeys.filter((k) => run.steps[k]?.status === "succeeded").length}/{scheduledStepKeys.filter((k) => Boolean(run.steps[k])).length} step(s) succeeded
+                    </summary>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {scheduledStepKeys.map((key) => {
+                        const step = run.steps[key];
+                        if (!step) return null;
+                        return (
+                          <Badge
+                            key={key}
+                            variant={step.status === "succeeded" ? "success" : step.status === "failed" ? "error" : "neutral"}
+                            title={step.message ?? (step.error ? klaarinErrorMessage[step.error] : undefined)}
+                          >
+                            {stepLabel[key]}: {step.status}{step.retries > 0 ? ` (${step.retries}r)` : ""}
+                          </Badge>
+                        );
+                      })}
+                    </div>
+                  </details>
                 </td>
                 <td className="px-3 py-2 text-muted-foreground">
                   {run.error ? klaarinErrorMessage[run.error] : "—"}
                 </td>
               </tr>
             ))}
-            {!data?.runs.length ? (
+            {runs.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-3 py-3 text-muted-foreground">
                   No orchestration runs recorded yet.
@@ -282,6 +370,19 @@ export function KlaarinScheduledSyncCard({
           </tbody>
         </table>
       </div>
+      {runs.length > runsPerPage ? (
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span className="tabular-nums">Page {safeRunsPage} of {totalRunPages}</span>
+          <div className="flex gap-2">
+            <Button size="xs" variant="outline" disabled={safeRunsPage <= 1} onClick={() => setRunsPage(safeRunsPage - 1)}>
+              Previous
+            </Button>
+            <Button size="xs" variant="outline" disabled={safeRunsPage >= totalRunPages} onClick={() => setRunsPage(safeRunsPage + 1)}>
+              Next
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Postgres pg_cron & pg_net logs */}
       {(data?.cronRuns.length || data?.httpResponses.length) ? (

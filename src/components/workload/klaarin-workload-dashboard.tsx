@@ -287,7 +287,9 @@ export function KlaarinWorkloadDashboard() {
             {data?.freshness.klaarinConnected ? "Klaarin Connected" : "Connection Check Required"}
           </Badge>
           <span className="text-muted-foreground">
-            Last time sync: {data?.freshness.lastTimeSyncAt ? formatTimestampJakarta(data.freshness.lastTimeSyncAt) : "Not synced"}
+            Klaarin Time synced: {data?.freshness.lastTimeSyncAt ? formatTimestampJakarta(data.freshness.lastTimeSyncAt) : "Not synced"}
+            {" · "}
+            Teams synced: {data?.freshness.lastTeamSyncAt ? formatTimestampJakarta(data.freshness.lastTeamSyncAt) : "Not synced"}
             {" · "}
             Cutoff: {data?.period.cutoffDate ?? "None"} WIB
           </span>
@@ -312,25 +314,12 @@ export function KlaarinWorkloadDashboard() {
               Sync Workload
             </Button>
           ) : null}
-          <Link href="/integration" className="text-xs font-medium text-muted-foreground hover:text-foreground underline-offset-2 hover:underline">
+          <Link href="/integration?tab=workload" className="text-xs font-medium text-muted-foreground hover:text-foreground underline-offset-2 hover:underline">
             Integration Center
           </Link>
         </div>
       </div>
 
-      {data?.freshness.staleReason ? (
-        <SectionMessage tone="warning" role="status">
-          {data.freshness.staleReason}{" "}
-          {isAdmin ? "Open Integration Center → Team & Workload Data to synchronize teams and time entries." : ""}
-        </SectionMessage>
-      ) : null}
-      {data?.freshness.coverageNotice ? (
-        <SectionMessage tone="info" role="status">{data.freshness.coverageNotice}</SectionMessage>
-      ) : null}
-      {data?.period.weekBoundaryNote ? (
-        <SectionMessage tone="info" role="status">{data.period.weekBoundaryNote}</SectionMessage>
-      ) : null}
-      {syncFeedback ? <SectionMessage tone="info" role="status">{syncFeedback}</SectionMessage> : null}
       {query.error ? (
         <SectionMessage tone="warning" role="status" className="[&>div:last-child]:flex-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -338,6 +327,36 @@ export function KlaarinWorkloadDashboard() {
             <Button size="sm" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
               Retry
             </Button>
+          </div>
+        </SectionMessage>
+      ) : null}
+
+      {syncFeedback ? <SectionMessage tone="info" role="status">{syncFeedback}</SectionMessage> : null}
+
+      {(data?.freshness.staleReason || data?.freshness.coverageNotice || data?.period.weekBoundaryNote) ? (
+        <SectionMessage tone={data?.freshness.staleReason ? "warning" : "info"} role="status" className="[&>div:last-child]:flex-1">
+          <div className="space-y-1 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {data?.freshness.staleReason ?? data?.freshness.coverageNotice ?? data?.period.weekBoundaryNote}
+              </span>
+              {isAdmin && data?.freshness.staleReason ? (
+                <Link href="/integration?tab=workload" className="shrink-0 font-medium underline underline-offset-2 hover:text-foreground">
+                  Open Teams &amp; Workload Sync
+                </Link>
+              ) : null}
+            </div>
+            {((data?.freshness.staleReason ? 1 : 0) + (data?.freshness.coverageNotice ? 1 : 0) + (data?.period.weekBoundaryNote ? 1 : 0)) > 1 ? (
+              <details className="text-[11px] text-muted-foreground">
+                <summary className="cursor-pointer font-medium text-foreground">
+                  Coverage &amp; week boundary notes ({(data?.freshness.staleReason ? 1 : 0) + (data?.freshness.coverageNotice ? 1 : 0) + (data?.period.weekBoundaryNote ? 1 : 0) - 1})
+                </summary>
+                <ul className="mt-1 space-y-1">
+                  {data?.freshness.staleReason && data?.freshness.coverageNotice ? <li>{data.freshness.coverageNotice}</li> : null}
+                  {data?.period.weekBoundaryNote && (data?.freshness.staleReason || data?.freshness.coverageNotice) ? <li>{data.period.weekBoundaryNote}</li> : null}
+                </ul>
+              </details>
+            ) : null}
           </div>
         </SectionMessage>
       ) : null}
@@ -416,11 +435,20 @@ export function KlaarinWorkloadDashboard() {
 
           <NativeSelect aria-label="Filter by project" value={project} onChange={(e) => setProject(e.target.value)}>
             <option value="all">All Projects (Workspace-wide)</option>
-            {(data?.options.projects ?? []).map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.label}{p.isMapped ? "" : " (Unmapped)"}
-              </option>
-            ))}
+            {(data?.options.projects ?? []).some((p) => p.isMapped) ? (
+              <optgroup label="Mapped Projects">
+                {(data?.options.projects ?? []).filter((p) => p.isMapped).map((p) => (
+                  <option key={p.key} value={p.key}>{p.label}</option>
+                ))}
+              </optgroup>
+            ) : null}
+            {(data?.options.projects ?? []).some((p) => !p.isMapped) ? (
+              <optgroup label="Unmapped / External">
+                {(data?.options.projects ?? []).filter((p) => !p.isMapped).map((p) => (
+                  <option key={p.key} value={p.key}>{p.label} (Unmapped)</option>
+                ))}
+              </optgroup>
+            ) : null}
           </NativeSelect>
 
           <label className="flex items-center gap-1 text-xs text-muted-foreground">

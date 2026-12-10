@@ -93,29 +93,37 @@ function buildOverviewFixture() {
 }
 
 describe("Phase 6A Management Overview UI & Project Detail Drawer", () => {
-  it("renders period filters, health classifications, Requires Attention, queues, and hours without fake completion data", () => {
+  it("renders mapped projects by default while showing FynFlow projects in FynFlow scope and keeping team workload intact", () => {
     const queryClient = new QueryClient();
     const overview = buildOverviewFixture();
     queryClient.setDefaultOptions({ queries: { initialData: overview } });
 
-    const html = renderToStaticMarkup(
+    const mappedDefaultHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <ManagementOverviewDashboard />
       </QueryClientProvider>,
     );
 
-    expect(html).toContain("Project Health Overview");
-    expect(html).toContain("Active Portal");
-    expect(html).toContain("Manual Only Project");
-    expect(html).toContain("At Risk");
-    expect(html).toContain("Data Unavailable");
-    expect(html).toContain("Not Available");
-    expect(html).toContain("Requires Attention");
-    expect(html).toContain("Fix Critical Auth");
-    expect(html).toContain("Working Hours by Project");
-    expect(html).toContain("6.0h");
-    expect(html).toContain("Team Workload Risk Overview");
-    expect(html).toContain("Actual Daily Logged Hours vs. Target Pace (Asia/Jakarta)");
+    expect(mappedDefaultHtml).toContain("Project Health Overview (1)");
+    expect(mappedDefaultHtml).toContain("Active Portal");
+    expect(mappedDefaultHtml).toContain("At Risk");
+    expect(mappedDefaultHtml).toContain("Requires Attention");
+    expect(mappedDefaultHtml).toContain("Fix Critical Auth");
+    expect(mappedDefaultHtml).toContain("Working Hours by Project");
+    expect(mappedDefaultHtml).toContain("6.0h");
+    expect(mappedDefaultHtml).toContain("Team Workload Risk Overview");
+    expect(mappedDefaultHtml).toContain("Actual Daily Logged Hours vs. Target Pace (Asia/Jakarta)");
+
+    const fynflowScopeHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <ManagementOverviewDashboard initialProjectScope="fynflow" />
+      </QueryClientProvider>,
+    );
+    expect(fynflowScopeHtml).toContain("Project Health Overview (2)");
+    expect(fynflowScopeHtml).toContain("Active Portal");
+    expect(fynflowScopeHtml).toContain("Manual Only Project");
+    expect(fynflowScopeHtml).toContain("Data Unavailable");
+    expect(fynflowScopeHtml).toContain("Not Available");
   });
 
   it("does not open ProjectDetailDrawer on initial mount when detail query is disabled, and renders error + diagnostics cleanly", () => {

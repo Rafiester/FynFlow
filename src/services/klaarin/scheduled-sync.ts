@@ -5,6 +5,7 @@ import { DAILY_SYNC_CRON_UTC, DAILY_SYNC_JOB_NAME, DAILY_SYNC_TIME_WIB, JAKARTA_
 import { getCurrentJakartaMonthBounds, getJakartaDateString } from "@/lib/calculations/klaarin-workload";
 import type { KlaarinErrorCode } from "@/features/klaarin/connection-model";
 import {
+  evaluateAutomationReadiness,
   scheduledStepKeys,
   type FreshnessDomainStatus, type KlaarinAutomationOverview, type ScheduledStepKey,
   type ScheduledStepResult, type ScheduledSyncRun, type ScheduledTrigger,
@@ -377,14 +378,18 @@ export async function readKlaarinAutomationOverview(): Promise<KlaarinAutomation
     workloadRunsRes,
     taskRunsRes,
     cronRpcRes,
+    mappedCountRes,
+    discoveredCountRes,
   ] = await Promise.all([
     db.from("workspace_settings").select("settings").eq("id", "default").maybeSingle(),
     db.from("klaarin_mcp_connection").select("expires_at,checks,last_success").eq("workspace_id", "default").maybeSingle(),
-    db.from(runsTable).select("*").eq("workspace_id", workspaceId).order("started_at", { ascending: false }).limit(15),
+    db.from(runsTable).select("*").eq("workspace_id", workspaceId).order("started_at", { ascending: false }).limit(25),
     db.from("klaarin_project_sync_runs").select("status,finished_at").eq("workspace_id", workspaceId).eq("status", "succeeded").order("finished_at", { ascending: false }).limit(1).maybeSingle(),
     db.from("klaarin_workload_sync_runs").select("sync_kind,status,finished_at").eq("workspace_id", workspaceId).eq("status", "succeeded").order("finished_at", { ascending: false }).limit(30),
     db.from("klaarin_task_sync_runs").select("status,finished_at").eq("workspace_id", workspaceId).eq("status", "succeeded").order("finished_at", { ascending: false }).limit(1).maybeSingle(),
     db.rpc("read_klaarin_cron_status"),
+    db.from("klaarin_task_project_links").select("project_id", { count: "exact", head: true }),
+    db.from("klaarin_projects_directory").select("external_project_id", { count: "exact", head: true }).eq("workspace_id", workspaceId),
   ]);
 
   const settings = (settingsRes.data?.settings ?? {}) as { sync?: { dailyAutoSyncEnabled?: boolean } };
@@ -444,6 +449,31 @@ export async function readKlaarinAutomationOverview(): Promise<KlaarinAutomation
     vaultSecretConfigured?: boolean;
   };
 
+  const cronSecretConfigured = isCronSecretConfigured();
+  const vaultConfigured = Boolean(rpcData.vaultConfigured);
+  const vaultUrlConfigured = Boolean(rpcData.vaultUrlConfigured);
+  const vaultSecretConfigured = Boolean(rpcData.vaultSecretConfigured);
+  const jobActive = Boolean(rpcData.job?.active);
+  const runs = (scheduledRunsRes.error ? [] : scheduledRunsRes.data ?? []) as ScheduledSyncRun[];
+  const mappedProjectCount = mappedCountRes && !mappedCountRes.error && typeof mappedCountRes.count === "number"
+    ? mappedCountRes.count
+    : 0;
+  const totalDiscoveredProjects = discoveredCountRes && !discoveredCountRes.error && typeof discoveredCountRes.count === "number"
+    ? discoveredCountRes.count
+    : 0;
+
+  const readiness = evaluateAutomationReadiness({
+    dailyAutoSyncEnabled,
+    migrationApplied,
+    cronSecretConfigured,
+    vaultConfigured,
+    vaultUrlConfigured,
+    vaultSecretConfigured,
+    jobActive,
+    klaarinConnected,
+    latestRunStatus: runs[0]?.status ?? null,
+  });
+
   return {
     dailyAutoSyncEnabled,
     schedule: {
@@ -453,12 +483,12 @@ export async function readKlaarinAutomationOverview(): Promise<KlaarinAutomation
       timezone: JAKARTA_TIMEZONE,
       nextRunAt: getNextDailySyncJakarta(),
       dbTimezone: rpcData.dbTimezone ?? null,
-      jobActive: Boolean(rpcData.job?.active),
+      jobActive,
       migrationApplied,
-      cronSecretConfigured: isCronSecretConfigured(),
-      vaultConfigured: Boolean(rpcData.vaultConfigured),
-      vaultUrlConfigured: Boolean(rpcData.vaultUrlConfigured),
-      vaultSecretConfigured: Boolean(rpcData.vaultSecretConfigured),
+      cronSecretConfigured,
+      vaultConfigured,
+      vaultUrlConfigured,
+      vaultSecretConfigured,
     },
     freshness: {
       klaarinConnected,
@@ -466,7 +496,10 @@ export async function readKlaarinAutomationOverview(): Promise<KlaarinAutomation
       overallStatus,
       domains,
     },
-    runs: (scheduledRunsRes.error ? [] : scheduledRunsRes.data ?? []) as ScheduledSyncRun[],
+    mappedProjectCount,
+    totalDiscoveredProjects,
+    readiness,
+    runs,
     cronRuns: rpcData.cronRuns ?? [],
     httpResponses: rpcData.httpResponses ?? [],
   };

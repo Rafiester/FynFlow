@@ -79,9 +79,10 @@ function RunDetails({ run }: { run: TaskRun }) {
     : <span>{run.retrieved} retrieved · {run.inserted} new · {run.updated} updated · {run.unchanged} unchanged · {run.unavailable} made unavailable · {elapsed}s</span>;
 }
 
-export function KlaarinTaskCard({ accountId, connection }: {
+export function KlaarinTaskCard({ accountId, connection, onOpenProjects }: {
   accountId: string | undefined;
   connection: KlaarinConnectionSummary | undefined;
+  onOpenProjects?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -172,12 +173,29 @@ export function KlaarinTaskCard({ accountId, connection }: {
       </div>
 
       {!connected ? <p className="text-xs text-muted-foreground">Connect or reconnect above with a Klaarin owner or administrator account and approve task read access.</p> : null}
-      <div className="rounded-control border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">Approved project mappings ({linked.length}):</span>{" "}
-        {linked.length > 0
-          ? linked.map((link) => `${link.localName} → ${link.external_project_name} (#${link.external_project_id})`).join(" · ")
-          : "None yet. Manage mappings in Projects Directory & Mapping above."}
-      </div>
+      {linked.length === 0 ? (
+        <SectionMessage tone="info" role="status" className="[&>div:last-child]:flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span>
+              <strong>Approved project mappings required:</strong> Link at least one FynFlow project to a Klaarin project before synchronizing task records.
+            </span>
+            {onOpenProjects ? (
+              <Button size="xs" variant="outline" onClick={onOpenProjects}>
+                Open Projects Tab
+              </Button>
+            ) : null}
+          </div>
+        </SectionMessage>
+      ) : (
+        <details className="rounded-control border border-border bg-muted/20 px-3 py-2 text-xs">
+          <summary className="cursor-pointer font-medium text-foreground">
+            Approved project scope ({linked.length} mapped project{linked.length === 1 ? "" : "s"})
+          </summary>
+          <p className="mt-1.5 text-muted-foreground">
+            {linked.map((link) => `${link.localName} → ${link.external_project_name} (#${link.external_project_id})`).join(" · ")}
+          </p>
+        </details>
+      )}
 
       <form onSubmit={sync} className="flex flex-wrap items-end gap-2 border-y border-border py-3 text-xs">
         <label className="grid min-w-40 gap-1">Synchronization scope
