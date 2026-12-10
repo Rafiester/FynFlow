@@ -22,6 +22,7 @@ import {
   type KlaarinTab,
 } from "@/features/klaarin/integration-view";
 import { KlaarinConnectionCard, klaarinBadge, useKlaarinConnection } from "@/features/klaarin/connection-card";
+import { KlaarinScheduledSyncCard } from "@/features/klaarin/scheduled-sync-card";
 import { KlaarinTaskCard } from "@/features/klaarin/task-card";
 import { KlaarinTeamWorkloadCard } from "@/features/klaarin/team-workload-card";
 import { MailjetWorkspace } from "@/features/mailjet/integration-card";
@@ -182,7 +183,7 @@ export function IntegrationCenter({
             <div className="min-w-0">
               <dt className="text-[11px] text-muted-foreground">Schedule</dt>
               <dd className="mt-0.5 truncate font-medium text-foreground tabular-nums">
-                {supabaseConfigured ? `Planned ${DAILY_SYNC_TIME_WIB} WIB` : dataset.settings.sync.dailyAutoSyncEnabled
+                {dataset.settings.sync.dailyAutoSyncEnabled
                   ? `Daily ${DAILY_SYNC_TIME_WIB} WIB`
                   : "Paused"}
               </dd>
@@ -270,6 +271,8 @@ export function IntegrationCenter({
                   connection={klaarin.query.data}
                   onUpgradePermissions={() => klaarin.action.mutate("upgrade")}
                   upgrading={klaarin.action.isPending && klaarin.action.variables === "upgrade"} /> : null}
+                {canConfigureKlaarin ? <KlaarinScheduledSyncCard key={`schedule-${user?.id}`} accountId={user?.id}
+                  connection={klaarin.query.data} /> : null}
               </div>
             : <KlaarinWorkspace activeTab={klaarinTab} onTabChange={setKlaarinTab} />
         ) : (

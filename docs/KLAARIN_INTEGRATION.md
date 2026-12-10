@@ -15,6 +15,7 @@ Dokumen ini menjelaskan arsitektur, alur konfigurasi, mode koneksi, aturan pemet
 - [9. Sinkronisasi Task Produksi](#9-sinkronisasi-task-produksi)
 - [10. Phase 4A: Direktori Tim, Log Waktu, Workload Asli & Hari Libur Klaarin](#10-phase-4a-direktori-tim-log-waktu-workload-asli--hari-libur-klaarin)
 - [11. Phase 4B: Dashboard Team Workload, Kapasitas & Target Bulanan](#11-phase-4b-dashboard-team-workload-kapasitas--target-bulanan)
+- [12. Phase 5: Sinkronisasi Otomatis Harian & Pemantauan Job](#12-phase-5-sinkronisasi-otomatis-harian--pemantauan-job)
 
 ---
 
@@ -229,3 +230,32 @@ Seluruh rumus dihitung di `src/lib/calculations/klaarin-workload-dashboard.ts` d
 
 - **Hak Akses:** Seluruh akun aktif terautentikasi (`administrator`, `project_manager`, `management_viewer`) dapat membuka `/workload` dan drilldown anggota secara baca-saja tanpa menampilkan deskripsi log waktu, komentar admin, email, maupun isi task privat (`isPrivate = true`). Pemicu sinkronisasi manual **Sync Workload** dan pengubah Target Bulanan khusus Administrator.
 - **Kesegaran Data & Prasyarat Otomatisasi:** Banner kesegaran menampilkan waktu sinkronisasi terakhir dan peringatan *stale* bila data lebih dari 24 jam. Sinkronisasi terjadwal (`09:00 WIB` / cron UTC `0 2 * * *`) tetap nonaktif di Phase 4B dan baru akan diaktifkan setelah migrasi `20261210155909_klaarin_team_workload_data.sql`, persetujuan scope `upgrade`, serta verifikasi produksi lengkap disetujui pada fase berikutnya.
+
+---
+
+## 12. Phase 5: Sinkronisasi Otomatis Harian & Pemantauan Job
+
+Phase 5 mengimplementasikan penjadwalan otomatis harian **09:00 WIB (`0 2 * * *` UTC)** yang berjalan penuh di cloud tanpa memerlukan browser terbuka, pengguna login, atau komputer lokal menyala.
+
+### Arsitektur Penjadwalan & Eksekusi
+
+1. **Penjadwal Utama (`pg_cron` + `pg_net` di Supabase):**
+   - Database `FynFlow-Live` (`kwrwfwuferdjcpjusasr`) terverifikasi menggunakan timezone **`UTC`**. Oleh karena itu, jadwal `09:00 WIB` (`Asia/Jakarta`, UTC+7) didaftarkan pada ekspresi UTC **`0 2 * * *`** dengan nama job `klaarin-daily-sync`.
+   - Fungsi Postgres `public.trigger_klaarin_daily_sync()` (`SECURITY DEFINER`, tidak dapat dipanggil `anon` maupun `authenticated`) membaca `klaarin_daily_sync_url` (`https://fynflow.muffyn.web.id/api/cron/klaarin-daily-sync`) dan `klaarin_daily_sync_secret` dari **Supabase Vault** (`vault.decrypted_secrets`), lalu memanggil endpoint Vercel via `net.http_post`. Jika secret Vault belum diisi, fungsi berhenti aman tanpa error.
+2. **Lapisan Eksekusi Vercel (`/api/cron/klaarin-daily-sync`):**
+   - Mengautentikasi permintaan masuk memakai `Authorization: Bearer <KLAARIN_CRON_SECRET>` dengan perbandingan `timingSafeEqual` (server-only, tanpa awalan `NEXT_PUBLIC_`).
+   - Memeriksa pengaturan `workspace_settings.settings.sync.dailyAutoSyncEnabled`; jika dimatikan Administrator, eksekusi cron dicatat sebagai `skipped` secara bersih.
+   - Menggunakan token OAuth Klaarin tersimpan dan melakukan rotasi refresh token otomatis sebelum menjalankan urutan langkah: **Teams → Holidays → Native Workload → Time Logs (bulan berjalan WIB) → Mapped Project Tasks**.
+3. **Riwayat, Retry & Pemantauan:**
+   - Tabel `public.klaarin_scheduled_sync_runs` (RLS aktif, `service_role` saja) mencatat status (`running`, `succeeded`, `partial`, `failed`, `skipped`), percobaan keberapa (`attempt` / `max_attempts = 3`), detail tiap langkah, serta indeks pengunci tunggal (`status = 'running'`) agar jadwal dan pemicu manual tidak pernah tumpang tindih.
+   - Error sementara (`timeout`, `provider`, `quota`) dicoba ulang otomatis di dalam langkah terkait; kegagalan sebagian menandai `partial` dan dapat dilanjutkan kembali hanya pada langkah yang gagal lewat **Retry Failed Steps** di **Integration Center → Automatic Daily Sync & Job Monitoring**.
+   - Fungsi RPC server-side `public.read_klaarin_cron_status()` memantau `cron.job`, `cron.job_run_details`, `net._http_response`, serta status kesiapan Vault tanpa pernah membocorkan isi rahasia ke browser.
+
+### Langkah Aktivasi Produksi (Setelah Persetujuan)
+
+1. Terapkan migrasi `20261210155909_klaarin_team_workload_data.sql` dan `20261210161956_klaarin_scheduled_sync.sql` ke `FynFlow-Live`.
+2. Tambahkan `KLAARIN_CRON_SECRET` acak minimal 32 byte (`openssl rand -base64 32`) pada **Vercel Environment Variables** (server-only) dan deploy commit terbaru.
+3. Simpan dua rahasia pada **Supabase Vault** di `FynFlow-Live`:
+   - `klaarin_daily_sync_url` = `https://fynflow.muffyn.web.id/api/cron/klaarin-daily-sync`
+   - `klaarin_daily_sync_secret` = nilai yang sama persis dengan `KLAARIN_CRON_SECRET` di Vercel.
+4. Uji coba pertama lewat **Integration Center → Run Full Sync Now**, lalu pantau eksekusi terjadwal pertama pukul **09:00 WIB**.
