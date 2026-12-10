@@ -17,11 +17,29 @@ Dokumen ini menjelaskan arsitektur, alur konfigurasi, mode koneksi, aturan pemet
 
 ## 1. Prinsip Integrasi & Status Implementasi
 
-- **Read-Only Ingestion:** FynFlow **tidak pernah** membuat, mengubah, atau menghapus task di Klaarin. FynFlow hanya membaca snapshot task untuk konsolidasi Master Timeline dan Team Workload.
-- **Konfigurasi Dinamis:** Tidak ada ID proyek Klaarin yang di-hardcode di aplikasi; Administrator dapat memetakan ID proyek Klaarin mana pun secara dinamis atau menjalankan proyek sebagai standalone.
-- **Status Implementasi Saat Ini (Mock Mode vs Phase 02+):**
-  - Seluruh antarmuka Integration Center (5 tab Klaarin), pemetaan proyek, Auto Sync toggle, aturan mapping, manual Unmapped Tasks assignment, riwayat sinkronisasi, serta simulasi sinkronisasi (`Sync Now (Mock)`) **sudah terimplementasi penuh**.
-  - Koneksi HTTP live ke API Klaarin dan **Supabase Edge Functions + Cron** (`klaarin-daily-sync` & `klaarin-sync-project`) berstatus **Planned (Phase 02+)** — belum ada panggilan API live Klaarin di server saat ini.
+Phase 2A menyediakan koneksi MCP baca-saja pada workspace Supabase. Administrator memverifikasi akun dan workspace, lalu dapat membuka pratinjau daftar proyek. Mock Mode tetap tersedia untuk pengembangan lokal tanpa Supabase. Koneksi live yang gagal menampilkan kegagalan di Integration Center.
+
+### Koneksi MCP dan otorisasi
+
+- Endpoint resmi `https://api.klaarin.com/mcp` memakai Streamable HTTP stateless dengan respons JSON dan protokol `2025-11-25`. FynFlow membuka klien SDK TypeScript per permintaan di runtime Node.js Vercel dan menutup transport setelah selesai. URL tetap berasal dari dokumentasi Klaarin. [Protokol Klaarin](https://developer.klaarin.com/protocol)
+- Klaarin mendukung klien eksternal melalui OAuth 2.1, registrasi dinamis klien publik, dan PKCE S256. FynFlow memverifikasi metadata discovery, meminta `profile:read projects:read`, lalu memeriksa workspace yang dipilih ketika pengguna memberi persetujuan. Grant ChatGPT terpisah. [Autentikasi Klaarin](https://developer.klaarin.com/authentication)
+- Server hanya memanggil `get_connection_context` dan `list_projects` setelah keduanya ditemukan lewat `tools/list`. Test Connection memeriksa izin proyek dengan satu item. Preview Projects mengambil semua halaman yang diizinkan dalam batas pratinjau, memeriksa ID workspace pada setiap halaman dan menghentikan cursor berulang. Task, proyek FynFlow dan laporan berada di luar operasi Phase 2A. [Referensi tool](https://developer.klaarin.com/tools)
+- FynFlow membaca `expires_in` dari Klaarin. Masa berlaku akses biasanya 3.600 detik. Phase 2A memakai grant `authorization_code`, sehingga Administrator melakukan **Reconnect to Klaarin** setelah kedaluwarsa. Klaarin menawarkan refresh token berotasi bagi klien yang mendaftarkan grant tambahan. Pengelolaan refresh lintas invokasi memerlukan penyimpanan atomik dan perlindungan terhadap pemakaian ulang token. [Siklus token Klaarin](https://developer.klaarin.com/authentication)
+
+### Pengaturan Vercel dan persetujuan
+
+1. Terapkan migrasi `20261210103410_klaarin_mcp_connection.sql` pada proyek Supabase yang dituju setelah persetujuan deployment. Tabel koneksi memakai RLS dan akses server melalui `service_role`. Token terenkripsi tidak masuk ke dataset pelaporan atau backup biasa.
+2. Di **Vercel → Settings → Environment Variables**, atur `KLAARIN_MCP_WORKSPACE_ID` dengan ID workspace Klaarin yang memang disetujui dan `KLAARIN_MCP_ENCRYPTION_KEY` dengan kunci Base64 32 byte yang dibuat melalui `openssl rand -base64 32`. Simpan kunci sebagai rahasia server. Pertahankan nilai yang sama antar-deployment pada lingkungan yang sama. Pastikan konfigurasi Supabase server dan `NEXT_PUBLIC_APP_URL` sudah sesuai. Pisahkan lingkungan staging dari produksi.
+3. Redeploy kode, masuk ke FynFlow sebagai Administrator, lalu buka **Integration Center → Klaarin → Connect to Klaarin**. Pada halaman Klaarin, masuk dengan akun yang berwenang, pilih workspace yang sesuai dan setujui akses profil dan proyek saja. Klaarin mengembalikan pengguna ke `/api/workspace/klaarin/callback` di origin FynFlow yang didaftarkan oleh server. FynFlow menyimpan grant setelah pemeriksaan identitas dan akses proyek berhasil.
+4. Klik **Test Connection** untuk melihat akun, workspace, waktu respons dan hasil terakhir. Klik **Preview Projects** untuk meninjau ID, nama, status dan tanggal proyek. Preview tidak menyimpan pemetaan.
+
+### Troubleshooting dan Phase 2B
+
+- Untuk **Authentication Failed**, lakukan reconnect. Untuk **Insufficient Permissions**, periksa scope yang disetujui, akses API paket workspace, dan cakupan akun. Jika workspace salah, bandingkan ID workspace yang disetujui dengan konfigurasi server. [Troubleshooting Klaarin](https://developer.klaarin.com/mcp-troubleshooting)
+- Klaarin mendokumentasikan biaya dua poin per panggilan tool, kuota per jam yang dibagi per workspace, serta batas 240 permintaan per menit per grant dan 1.500 global. Periksa alokasi poin apabila koneksi dan discovery berhasil tetapi pembacaan gagal. [Kuota Klaarin](https://developer.klaarin.com/mcp-quota)
+- Phase 2B membutuhkan grant terpisah yang berhasil diverifikasi dan pemetaan eksplisit dari ID proyek Klaarin ke ID proyek FynFlow. Jadwal target tetap 09:00 WIB. Phase 2A tidak mengaktifkan sinkronisasi atau job baru.
+
+Bagian berikut mendokumentasikan alur Mock Mode dan rancangan pemetaan untuk fase berikutnya.
 
 ---
 

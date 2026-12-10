@@ -30,7 +30,9 @@ Seluruh variabel berikut diverifikasi langsung dari kode sumber (`src/` dan `.en
 | `MAILJET_CREDENTIAL_ENCRYPTION_KEY_V2` *(atau `_V<N>`)* | Opsional | **Server-Only** | Produksi (saat rotasi kunci) | Kunci baru 32-byte base64 untuk versi aktif `<N>`. | `replace_with_new_base64_32_byte_key` |
 | `MAILJET_API_KEY` | Opsional | **Server-Only** | Lokal Loopback (tanpa Supabase) | Mailjet Account → API Key Management | *(kosongkan di produksi)* |
 | `MAILJET_SECRET_KEY` | Opsional | **Server-Only** | Lokal Loopback (tanpa Supabase) | Mailjet Account → API Key Management | *(kosongkan di produksi)* |
-| `KLAARIN_API_BASE_URL` | Opsional *(Planned Phase 02+)* | **Server-Only** | Future Supabase Edge Functions | URL API Klaarin (saat ini Klaarin di aplikasi berjalan dalam Mock Mode) | `https://api.klaarin.example/v1` |
+| `KLAARIN_MCP_WORKSPACE_ID` | Wajib untuk Klaarin MCP | **Server-Only** | Vercel | ID workspace Klaarin yang diizinkan untuk koneksi OAuth. | *(ID dari workspace yang disetujui)* |
+| `KLAARIN_MCP_ENCRYPTION_KEY` | Wajib untuk Klaarin MCP | **Server-Only** | Vercel | Kunci AES-256-GCM Base64 32 byte untuk token dan state OAuth. | *(buat dengan `openssl rand -base64 32`)* |
+| `KLAARIN_API_BASE_URL` | Opsional *(Planned Phase 02+)* | **Server-Only** | Future Supabase Edge Functions | URL REST Klaarin untuk rencana sinkronisasi di fase terpisah. | `https://api.klaarin.example/v1` |
 | `KLAARIN_API_TOKEN` | Opsional *(Planned Phase 02+)* | **Server-Only** | Future Supabase Edge Functions | Token baca-saja Klaarin | `replace_with_server_only_token` |
 | `KLAARIN_SYNC_WEBHOOK_SECRET` | Opsional *(Planned Phase 02+)* | **Server-Only** | Future Supabase Edge Functions | Rahasia validasi webhook/cron | `replace_with_webhook_secret` |
 

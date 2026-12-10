@@ -14,12 +14,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useReportingStore } from "@/hooks/use-reporting-store";
+import { useAuthSession } from "@/hooks/use-auth-context";
 import { cn } from "@/lib/utils/cn";
 import { DAILY_SYNC_TIME_WIB, formatTimestampJakarta } from "@/lib/utils/date";
 import {
   KlaarinWorkspace,
   type KlaarinTab,
 } from "@/features/klaarin/integration-view";
+import { KlaarinConnectionCard, klaarinBadge, useKlaarinConnection } from "@/features/klaarin/connection-card";
 import { MailjetWorkspace } from "@/features/mailjet/integration-card";
 import { formatStatsRetrievedAt } from "@/features/mailjet/campaign-report-model";
 import { useMailjet } from "@/features/mailjet/use-mailjet";
@@ -62,6 +64,9 @@ export function IntegrationCenter({
     selectedProvider ?? (hash === "#mailjet" ? "mailjet" : "klaarin");
 
   const { dataset, isHydrated, isSyncing } = useReportingStore();
+  const { effectiveRole, supabaseConfigured, user } = useAuthSession();
+  const canConfigureKlaarin = supabaseConfigured && effectiveRole === "administrator";
+  const klaarin = useKlaarinConnection(user?.id, canConfigureKlaarin);
   const mailjet = useMailjet(undefined, localMailjet);
 
   const activeProjects = useMemo(
@@ -76,11 +81,14 @@ export function IntegrationCenter({
   }, [activeProjects, dataset.integrations]);
 
   const klaarinLastStatus = dataset.syncLogs[0]?.status;
-  const klaarinStatus = isSyncing
-    ? { label: "Syncing…", variant: "info" as const }
-    : klaarinLastStatus === "failed"
-      ? { label: "Mock · Sync Failed", variant: "error" as const }
-      : { label: "Mock Mode", variant: "info" as const };
+  const klaarinStatus = supabaseConfigured
+    ? klaarinBadge(klaarin, canConfigureKlaarin)
+    : isSyncing
+      ? { label: "Syncing…", variant: "info" as const }
+      : klaarinLastStatus === "failed"
+        ? { label: "Mock · Sync Failed", variant: "error" as const }
+        : { label: "Mock Mode", variant: "info" as const };
+  const klaarinCheck = klaarin.query.data?.details?.checkedAt;
 
   const mailjetStatus = mailjet.query.data?.status;
   const mailjetHasKeys =
@@ -164,26 +172,28 @@ export function IntegrationCenter({
 
           <dl className="mt-3.5 grid grid-cols-3 gap-2 border-t border-border/60 pt-2.5 text-xs">
             <div className="min-w-0">
-              <dt className="text-[11px] text-muted-foreground">Connected</dt>
+              <dt className="text-[11px] text-muted-foreground">{supabaseConfigured ? "Access" : "Connected"}</dt>
               <dd className="mt-0.5 truncate font-medium text-foreground tabular-nums">
-                {connectedProjects} of {activeProjects.length} projects
+                {supabaseConfigured ? "Read-only" : `${connectedProjects} of ${activeProjects.length} projects`}
               </dd>
             </div>
             <div className="min-w-0">
               <dt className="text-[11px] text-muted-foreground">Schedule</dt>
               <dd className="mt-0.5 truncate font-medium text-foreground tabular-nums">
-                {dataset.settings.sync.dailyAutoSyncEnabled
+                {supabaseConfigured ? `Planned ${DAILY_SYNC_TIME_WIB} WIB` : dataset.settings.sync.dailyAutoSyncEnabled
                   ? `Daily ${DAILY_SYNC_TIME_WIB} WIB`
                   : "Paused"}
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-[11px] text-muted-foreground">Last Sync</dt>
+              <dt className="text-[11px] text-muted-foreground">{supabaseConfigured ? "Last Check" : "Last Sync"}</dt>
               <dd
                 className="mt-0.5 truncate font-medium text-foreground tabular-nums"
                 suppressHydrationWarning
               >
-                {isHydrated
+                {supabaseConfigured
+                  ? (klaarinCheck ? formatTimestampJakarta(klaarinCheck) : "Never")
+                  : isHydrated
                   ? formatTimestampJakarta(dataset.lastSyncedAt)
                   : "07 Dec 2026, 09:00"}
               </dd>
@@ -248,10 +258,9 @@ export function IntegrationCenter({
 
       <TabsContent value={activeProvider}>
         {activeProvider === "klaarin" ? (
-          <KlaarinWorkspace
-            activeTab={klaarinTab}
-            onTabChange={setKlaarinTab}
-          />
+          supabaseConfigured
+            ? <KlaarinConnectionCard state={klaarin} canConfigure={canConfigureKlaarin} />
+            : <KlaarinWorkspace activeTab={klaarinTab} onTabChange={setKlaarinTab} />
         ) : (
           <MailjetWorkspace
             local={localMailjet}
