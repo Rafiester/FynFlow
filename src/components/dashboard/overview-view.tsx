@@ -2,11 +2,16 @@
 
 import dynamic from "next/dynamic";
 import { useState } from "react";
+import { Info } from "lucide-react";
 import { useAuthSession } from "@/hooks/use-auth-context";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/controls";
 import { cn } from "@/lib/utils/cn";
 
 const ManagementOverviewDashboard = dynamic(
-  () => import("@/components/dashboard/management-overview-dashboard").then((m) => m.ManagementOverviewDashboard),
+  () =>
+    import("@/components/dashboard/management-overview-dashboard").then(
+      (m) => m.ManagementOverviewDashboard,
+    ),
   {
     loading: () => (
       <div className="space-y-4 py-4" role="status">
@@ -18,7 +23,10 @@ const ManagementOverviewDashboard = dynamic(
 );
 
 const BaselineOverviewView = dynamic(
-  () => import("@/components/dashboard/baseline-overview-view").then((m) => m.BaselineOverviewView),
+  () =>
+    import("@/components/dashboard/baseline-overview-view").then(
+      (m) => m.BaselineOverviewView,
+    ),
   {
     loading: () => (
       <div className="space-y-4 py-4" role="status">
@@ -37,47 +45,60 @@ export function OverviewView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+      <div className="flex items-center justify-between gap-2 border-b border-border">
         <div
-          role="group"
-          aria-label="Dashboard source view"
-          className="inline-flex rounded-panel border border-border bg-surface p-1 text-xs"
+          role="tablist"
+          aria-label="Dashboard reporting view"
+          className="flex items-center gap-1"
         >
           {supabaseConfigured ? (
             <button
               type="button"
-              aria-pressed={sourceMode === "management"}
+              role="tab"
+              aria-selected={sourceMode === "management"}
               onClick={() => setSourceMode("management")}
               className={cn(
-                "rounded-control px-3 py-1.5 font-medium transition-colors cursor-pointer",
+                "relative cursor-pointer px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 sourceMode === "management"
-                  ? "bg-selected-surface text-foreground"
-                  : "text-text-secondary hover:bg-muted hover:text-foreground",
+                  ? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
-              Project Health &amp; Operations
+              Operations
             </button>
           ) : null}
           <button
             type="button"
-            aria-pressed={sourceMode === "baseline"}
+            role="tab"
+            aria-selected={sourceMode === "baseline"}
             onClick={() => setSourceMode("baseline")}
             className={cn(
-              "rounded-control px-3 py-1.5 font-medium transition-colors cursor-pointer",
+              "relative cursor-pointer px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               sourceMode === "baseline"
-                ? "bg-selected-surface text-foreground"
-                : "text-text-secondary hover:bg-muted hover:text-foreground",
+                ? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+                : "text-muted-foreground hover:text-foreground",
             )}
           >
-            {supabaseConfigured ? "Baseline Executive Summary (Excel & Manual)" : "Portfolio Executive Summary (Demo)"}
+            {supabaseConfigured ? "Executive Summary" : "Executive Summary (Demo)"}
           </button>
         </div>
 
-        <span className="text-xs text-muted-foreground">
-          {sourceMode === "management"
-            ? "Deterministic project health, deadlines, bottlenecks, and workload from synchronized Klaarin data"
-            : "Consolidated Master Timeline Excel & manual baseline overview"}
-        </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="About dashboard data sources"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Info className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="left" className="max-w-xs text-xs leading-relaxed">
+            {sourceMode === "management"
+              ? "Operations: Deterministic project health, deadlines, bottlenecks, and workload derived from synchronized Klaarin data."
+              : "Executive Summary: Consolidated Master Timeline Excel and manual baseline reporting overview."}
+          </TooltipContent>
+        </Tooltip>
       </div>
 
       {sourceMode === "management" && supabaseConfigured ? (

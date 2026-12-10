@@ -104,22 +104,28 @@ describe("Phase 6A Management Overview UI & Project Detail Drawer", () => {
       </QueryClientProvider>,
     );
 
-    expect(mappedDefaultHtml).toContain("Project Health Overview (1)");
+    expect(mappedDefaultHtml).toContain("Active Projects");
+    expect(mappedDefaultHtml).toContain("Projects Requiring Attention");
+    expect(mappedDefaultHtml).toContain("Team Utilization");
+    expect(mappedDefaultHtml).toContain("Actual Logged Hours");
+    expect(mappedDefaultHtml).toContain("Project Health Overview");
+    expect(mappedDefaultHtml).toContain("Team Workload Overview");
+    expect(mappedDefaultHtml).toContain("View Team Workload");
+    expect(mappedDefaultHtml).toContain("Project Overview (1)");
     expect(mappedDefaultHtml).toContain("Active Portal");
     expect(mappedDefaultHtml).toContain("At Risk");
     expect(mappedDefaultHtml).toContain("Requires Attention");
     expect(mappedDefaultHtml).toContain("Fix Critical Auth");
     expect(mappedDefaultHtml).toContain("Working Hours by Project");
     expect(mappedDefaultHtml).toContain("6.0h");
-    expect(mappedDefaultHtml).toContain("Team Workload Risk Overview");
-    expect(mappedDefaultHtml).toContain("Actual Daily Logged Hours vs. Target Pace (Asia/Jakarta)");
+    expect(mappedDefaultHtml).toContain("Actual Daily Logged Hours vs. Target Pace");
 
     const fynflowScopeHtml = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
         <ManagementOverviewDashboard initialProjectScope="fynflow" />
       </QueryClientProvider>,
     );
-    expect(fynflowScopeHtml).toContain("Project Health Overview (2)");
+    expect(fynflowScopeHtml).toContain("Project Overview (2)");
     expect(fynflowScopeHtml).toContain("Active Portal");
     expect(fynflowScopeHtml).toContain("Manual Only Project");
     expect(fynflowScopeHtml).toContain("Data Unavailable");
