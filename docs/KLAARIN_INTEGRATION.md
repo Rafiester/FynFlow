@@ -16,6 +16,7 @@ Dokumen ini menjelaskan arsitektur, alur konfigurasi, mode koneksi, aturan pemet
 - [10. Phase 4A: Direktori Tim, Log Waktu, Workload Asli & Hari Libur Klaarin](#10-phase-4a-direktori-tim-log-waktu-workload-asli--hari-libur-klaarin)
 - [11. Phase 4B: Dashboard Team Workload, Kapasitas & Target Bulanan](#11-phase-4b-dashboard-team-workload-kapasitas--target-bulanan)
 - [12. Phase 5: Sinkronisasi Otomatis Harian & Pemantauan Job](#12-phase-5-sinkronisasi-otomatis-harian--pemantauan-job)
+- [13. Phase 6A: Project Health & Dashboard Manajemen](#13-phase-6a-project-health--dashboard-manajemen)
 
 ---
 
@@ -259,3 +260,30 @@ Phase 5 mengimplementasikan penjadwalan otomatis harian **09:00 WIB (`0 2 * * *`
    - `klaarin_daily_sync_url` = `https://fynflow.muffyn.web.id/api/cron/klaarin-daily-sync`
    - `klaarin_daily_sync_secret` = nilai yang sama persis dengan `KLAARIN_CRON_SECRET` di Vercel.
 4. Uji coba pertama lewat **Integration Center → Run Full Sync Now**, lalu pantau eksekusi terjadwal pertama pukul **09:00 WIB**.
+
+---
+
+## 13. Phase 6A: Project Health & Dashboard Manajemen
+
+Phase 6A meningkatkan halaman **Dashboard** (`/overview`) menjadi pusat kesehatan proyek dan ringkasan operasional deterministik tanpa AI/LLM melalui endpoint server-side `/api/overview/dashboard` (`readManagementOverviewDataset`), sambil tetap menjaga akses ke **Baseline Executive Summary (Excel & Manual)** secara terpisah.
+
+### Aturan Klasifikasi Project Health & Presedensi
+
+Evaluasi dijalankan berurutan secara deterministik di `src/lib/calculations/management-overview.ts` dengan alasan eksplisit:
+
+1. **Completed:** Status proyek `completed`/`done`, diarsipkan, atau seluruh task eligible berstatus selesai dengan nol overdue/blocked.
+2. **On Hold:** Status proyek eksplisit `on_hold`/`paused`.
+3. **Data Unavailable:** Proyek belum dipetakan atau belum memiliki task eligible tersinkronisasi (proyek kosong **tidak pernah** dianggap `On Track`).
+4. **At Risk:** Terdapat minimal 1 task terlambat kritis (≥8 hari), ≥3 task terlambat, ≥2 task berstatus eksplisit `blocked`, atau melewati batas deadline proyek dengan sisa task belum selesai.
+5. **Needs Attention:** Terdapat 1–2 task terlambat (<8 hari), 1 task `blocked`, task review/blocked belum berubah (`≥3 hari` sejak `updatedAt`), deadline mendekat (`≤3 hari`), atau data sinkronisasi stale (`>26 jam`).
+6. **On Track:** Proyek terpetakan dengan sinkronisasi aktual dan nol overdue/blocked/staleness. *(Persentase Task Completion rendah saja tidak otomatis memberi status terlambat.)*
+
+### Definisi Metrik, Batas Waktu & Keterbatasan Sumber
+
+- **Task Completion:** `Completed Eligible Tasks / Total Eligible Tasks × 100`. Status selesai (`completed`, `done`, `live`, `closed`) mencakup task aktif dan arsip; status batal (`cancelled`, `deleted`, `duplicate`, `wontfix`) dikecualikan dari penyebut; status tak dikenal tetap masuk penyebut sebagai belum selesai. Tanpa task eligible, nilainya `Not Available`.
+- **Overdue vs Upcoming (`Asia/Jakarta`):** Task dengan deadline **hari ini** (`deadline === todayWib`) masuk kategori *Due Today / Upcoming* (belum dihitung terlambat). Task belum selesai dengan `deadline < todayWib` dibagi ke *Recently overdue* (1–2 hari), *Overdue* (3–7 hari), dan *Critically overdue* (≥8 hari). Task tanpa deadline dipisahkan pada metrik *Missing Deadlines*.
+- **Review Bottleneck / Stale Activity:** Schema sinkronisasi task Klaarin saat ini hanya menyimpan `external_updated_at` (`updatedAt`) tanpa histori transisi status. Karena itu, lama hari sejak pembaruan pada status `internal_review`, `client_review`, `in_review`, atau `blocked` dilabeli tegas sebagai **Last Updated / Stale Activity** (bukan durasi resmi sejak masuk tahap review).
+- **Jam Kerja per Proyek:** Mengagregasi entri `klaarin_time_entries` final yang terdeduplikasi lintas tim, menyertakan sekaligus memisahkan kelompok **Unmapped external** untuk jam kerja di luar proyek Excel yang sudah dipetakan.
+- **Risiko Workload & Requires Attention:** Mengkonsumsi langsung perhitungan Phase 4B (`computeKlaarinWorkloadDashboard`) tanpa rumus ganda dan menggabungkan peringatan terdeduplikasi untuk izin kedaluwarsa, gagal sinkronisasi, proyek berisiko, alokasi berlebih, keterlambatan progres MTD, serta kesegaran data.
+- **Keterbatasan Historis & Prasyarat Phase 6B:** Grafik tren hanya menampilkan log waktu historis harian aktual; snapshot historis kesehatan proyek bulan lalu tidak direkonstruksi dari snapshot task tunggal. Selector terstruktur `readManagementOverviewDataset` sudah siap dikonsumsi Phase 6B (ringkasan manajemen mingguan/eksekutif).
+- **Hak Akses:** Seluruh pengguna aktif terautentikasi (`administrator`, `project_manager`, `management_viewer`) dapat melihat Dashboard secara baca-saja tanpa akses ke task privat (`isPrivate`), komentar log waktu, email, maupun kredensial OAuth.

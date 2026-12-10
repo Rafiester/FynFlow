@@ -29,10 +29,13 @@ Panduan operasional harian untuk menggunakan seluruh modul **FynFlow** bagi **Ad
 
 ## 2. Dashboard
 
-Halaman **Dashboard** (`/overview`) menyajikan ringkasan eksekutif real-time dari dataset workspace bersama:
+Halaman **Dashboard** (`/overview`) memisahkan secara jelas dua mode tampilan:
 
-- **6 Kartu KPI:** *Total Projects*, *Total Tasks*, *Total Activities*, *Additional Request*, *On Progress*, dan *Pending* — seluruh angka diturunkan langsung dari data Master Timeline dan Klaarin yang aktif.
-- **Grafik & Ringkasan Beban Kerja Proyek:** Menampilkan distribusi beban proyek (berdasarkan jumlah tugas atau jam estimasi) untuk periode bulan/minggu yang dipilih, lengkap dengan tombol ekspor Excel (`FynFlow_Project_Workload_*.xlsx`).
+- **Project Health & Operations (Produksi / Klaarin):** Ringkasan operasional deterministik (tanpa AI) dengan filter periode (`Daily`, `Weekly W1–W4`, `Monthly`, `Custom` dalam `Asia/Jakarta`), tim, proyek, assignee, serta jendela deadline (`Today`, `3`, `7`, `14` hari):
+  - **KPI Manajemen & Kesegaran Data:** Menampilkan status sinkronisasi terkini, proyek aktif, *At Risk / Needs Attention*, *Task Completion*, *Overdue / Due Soon*, jam aktual tertaut kapasitas, dan progres target bulanan `70%`.
+  - **Project Health Table & Drawer:** Mengklasifikasikan kesehatan proyek secara transparan (`On Track`, `Needs Attention`, `At Risk`, `Completed`, `On Hold`, `Data Unavailable`) beserta alasan, tombol rincian proyek, dan tautan ke Master Timeline maupun Klaarin.
+  - **Requires Attention & Antrean Deadline:** Memprioritaskan task terlambat (ketika `deadline < hari ini WIB`), deadline mendekat, dan task review/blocked yang belum diperbarui (*Last Updated / Stale Activity*), serta jam kerja aktual per proyek termasuk proyek eksternal yang belum dipetakan.
+- **Baseline Executive Summary (Excel & Manual):** Mode laporan baseline historis dari Master Timeline dan manual dataset tetap dapat dipilih terpisah, lengkap dengan tombol ekspor Excel (`FynFlow_Project_Workload_*.xlsx`).
 
 ---
 

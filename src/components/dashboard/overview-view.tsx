@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { useReportingStore } from "@/hooks/use-reporting-store";
+import { ManagementOverviewDashboard } from "@/components/dashboard/management-overview-dashboard";
 import {
   AnimatedKpiIcon,
   type KpiAnimationVariant,
@@ -148,6 +149,66 @@ interface SelectedCellDetail {
 }
 
 export function OverviewView() {
+  const { supabaseConfigured } = useAuthSession();
+  const [sourceMode, setSourceMode] = useState<"management" | "baseline">(
+    supabaseConfigured ? "management" : "baseline",
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+        <div
+          role="group"
+          aria-label="Dashboard source view"
+          className="inline-flex rounded-panel border border-border bg-surface p-1 text-xs"
+        >
+          {supabaseConfigured ? (
+            <button
+              type="button"
+              aria-pressed={sourceMode === "management"}
+              onClick={() => setSourceMode("management")}
+              className={cn(
+                "rounded-control px-3 py-1.5 font-medium transition-colors cursor-pointer",
+                sourceMode === "management"
+                  ? "bg-selected-surface text-foreground"
+                  : "text-text-secondary hover:bg-muted hover:text-foreground",
+              )}
+            >
+              Project Health &amp; Operations
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-pressed={sourceMode === "baseline"}
+            onClick={() => setSourceMode("baseline")}
+            className={cn(
+              "rounded-control px-3 py-1.5 font-medium transition-colors cursor-pointer",
+              sourceMode === "baseline"
+                ? "bg-selected-surface text-foreground"
+                : "text-text-secondary hover:bg-muted hover:text-foreground",
+            )}
+          >
+            {supabaseConfigured ? "Baseline Executive Summary (Excel & Manual)" : "Portfolio Executive Summary (Demo)"}
+          </button>
+        </div>
+
+        <span className="text-xs text-muted-foreground">
+          {sourceMode === "management"
+            ? "Deterministic project health, deadlines, bottlenecks, and workload from synchronized Klaarin data"
+            : "Consolidated Master Timeline Excel & manual baseline overview"}
+        </span>
+      </div>
+
+      {sourceMode === "management" && supabaseConfigured ? (
+        <ManagementOverviewDashboard />
+      ) : (
+        <BaselineOverviewView />
+      )}
+    </div>
+  );
+}
+
+export function BaselineOverviewView() {
   const { user } = useAuthSession();
   const { dataset } = useReportingStore();
   const { settings } = dataset;
