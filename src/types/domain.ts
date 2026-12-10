@@ -77,6 +77,7 @@ export interface WorkingCapacity {
   workingDays: number[]; // 0 = Sun, 1 = Mon ... 6 = Sat
   holidays: HolidayRecord[];
   timezone: string;
+  monthlyTargetPct?: number;
 }
 
 export interface ReportingPeriod {

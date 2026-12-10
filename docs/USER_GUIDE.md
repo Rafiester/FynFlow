@@ -71,11 +71,15 @@ Halaman **Master Timeline** (`/timeline`) adalah inti pelaporan portofolio FynFl
 
 ## 4. Team Workload
 
-Halaman **Team Workload** (`/workload`) memvisualisasikan kapasitas lintas proyek per anggota tim:
+Halaman **Team Workload** (`/workload`) menyediakan dua sumber tampilan yang dipisahkan secara tegas:
 
-- **Kapasitas Kerja Aktual:** Dihitung otomatis dari jumlah hari kerja aktual dikurangi hari libur × jam kerja harian (default 7 jam/hari).
-- **Estimated vs Actual Hours:** Ditampilkan secara terpisah dan tidak pernah dijumlahkan untuk task yang sama. Task tanpa estimasi ditampilkan sebagai `Unestimated` (bukan `0h`), dan tidak adanya time log **tidak pernah** dilabeli sebagai ketidakaktifan karyawan.
-- Klik baris anggota tim untuk membuka **Resource Drawer** yang merinci proyek dan tugas terkait.
+- **Klaarin Operational Workload (Produksi / Supabase):** Mengkonsumsi direktori tim, log waktu aktual terdeduplikasi, snapshot workload asli Klaarin, dan hari libur nasional (`Asia/Jakarta`) untuk periode **Daily**, **Weekly (`W1–W4`)**, **Monthly**, maupun **Custom**.
+  - Memisahkan secara ketat jam aktual final (tanpa timer berjalan), estimasi beban kerja, dan kapasitas efektif harian/bulanan.
+  - Memantau target utilisasi bulanan default **70%** (*Target Achieved*, *On Track*, *Behind Target Pace*, *No Logged Activity*, *Data Unavailable*, *Unavailable*) dengan *cutoff* progres berjalan (*month-to-date*) agar awal bulan tidak memicu peringatan palsu.
+  - Administrator dapat menyesuaikan persentase target di **Settings → Capacity** atau kontrol **Target** di halaman Team Workload tanpa mengubah konfigurasi Klaarin.
+  - Filter proyek membandingkan kontribusi jam proyek terpilih terhadap total kapasitas penuh anggota.
+- **Historical Manual Baseline:** Laporan kapasitas lintas proyek berbasis input manual dan baseline Excel tetap tersedia secara terpisah tanpa tercampur dengan metrik live Klaarin.
+- Klik baris anggota tim pada salah satu tampilan untuk membuka drawer rincian harian, proyek, dan daftar task terkait.
 
 ---
 

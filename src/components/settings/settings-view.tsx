@@ -1296,6 +1296,38 @@ export function SettingsView() {
                       })}
                     </div>
                   </SettingsRow>
+
+                  <SettingsRow
+                    label="Monthly utilization target"
+                    description="Minimum FynFlow actual utilization benchmark for monthly workload reporting (does not alter Klaarin settings)."
+                    htmlFor="set-monthly-target"
+                    disabled={!isAdmin}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="set-monthly-target"
+                        type="number"
+                        min={10}
+                        max={100}
+                        step={5}
+                        disabled={!isAdmin}
+                        className="h-[34px] w-24 rounded-[7px] text-right text-[13px] tabular-nums"
+                        value={settings.workingCapacity.monthlyTargetPct ?? 70}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          if (Number.isNaN(val) || val < 10 || val > 100) return;
+                          updateSettings((prev) => ({
+                            ...prev,
+                            workingCapacity: {
+                              ...prev.workingCapacity,
+                              monthlyTargetPct: val,
+                            },
+                          }));
+                        }}
+                      />
+                      <span className="text-xs text-muted-foreground">%</span>
+                    </div>
+                  </SettingsRow>
                 </div>
               </Card>
             </div>

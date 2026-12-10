@@ -13,11 +13,13 @@ import {
   YAxis,
 } from "recharts";
 import { Info, X } from "lucide-react";
+import { useAuthSession } from "@/hooks/use-auth-context";
 import { useReportingStore } from "@/hooks/use-reporting-store";
 import {
   computeTeamWorkload,
   type MemberWorkloadReport,
 } from "@/lib/calculations/workload";
+import { KlaarinWorkloadDashboard } from "./klaarin-workload-dashboard";
 import { formatMonthLabel, formatShortDate } from "@/lib/utils/date";
 import { cn } from "@/lib/utils/cn";
 import type { DataSource, TaskStatus } from "@/types/domain";
@@ -61,6 +63,66 @@ function getHeatmapCellStyle(hours: number, capacity: number): string {
 }
 
 export function TeamWorkloadView() {
+  const { supabaseConfigured } = useAuthSession();
+  const [sourceMode, setSourceMode] = useState<"klaarin" | "manual">(
+    supabaseConfigured ? "klaarin" : "manual",
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+        <div
+          role="group"
+          aria-label="Workload data source"
+          className="inline-flex rounded-panel border border-border bg-surface p-1 text-xs"
+        >
+          {supabaseConfigured ? (
+            <button
+              type="button"
+              aria-pressed={sourceMode === "klaarin"}
+              onClick={() => setSourceMode("klaarin")}
+              className={cn(
+                "rounded-control px-3 py-1.5 font-medium transition-colors cursor-pointer",
+                sourceMode === "klaarin"
+                  ? "bg-selected-surface text-foreground"
+                  : "text-text-secondary hover:bg-muted hover:text-foreground",
+              )}
+            >
+              Klaarin Operational Workload
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-pressed={sourceMode === "manual"}
+            onClick={() => setSourceMode("manual")}
+            className={cn(
+              "rounded-control px-3 py-1.5 font-medium transition-colors cursor-pointer",
+              sourceMode === "manual"
+                ? "bg-selected-surface text-foreground"
+                : "text-text-secondary hover:bg-muted hover:text-foreground",
+            )}
+          >
+            {supabaseConfigured ? "Historical Manual Baseline" : "Workspace Workload Baseline (Demo)"}
+          </button>
+        </div>
+
+        <span className="text-xs text-muted-foreground">
+          {sourceMode === "klaarin"
+            ? "Powered by synchronized Klaarin teams, time reports, capacity, and holidays"
+            : "Isolated manual & Excel baseline reporting"}
+        </span>
+      </div>
+
+      {sourceMode === "klaarin" && supabaseConfigured ? (
+        <KlaarinWorkloadDashboard />
+      ) : (
+        <HistoricalManualWorkloadView />
+      )}
+    </div>
+  );
+}
+
+export function HistoricalManualWorkloadView() {
   const { dataset } = useReportingStore();
 
   const activeProjects = useMemo(

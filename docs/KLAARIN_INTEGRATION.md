@@ -14,6 +14,7 @@ Dokumen ini menjelaskan arsitektur, alur konfigurasi, mode koneksi, aturan pemet
 - [8. Batasan & Safeguards](#8-batasan--safeguards)
 - [9. Sinkronisasi Task Produksi](#9-sinkronisasi-task-produksi)
 - [10. Phase 4A: Direktori Tim, Log Waktu, Workload Asli & Hari Libur Klaarin](#10-phase-4a-direktori-tim-log-waktu-workload-asli--hari-libur-klaarin)
+- [11. Phase 4B: Dashboard Team Workload, Kapasitas & Target Bulanan](#11-phase-4b-dashboard-team-workload-kapasitas--target-bulanan)
 
 ---
 
@@ -190,3 +191,41 @@ Selain scope dasar (`profile:read`, `projects:read`, `tasks:read`), Phase 4A men
 3. Klik **Sync Team Directory**, pilih tim induk target (misalnya tim IT Floothink) beserta sub-tim turunannya, lalu simpan pilihan tim.
 4. Setelah mendapat persetujuan sinkronisasi produksi, jalankan **Sync Time Logs**, **Sync Workload**, dan **Sync Holidays** untuk rentang tanggal `Asia/Jakarta` yang diinginkan.
 5. **Prasyarat Phase 4B:** Data yang sudah siap dipakai melalui selector server (`readSyncedTeamWorkloadForPhase4B`) mencakup jam aktual harian/mingguan/bulanan (terbagi akurat lintas tengah malam WIB), jam estimasi terpisah dari task tersinkronisasi, kapasitas lokal, hari libur, serta baseline target bulanan **70%** (`MONTHLY_WORKLOAD_TARGET_PCT`).
+
+---
+
+## 11. Phase 4B: Dashboard Team Workload, Kapasitas & Target Bulanan
+
+Phase 4B mengubah halaman **Team Workload** (`/workload`) menjadi dashboard manajemen berbasis data sinkronisasi Klaarin melalui endpoint server-side `/api/workload/dashboard`, sembari mempertahankan akses terpisah ke **Historical Manual Baseline** agar laporan manual historis tidak tertimpa.
+
+### Definisi & Rumus Perhitungan Resmi
+
+Seluruh rumus dihitung di `src/lib/calculations/klaarin-workload-dashboard.ts` dalam zona waktu `Asia/Jakarta` tanpa pembulatan antara (hanya dibulatkan saat ditampilkan):
+
+| Metrik | Rumus | Catatan |
+|---|---|---|
+| **Actual Period Utilization** | `(Actual Logged Hours / Effective Period Capacity) × 100` | Boleh > 100%; menghasilkan `Not Applicable` jika kapasitas periode = `0h`. |
+| **Estimated Allocation %** | `(Estimated Task Hours / Effective Period Capacity) × 100` | Estimasi task tumpang tindih dihitung sekali per periode, **tidak pernah** ditambahkan ke jam aktual. |
+| **Full-Month Utilization** | `(Actual Logged Hours in Month / Effective Full-Month Capacity) × 100` | Pembanding pencapaian target bulanan penuh. |
+| **Month-to-Date (MTD) Utilization** | `(Actual Logged Hours Through Cutoff / Effective Elapsed Capacity) × 100` | memakai tanggal *cutoff* yang identik antara kapasitas berjalan dan jam log aktual. |
+| **Full-Month Target Hours** | `Effective Full-Month Capacity × (Monthly Target % / 100)` | Default target **70%** (dapat diubah Administrator lewat Settings → Capacity atau kontrol Target di `/workload`). |
+| **Expected Progress (Elapsed)** | `Effective Elapsed Capacity × (Monthly Target % / 100)` | Menghindari peringatan palsu pada awal bulan. |
+| **Remaining Hours to Target** | `max(0, Full-Month Target Hours − Actual Logged Hours in Month)` | Sisa kebutuhan jam aktual hingga target bulan tercapai. |
+| **Target Attainment %** | `(Actual Logged Hours in Month / Full-Month Target Hours) × 100` | Rasio pemenuhan target bulanan saat ini. |
+| **Team Utilization (Weighted)** | `(Total Eligible Actual Hours / Total Eligible Capacity) × 100` | Menggunakan rata-rata berbobot total, **bukan** rata-rata persentase individu. |
+
+### Metrik Asli Klaarin vs Metrik FynFlow
+
+- **Metrik Asli Klaarin (`get_dashboard_workload`):** Menampilkan `activeHours`, `remainingHours`, `todoHours`, `inProgressHours`, `internalReviewHours`, `clientReviewHours`, `completedHours`, `utilizationPercentage`, serta `timeDataAvailable` apa adanya sebagai referensi *Native Klaarin Workload Snapshot* pada drawer anggota.
+- **Perbedaan Batas Minggu:** Minggu pelaporan FynFlow menggunakan bucket kalender bulanan `W1 (1–7)`, `W2 (8–14)`, `W3 (15–21)`, dan `W4 (22–akhir bulan)` dalam `Asia/Jakarta`. Saat mode **Weekly** dipilih, jam aktual dihitung langsung dari entri waktu terdeduplikasi per tanggal WIB, bukan mencampurkan snapshot bulanan/harian Klaarin.
+
+### Aturan Kapasitas Efektif, Ketersediaan Data & Filter Proyek
+
+- **Kapasitas Tanpa Pemotongan Ganda:** Jika snapshot `klaarin_workload_snapshots` memiliki jendela tanggal persis sama dan tanpa filter proyek, nilai `total_capacity_hours` dari Klaarin (yang sudah memotong hari libur dan cuti) dipakai langsung sebagai `effectivePeriodCapacityHours`. Untuk tampilan harian, mingguan `W1–W4`, atau rentang kustom, kapasitas dihitung dari hari kerja terjadwal dikurangi `klaarin_calendar_holidays` × `workingHoursPerDay` Klaarin. Nilai `0h` ditampilkan sebagai `Not Applicable`.
+- **Keterbatasan Ketersediaan Data:** Apabila log waktu belum disinkronkan atau Klaarin melaporkan `timeDataAvailable: false` tanpa entri, UI menampilkan `Data Unavailable` (tidak pernah menampilkan `0h` palsu). `No Logged Activity` hanya muncul jika data terotorisasi lengkap mengonfirmasi nol jam selesai. Timer berjalan (`is_running = true`) dikecualikan dari jam final.
+- **Semantik Filter Proyek:** Memilih satu proyek pada `/workload` membagi jam proyek tersebut dengan **total kapasitas penuh anggota** (*Project Contribution*), tidak memberi label *Behind Target Pace* atau *Underallocated*, dan mengungkap entri dari proyek belum terpetakan ke Master Timeline agar cakupan kerja tetap akurat.
+
+### Izin Pelaporan, Kesegaran Data & Prasyarat Cron Mendatang
+
+- **Hak Akses:** Seluruh akun aktif terautentikasi (`administrator`, `project_manager`, `management_viewer`) dapat membuka `/workload` dan drilldown anggota secara baca-saja tanpa menampilkan deskripsi log waktu, komentar admin, email, maupun isi task privat (`isPrivate = true`). Pemicu sinkronisasi manual **Sync Workload** dan pengubah Target Bulanan khusus Administrator.
+- **Kesegaran Data & Prasyarat Otomatisasi:** Banner kesegaran menampilkan waktu sinkronisasi terakhir dan peringatan *stale* bila data lebih dari 24 jam. Sinkronisasi terjadwal (`09:00 WIB` / cron UTC `0 2 * * *`) tetap nonaktif di Phase 4B dan baru akan diaktifkan setelah migrasi `20261210155909_klaarin_team_workload_data.sql`, persetujuan scope `upgrade`, serta verifikasi produksi lengkap disetujui pada fase berikutnya.

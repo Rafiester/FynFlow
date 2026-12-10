@@ -6,6 +6,12 @@ import {
   getCurrentJakartaMonthBounds, resolveDescendantTeamIds, resolveMonthTargetBaseline,
   toJakartaUtcRange,
 } from "@/lib/calculations/klaarin-workload";
+import {
+  computeKlaarinWorkloadDashboard, resolveWorkloadPeriodBounds,
+  type DashboardCalcSnapshot, type DashboardCalcTask, type DashboardCalcTimeEntry,
+} from "@/lib/calculations/klaarin-workload-dashboard";
+import type { WorkloadDashboardQuery, WorkloadDashboardResponse } from "@/features/klaarin/workload-dashboard-model";
+import type { KlaarinTeamRecord } from "@/features/klaarin/workload-model";
 import type { WeekBucketNumber } from "@/types/domain";
 
 export interface Phase4BMemberWorkloadData {
@@ -223,4 +229,165 @@ export async function readSyncedTeamWorkloadForPhase4B(params: {
     holidays: (holidaysRes.data ?? []).map((h) => ({ date: h.holiday_date, name: h.name })),
     members,
   };
+}
+
+/**
+ * Server-side bounded reader and aggregator for the Phase 4B Team Workload Dashboard.
+ * Reads synchronized Phase 4A tables without transferring raw entries or secrets to the browser.
+ */
+export async function readKlaarinWorkloadDashboard(
+  query: WorkloadDashboardQuery,
+): Promise<WorkloadDashboardResponse> {
+  const { workspaceId } = getKlaarinConfiguration();
+  const period = resolveWorkloadPeriodBounds({
+    mode: query.mode,
+    from: query.from,
+    to: query.to,
+    week: query.week,
+    cutoff: query.cutoff,
+  });
+
+  const queryFrom = period.periodFrom < period.monthFrom ? period.periodFrom : period.monthFrom;
+  const queryTo = period.periodTo > period.monthTo ? period.periodTo : period.monthTo;
+  const { startIso, endIso } = toJakartaUtcRange(queryFrom, queryTo);
+
+  const db = createSupabaseAdminClient();
+  const [
+    settingsRes,
+    connectionRes,
+    teamsRes,
+    membersRes,
+    membershipsRes,
+    entriesRes,
+    snapshotsRes,
+    holidaysRes,
+    tasksRes,
+    linksRes,
+    projectsRes,
+    runsRes,
+  ] = await Promise.all([
+    db.from("workspace_settings").select("settings").eq("id", "default").maybeSingle(),
+    db.from("klaarin_mcp_connection").select("expires_at,checks,last_success").eq("workspace_id", "default").maybeSingle(),
+    db.from("klaarin_teams")
+      .select("workspace_id,external_team_id,name,parent_team_id,is_selected,external_created_at,external_updated_at,last_synced_at")
+      .eq("workspace_id", workspaceId)
+      .order("name"),
+    db.from("klaarin_team_members")
+      .select("external_user_id,display_name,workspace_role,is_active,last_synced_at")
+      .eq("workspace_id", workspaceId)
+      .order("display_name", { nullsFirst: false }),
+    db.from("klaarin_team_memberships")
+      .select("external_team_id,external_user_id")
+      .eq("workspace_id", workspaceId),
+    db.from("klaarin_time_entries")
+      .select("external_entry_id,external_user_id,external_task_id,external_project_id,project_id,start_at,end_at,duration_seconds,is_running,task_is_archived")
+      .eq("workspace_id", workspaceId)
+      .is("removed_at", null)
+      .lte("start_at", endIso)
+      .or(`end_at.gte.${startIso},end_at.is.null`),
+    db.from("klaarin_workload_snapshots")
+      .select("external_user_id,display_name,workspace_role,period_mode,period_from,period_to,external_project_id,task_count,todo_hours,in_progress_hours,internal_review_hours,client_review_hours,completed_hours,active_hours,remaining_hours,total_capacity_hours,utilization_percentage,unavailable_reason,working_hours_per_day,working_days_per_month,total_monthly_hours,time_data_available,retrieved_at")
+      .eq("workspace_id", workspaceId)
+      .lte("period_from", queryTo)
+      .gte("period_to", queryFrom)
+      .order("retrieved_at", { ascending: false }),
+    db.from("klaarin_calendar_holidays")
+      .select("holiday_date,name,external_holiday_id,last_synced_at")
+      .eq("workspace_id", workspaceId)
+      .gte("holiday_date", queryFrom)
+      .lte("holiday_date", queryTo)
+      .order("holiday_date"),
+    db.from("klaarin_task_directory")
+      .select("external_task_id,external_project_id,project_id,payload")
+      .eq("workspace_id", workspaceId)
+      .not("payload", "is", null),
+    db.from("klaarin_task_project_links")
+      .select("project_id,external_project_id,external_project_name")
+      .eq("workspace_id", workspaceId),
+    db.from("projects")
+      .select("id,code,name")
+      .eq("is_archived", false),
+    db.from("klaarin_workload_sync_runs")
+      .select("sync_kind,status,finished_at,lease_until")
+      .eq("workspace_id", workspaceId)
+      .order("started_at", { ascending: false })
+      .limit(30),
+  ]);
+
+  if (
+    teamsRes.error || membersRes.error || membershipsRes.error || entriesRes.error ||
+    snapshotsRes.error || holidaysRes.error || tasksRes.error || linksRes.error ||
+    projectsRes.error || runsRes.error
+  ) {
+    throw new KlaarinFailure("workload_storage");
+  }
+
+  const wsSettings = (settingsRes.data?.settings ?? {}) as {
+    workingCapacity?: { workingDays?: number[]; monthlyTargetPct?: number };
+  };
+  const monthlyTargetPct =
+    typeof wsSettings.workingCapacity?.monthlyTargetPct === "number" &&
+    wsSettings.workingCapacity.monthlyTargetPct >= 10 &&
+    wsSettings.workingCapacity.monthlyTargetPct <= 100
+      ? wsSettings.workingCapacity.monthlyTargetPct
+      : MONTHLY_WORKLOAD_TARGET_PCT;
+  const workingDays = Array.isArray(wsSettings.workingCapacity?.workingDays)
+    ? wsSettings.workingCapacity!.workingDays
+    : undefined;
+
+  const projectById = new Map((projectsRes.data ?? []).map((p) => [p.id, p]));
+  const projectLinks = (linksRes.data ?? []).map((l) => ({
+    ...l,
+    localName: projectById.get(l.project_id)?.name,
+    localCode: projectById.get(l.project_id)?.code,
+  }));
+
+  const conn = connectionRes.data as {
+    expires_at: string | null;
+    checks?: { error?: string | null }[];
+    last_success?: { workspaceId?: string; refreshCapable?: boolean } | null;
+  } | null;
+  const latestCheckErr = conn?.checks?.[0]?.error ?? null;
+  const accessExpired = Boolean(conn?.expires_at && Date.parse(conn.expires_at) <= Date.now());
+  const klaarinConnected = Boolean(
+    conn?.last_success?.workspaceId === workspaceId &&
+    !latestCheckErr &&
+    (!accessExpired || conn.last_success?.refreshCapable),
+  );
+
+  const runs = runsRes.data ?? [];
+  const lastRunAt = (kind: "teams" | "time_logs" | "workload" | "calendar") =>
+    runs.find((r) => r.sync_kind === kind && r.status === "succeeded")?.finished_at ?? null;
+
+  return computeKlaarinWorkloadDashboard({
+    mode: period.mode,
+    periodFrom: period.periodFrom,
+    periodTo: period.periodTo,
+    monthFrom: period.monthFrom,
+    monthTo: period.monthTo,
+    cutoffDate: period.cutoffDate,
+    weekBucket: period.weekBucket,
+    periodLabel: period.periodLabel,
+    teamIdFilter: query.teamId ?? null,
+    memberIdFilter: query.memberId ?? null,
+    projectFilter: query.project ?? "all",
+    drilldownMemberId: query.memberId ?? null,
+    monthlyTargetPct,
+    workingDays,
+    klaarinConnected,
+    teams: (teamsRes.data ?? []) as KlaarinTeamRecord[],
+    members: membersRes.data ?? [],
+    memberships: membershipsRes.data ?? [],
+    timeEntries: (entriesRes.data ?? []) as DashboardCalcTimeEntry[],
+    snapshots: (snapshotsRes.data ?? []) as DashboardCalcSnapshot[],
+    holidays: holidaysRes.data ?? [],
+    tasks: (tasksRes.data ?? []) as DashboardCalcTask[],
+    projectLinks,
+    freshness: {
+      lastTeamSyncAt: lastRunAt("teams"),
+      lastTimeSyncAt: lastRunAt("time_logs"),
+      lastWorkloadSyncAt: lastRunAt("workload"),
+      lastCalendarSyncAt: lastRunAt("calendar"),
+    },
+  });
 }

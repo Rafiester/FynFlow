@@ -44,6 +44,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
       { date: "2027-01-01", name: "New Year's Day (National Holiday)" },
     ],
     timezone: JAKARTA_TIMEZONE,
+    monthlyTargetPct: 70,
   },
   timeline: {
     buckets: DEFAULT_WEEK_BUCKETS,
