@@ -27,7 +27,7 @@ export const connectionError = z.enum([
   "configuration", "authentication", "expired", "permissions", "workspace",
   "quota", "timeout", "provider", "response", "cancelled", "state", "limit", "storage",
   "task_access", "task_scope", "task_mapping", "task_mapping_conflict", "task_busy", "task_storage", "task_limit",
-  "workload_access", "workload_storage", "workload_busy", "workload_limit",
+  "workload_access", "workload_migration_missing", "workload_permission_denied", "workload_storage", "workload_busy", "workload_limit",
 ]);
 export type KlaarinErrorCode = z.infer<typeof connectionError>;
 export const klaarinErrorMessage: Record<KlaarinErrorCode, string> = {
@@ -52,6 +52,8 @@ export const klaarinErrorMessage: Record<KlaarinErrorCode, string> = {
   task_storage: "Task storage could not complete the request. Check the task directory migration and refresh the run history before retrying.",
   task_limit: "The project exceeded the task synchronization size limit. Select a narrower deadline range and try again.",
   workload_access: "Upgrade Klaarin permissions with a workspace administrator or lead account to read teams, time logs, workload, and holidays.",
+  workload_migration_missing: "Required Phase 4A database tables are missing on Supabase (migration 20261210155909_klaarin_team_workload_data.sql). Ask an administrator to apply pending migrations.",
+  workload_permission_denied: "Database permission denied while reading Klaarin workload tables. Verify RLS and service_role grants before retrying.",
   workload_storage: "Team and workload storage could not complete the request. Check the Phase 4A migration and refresh before retrying.",
   workload_busy: "A team or workload synchronization of this type is already running. Refresh before retrying.",
   workload_limit: "The requested reporting range exceeded the API entry limit. Choose a narrower date range and try again.",

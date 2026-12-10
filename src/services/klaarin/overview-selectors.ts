@@ -1,11 +1,16 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
-import type { ManagementOverviewQuery, ManagementOverviewResponse } from "@/features/overview/dashboard-model";
+import {
+  missingKlaarinWorkloadScopes,
+  type KlaarinConnectionDetails,
+} from "@/features/klaarin/connection-model";
+import type { ManagementOverviewQuery, ManagementOverviewResponse, OverviewDiagnostic } from "@/features/overview/dashboard-model";
 import type { KlaarinTeamRecord } from "@/features/klaarin/workload-model";
 import { MONTHLY_WORKLOAD_TARGET_PCT, toJakartaUtcRange } from "@/lib/calculations/klaarin-workload";
 import { resolveWorkloadPeriodBounds, type DashboardCalcSnapshot, type DashboardCalcTask, type DashboardCalcTimeEntry } from "@/lib/calculations/klaarin-workload-dashboard";
 import { computeManagementOverview, type OverviewProjectInput } from "@/lib/calculations/management-overview";
 import { getKlaarinConfiguration } from "./connection";
 import { KlaarinFailure } from "./oauth";
+import { classifyPostgrestStorageError } from "./storage-diagnostics";
 
 /**
  * Server-side bounded reader and typed selector for Phase 6A Management Overview
@@ -60,12 +65,86 @@ export async function readManagementOverviewDataset(
     db.from("klaarin_scheduled_sync_runs").select("status").eq("workspace_id", workspaceId).order("started_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
-  if (
-    projectsRes.error || linksRes.error || tasksRes.error || taskRunRes.error ||
-    teamsRes.error || membersRes.error || membershipsRes.error || entriesRes.error ||
-    snapshotsRes.error || holidaysRes.error || workloadRunsRes.error
-  ) {
-    throw new KlaarinFailure("workload_storage");
+  if (projectsRes.error) {
+    const classified = classifyPostgrestStorageError(projectsRes.error, "projects", "projects");
+    throw new KlaarinFailure(classified.code);
+  }
+
+  const diagnostics: OverviewDiagnostic[] = [];
+  let partialData = false;
+
+  const taskQueries: [string, { error?: { code?: string | null; message?: string | null } | null }][] = [
+    ["klaarin_task_project_links", linksRes],
+    ["klaarin_task_directory", tasksRes],
+    ["klaarin_task_sync_runs", taskRunRes],
+  ];
+  const taskFailure = taskQueries.find(([, res]) => Boolean(res.error));
+  const taskStorageAvailable = !taskFailure;
+  if (taskFailure) {
+    partialData = true;
+    const classified = classifyPostgrestStorageError(taskFailure[1].error, "tasks", taskFailure[0]);
+    diagnostics.push({
+      category: classified.category === "storage_error" ? "source_unavailable" : classified.category,
+      severity: "error",
+      title:
+        classified.category === "migration_missing"
+          ? "Phase 3 task directory migration pending"
+          : classified.category === "permission_denied"
+            ? "Database permission denied on task directory"
+            : "Task directory query failed",
+      detail:
+        classified.category === "migration_missing"
+          ? "Task mapping and directory tables require migration 20261210111915_klaarin_task_directory.sql. Existing FynFlow projects remain visible."
+          : "Could not load synchronized Klaarin project mappings or tasks; showing workspace projects with partial status.",
+      actionHref: "/integration",
+      actionLabel: "Open Integration Center",
+    });
+  }
+
+  const workloadQueries: [string, { error?: { code?: string | null; message?: string | null } | null }][] = [
+    ["klaarin_teams", teamsRes],
+    ["klaarin_team_members", membersRes],
+    ["klaarin_team_memberships", membershipsRes],
+    ["klaarin_time_entries", entriesRes],
+    ["klaarin_workload_snapshots", snapshotsRes],
+    ["klaarin_calendar_holidays", holidaysRes],
+    ["klaarin_workload_sync_runs", workloadRunsRes],
+  ];
+  const workloadFailure = workloadQueries.find(([, res]) => Boolean(res.error));
+  const workloadStorageAvailable = !workloadFailure;
+  if (workloadFailure) {
+    partialData = true;
+    const classified = classifyPostgrestStorageError(workloadFailure[1].error, "workload", workloadFailure[0]);
+    diagnostics.push({
+      category: classified.category === "storage_error" ? "source_unavailable" : classified.category,
+      severity: "error",
+      title:
+        classified.category === "migration_missing"
+          ? "Phase 4A database migration missing"
+          : classified.category === "permission_denied"
+            ? "Database permission denied on workload tables"
+            : "Team workload storage query failed",
+      detail:
+        classified.category === "migration_missing"
+          ? "Tables for team directory, time logs, and workload metrics require applying migration 20261210155909_klaarin_team_workload_data.sql on FynFlow-Live. Project Health continues loading available projects and tasks."
+          : classified.category === "permission_denied"
+            ? "Database role lacks required read grants on Phase 4A workload tables. Project Health continues loading available projects and tasks."
+            : "Could not read Phase 4A workload records. Retry or inspect Supabase logs.",
+      actionHref: "/workload",
+      actionLabel: "Check Team Workload",
+    });
+  }
+
+  if (scheduledRunRes.error) {
+    const classified = classifyPostgrestStorageError(scheduledRunRes.error, "schedule", "klaarin_scheduled_sync_runs");
+    if (classified.category === "migration_missing") {
+      diagnostics.push({
+        category: "migration_missing",
+        severity: "info",
+        title: "Phase 5 automatic sync migration pending",
+        detail: "Scheduled job history requires migration 20261210161956_klaarin_scheduled_sync.sql on FynFlow-Live.",
+      });
+    }
   }
 
   const wsSettings = (settingsRes.data?.settings ?? {}) as {
@@ -83,7 +162,8 @@ export async function readManagementOverviewDataset(
 
   const projects = (projectsRes.data ?? []) as OverviewProjectInput[];
   const projectById = new Map(projects.map((p) => [p.id, p]));
-  const projectLinks = (linksRes.data ?? []).map((l) => ({
+  const rawLinks = taskStorageAvailable ? (linksRes.data ?? []) : [];
+  const projectLinks = rawLinks.map((l) => ({
     ...l,
     localName: projectById.get(l.project_id)?.name,
     localCode: projectById.get(l.project_id)?.code,
@@ -92,7 +172,7 @@ export async function readManagementOverviewDataset(
   const conn = connectionRes.data as {
     expires_at: string | null;
     checks?: { error?: string | null }[];
-    last_success?: { workspaceId?: string; refreshCapable?: boolean } | null;
+    last_success?: KlaarinConnectionDetails | null;
   } | null;
   const latestCheckErr = conn?.checks?.[0]?.error ?? null;
   const accessExpired = Boolean(conn?.expires_at && Date.parse(conn.expires_at) <= Date.now());
@@ -108,7 +188,86 @@ export async function readManagementOverviewDataset(
     (conn?.expires_at && accessExpired && !refreshCapable),
   );
 
-  const wlRuns = workloadRunsRes.data ?? [];
+  if (!conn?.last_success) {
+    diagnostics.push({
+      category: "sync_required",
+      severity: "warning",
+      title: "Klaarin authorization required",
+      detail: "Connect Klaarin MCP in Integration Center to synchronize projects, tasks, teams, and actual working hours.",
+      actionHref: "/integration",
+      actionLabel: "Connect Klaarin",
+    });
+  } else {
+    const missingScopes = missingKlaarinWorkloadScopes(conn.last_success);
+    if (!conn.last_success.taskAccess || missingScopes.length > 0) {
+      diagnostics.push({
+        category: "missing_oauth_scopes",
+        severity: "warning",
+        title: "Required Klaarin permissions missing",
+        detail: [
+          !conn.last_success.taskAccess ? "Task read access (tasks:read with workspace admin role) is missing." : "",
+          missingScopes.length > 0 ? `Missing Phase 4A workload scopes: ${missingScopes.join(", ")}.` : "",
+        ].filter(Boolean).join(" "),
+        actionHref: "/integration",
+        actionLabel: "Upgrade Permissions",
+      });
+    }
+  }
+
+  if (taskStorageAvailable && rawLinks.length === 0) {
+    diagnostics.push({
+      category: "no_approved_mappings",
+      severity: "info",
+      title: "No approved project mappings",
+      detail: "Workspace projects currently show Data Unavailable until mapped to Klaarin projects in Integration Center.",
+      actionHref: "/integration",
+      actionLabel: "Manage Mappings",
+    });
+  }
+
+  const safeTeams = (workloadStorageAvailable ? teamsRes.data ?? [] : []) as KlaarinTeamRecord[];
+  const safeMembers = workloadStorageAvailable ? (membersRes.data ?? []) : [];
+  const safeMemberships = workloadStorageAvailable ? (membershipsRes.data ?? []) : [];
+  const safeEntries = (workloadStorageAvailable ? (entriesRes.data ?? []) : []) as DashboardCalcTimeEntry[];
+  const safeSnapshots = (workloadStorageAvailable ? (snapshotsRes.data ?? []) : []) as DashboardCalcSnapshot[];
+  const safeHolidays = workloadStorageAvailable ? (holidaysRes.data ?? []) : [];
+  const safeTasks = (taskStorageAvailable ? (tasksRes.data ?? []) : []) as DashboardCalcTask[];
+  const lastTaskSyncAt = taskStorageAvailable ? (taskRunRes.data?.finished_at ?? null) : null;
+
+  if (workloadStorageAvailable) {
+    if (safeTeams.length === 0) {
+      diagnostics.push({
+        category: "sync_required",
+        severity: "info",
+        title: "Synchronization required",
+        detail: "No synchronized team directory or time logs found yet. Run manual synchronization or enable the daily schedule in Integration Center.",
+        actionHref: "/integration",
+        actionLabel: "Sync in Integration Center",
+      });
+    } else if (!safeTeams.some((t) => t.is_selected)) {
+      diagnostics.push({
+        category: "no_team_selected",
+        severity: "info",
+        title: "No default team selected",
+        detail: "All synced teams are currently aggregated because no default IT team has been selected in Integration Center.",
+        actionHref: "/integration",
+        actionLabel: "Select Teams",
+      });
+    }
+  }
+
+  if (taskStorageAvailable && rawLinks.length > 0 && lastTaskSyncAt === null) {
+    diagnostics.push({
+      category: "sync_required",
+      severity: "info",
+      title: "Task synchronization required",
+      detail: `${rawLinks.length} project mapping(s) approved, waiting for initial task directory sync.`,
+      actionHref: "/integration",
+      actionLabel: "Sync Tasks",
+    });
+  }
+
+  const wlRuns = workloadStorageAvailable ? (workloadRunsRes.data ?? []) : [];
   const lastWorkloadRunAt = (kind: "teams" | "time_logs" | "workload" | "calendar") =>
     wlRuns.find((r) => r.sync_kind === kind)?.finished_at ?? null;
 
@@ -132,13 +291,13 @@ export async function readManagementOverviewDataset(
       monthlyTargetPct,
       workingDays,
       klaarinConnected,
-      teams: (teamsRes.data ?? []) as KlaarinTeamRecord[],
-      members: membersRes.data ?? [],
-      memberships: membershipsRes.data ?? [],
-      timeEntries: (entriesRes.data ?? []) as DashboardCalcTimeEntry[],
-      snapshots: (snapshotsRes.data ?? []) as DashboardCalcSnapshot[],
-      holidays: holidaysRes.data ?? [],
-      tasks: (tasksRes.data ?? []) as DashboardCalcTask[],
+      teams: safeTeams,
+      members: safeMembers,
+      memberships: safeMemberships,
+      timeEntries: safeEntries,
+      snapshots: safeSnapshots,
+      holidays: safeHolidays,
+      tasks: safeTasks,
       projectLinks,
       freshness: {
         lastTeamSyncAt: lastWorkloadRunAt("teams"),
@@ -148,12 +307,15 @@ export async function readManagementOverviewDataset(
       },
     },
     projects,
-    lastTaskSyncAt: taskRunRes.data?.finished_at ?? null,
+    lastTaskSyncAt,
     latestScheduledSyncStatus: latestSchedStatus,
     requiresReauthorization,
     upcomingDays: query.upcomingDays,
     reviewStaleDays: query.reviewStaleDays,
     projectDetailId: query.projectDetailId ?? null,
     assigneeIdFilter: query.assigneeId ?? null,
+    workloadStorageAvailable,
+    partialData,
+    diagnostics,
   });
 }

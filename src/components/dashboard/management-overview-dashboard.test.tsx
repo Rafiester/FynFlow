@@ -1,3 +1,4 @@
+import type React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -7,6 +8,13 @@ import { computeManagementOverview } from "@/lib/calculations/management-overvie
 
 vi.mock("@/hooks/use-auth-context", () => ({
   useAuthSession: () => ({ effectiveRole: "administrator", supabaseConfigured: true }),
+}));
+
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
+    open ? <div role="dialog">{children}</div> : null,
+  SheetContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
 }));
 
 function buildOverviewFixture() {
@@ -108,6 +116,42 @@ describe("Phase 6A Management Overview UI & Project Detail Drawer", () => {
     expect(html).toContain("6.0h");
     expect(html).toContain("Team Workload Risk Overview");
     expect(html).toContain("Actual Daily Logged Hours vs. Target Pace (Asia/Jakarta)");
+  });
+
+  it("does not open ProjectDetailDrawer on initial mount when detail query is disabled, and renders error + diagnostics cleanly", () => {
+    const queryClient = new QueryClient();
+    const overview = buildOverviewFixture();
+    queryClient.setQueryData(
+      ["overview-dashboard", "monthly", overview.period.from, overview.period.to, 2, "", "all", "", 7],
+      overview,
+    );
+    queryClient.setQueryData(
+      ["overview-dashboard", "monthly", overview.period.from, overview.period.to, 1, "", "all", "", 7],
+      overview,
+    );
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <ManagementOverviewDashboard />
+      </QueryClientProvider>,
+    );
+    expect(html).not.toContain("Loading project details");
+    expect(html).not.toContain("role=\"dialog\"");
+
+    const errorHtml = renderToStaticMarkup(
+      <ProjectDetailDrawer
+        open
+        detail={null}
+        loading={false}
+        error="Project details request failed cleanly"
+        periodLabel="2026-12"
+        onRetry={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(errorHtml).toContain("Project details request failed cleanly");
+    expect(errorHtml).toContain(">Retry<");
+    expect(errorHtml).toContain(">Close<");
   });
 
   it("renders closed ProjectDetailDrawer cleanly when detail is null", () => {

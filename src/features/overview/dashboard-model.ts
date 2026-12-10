@@ -144,6 +144,24 @@ export interface ManagementOverviewKpis {
   membersBehindPaceCount: number;
 }
 
+export type OverviewDiagnosticCategory =
+  | "migration_missing"
+  | "permission_denied"
+  | "missing_oauth_scopes"
+  | "no_approved_mappings"
+  | "no_team_selected"
+  | "sync_required"
+  | "source_unavailable";
+
+export interface OverviewDiagnostic {
+  category: OverviewDiagnosticCategory;
+  severity: "error" | "warning" | "info";
+  title: string;
+  detail: string;
+  actionHref?: string;
+  actionLabel?: string;
+}
+
 export interface ManagementOverviewResponse {
   period: {
     mode: WorkloadViewMode;
@@ -191,5 +209,7 @@ export interface ManagementOverviewResponse {
     projects: { key: string; label: string; isMapped: boolean }[];
     assignees: { id: string; name: string }[];
   };
+  partialData?: boolean;
+  diagnostics?: OverviewDiagnostic[];
   projectDetail?: ProjectDetailDrilldown | null;
 }

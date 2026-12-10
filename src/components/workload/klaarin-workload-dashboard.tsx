@@ -321,8 +321,13 @@ export function KlaarinWorkloadDashboard() {
       ) : null}
       {syncFeedback ? <SectionMessage tone="info" role="status">{syncFeedback}</SectionMessage> : null}
       {query.error ? (
-        <SectionMessage tone="warning" role="status">
-          {query.error instanceof Error ? query.error.message : "Could not load synchronized workload metrics."}
+        <SectionMessage tone="warning" role="status" className="[&>div:last-child]:flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{query.error instanceof Error ? query.error.message : "Could not load synchronized workload metrics."}</span>
+            <Button size="sm" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
+              Retry
+            </Button>
+          </div>
         </SectionMessage>
       ) : null}
 
@@ -640,7 +645,19 @@ export function KlaarinWorkloadDashboard() {
                   </td>
                 </tr>
               ))}
-              {!query.isPending && sortedMembers.length === 0 ? (
+              {query.isPending && !data ? (
+                <tr>
+                  <td colSpan={10} className="px-3 py-6 text-center text-xs text-muted-foreground">
+                    Loading synchronized team workload metrics…
+                  </td>
+                </tr>
+              ) : query.isError && !data ? (
+                <tr>
+                  <td colSpan={10} className="px-3 py-6 text-center text-xs text-status-warning-foreground">
+                    Could not load team workload data. Review the error notice above or click Retry.
+                  </td>
+                </tr>
+              ) : sortedMembers.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="px-3 py-6 text-center text-xs text-muted-foreground">
                     No synchronized team members found. Sync Klaarin Team Directory &amp; Time Logs in Integration Center to populate operational data.
@@ -768,12 +785,18 @@ export function KlaarinWorkloadDashboard() {
       ) : null}
 
       <MemberDrilldownDrawer
-        drilldown={drilldownQuery.data?.drilldown ?? null}
-        loading={drilldownQuery.isPending}
-        error={drilldownQuery.error instanceof Error ? drilldownQuery.error.message : null}
-        periodLabel={data?.period.label ?? from}
+        open={Boolean(drilldownUserId)}
+        drilldown={
+          drilldownUserId && drilldownQuery.data?.drilldown?.member.externalUserId === drilldownUserId
+            ? drilldownQuery.data.drilldown
+            : null
+        }
+        loading={Boolean(drilldownUserId) && drilldownQuery.isFetching}
+        error={Boolean(drilldownUserId) && drilldownQuery.error instanceof Error ? drilldownQuery.error.message : null}
+        periodLabel={data?.period.label ?? ""}
         monthlyTargetPct={activeTargetPct}
         isProjectFiltered={Boolean(data?.filters.isProjectFiltered)}
+        onRetry={() => void drilldownQuery.refetch()}
         onClose={() => setDrilldownUserId(null)}
       />
     </div>

@@ -224,8 +224,16 @@ export function ManagementOverviewDashboard() {
       });
   }, [data?.projects, healthFilter, statusFilter, search, sortKey, sortAsc]);
 
-  const badge = freshnessBadge(data?.freshness.overallState ?? "missing");
+  const badge = query.isPending && !data
+    ? { label: "Loading Overview…", variant: "info" as const }
+    : query.isError && !data
+      ? { label: "Overview Load Error", variant: "error" as const }
+      : freshnessBadge(data?.freshness.overallState ?? "missing");
   const kpis = data?.kpis;
+  const activeDetail =
+    detailProjectKey && detailQuery.data?.projectDetail?.project.projectKey === detailProjectKey
+      ? detailQuery.data.projectDetail
+      : null;
 
   return (
     <div className="space-y-4">
@@ -234,11 +242,19 @@ export function ManagementOverviewDashboard() {
         <div className="flex flex-wrap items-center gap-2.5">
           <Badge variant={badge.variant}>{badge.label}</Badge>
           <span className="text-muted-foreground">
-            Tasks: {data?.freshness.lastTaskSyncAt ? formatTimestampJakarta(data.freshness.lastTaskSyncAt) : "Not synced"}
-            {" · "}
-            Time/Workload: {data?.freshness.lastTimeSyncAt ? formatTimestampJakarta(data.freshness.lastTimeSyncAt) : "Not synced"}
-            {" · "}
-            Cutoff: {data?.period.cutoffDate ?? "None"} WIB
+            {query.isPending && !data
+              ? "Retrieving synchronized projects, tasks, and workload status…"
+              : query.isError && !data
+                ? "Could not load overview dataset — retry or check diagnostics below."
+                : (
+                  <>
+                    Tasks: {data?.freshness.lastTaskSyncAt ? formatTimestampJakarta(data.freshness.lastTaskSyncAt) : "Not synced"}
+                    {" · "}
+                    Time/Workload: {data?.freshness.lastTimeSyncAt ? formatTimestampJakarta(data.freshness.lastTimeSyncAt) : "Not synced"}
+                    {" · "}
+                    Cutoff: {data?.period.cutoffDate ?? "None"} WIB
+                  </>
+                )}
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -259,9 +275,33 @@ export function ManagementOverviewDashboard() {
           {data.freshness.coverageNotes[0]}
         </SectionMessage>
       ) : null}
+      {(data?.diagnostics ?? []).map((diag, idx) => (
+        <SectionMessage
+          key={`${diag.category}-${idx}`}
+          tone={diag.severity === "error" ? "warning" : diag.severity === "warning" ? "warning" : "info"}
+          role="status"
+          className="[&>div:last-child]:flex-1"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>{diag.title}:</strong> {diag.detail}
+            </span>
+            {diag.actionHref && diag.actionLabel ? (
+              <Link href={diag.actionHref} className="text-xs font-medium underline underline-offset-2 hover:text-foreground">
+                {diag.actionLabel}
+              </Link>
+            ) : null}
+          </div>
+        </SectionMessage>
+      ))}
       {query.error ? (
-        <SectionMessage tone="warning" role="status">
-          {query.error instanceof Error ? query.error.message : "Could not load management overview."}
+        <SectionMessage tone="warning" role="status" className="[&>div:last-child]:flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{query.error instanceof Error ? query.error.message : "Could not load management overview."}</span>
+            <Button size="sm" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
+              Retry
+            </Button>
+          </div>
         </SectionMessage>
       ) : null}
 
@@ -347,7 +387,7 @@ export function ManagementOverviewDashboard() {
           <div className="text-[11px] font-medium text-muted-foreground">Active Projects</div>
           <div className="mt-1 text-lg font-semibold tabular-nums">{kpis ? kpis.activeProjectsCount : "—"}</div>
           <div className="text-[10px] text-muted-foreground tabular-nums">
-            {kpis ? `${kpis.onTrackProjectsCount} on track` : "Loading…"}
+            {kpis ? `${kpis.onTrackProjectsCount} on track` : query.isError ? "Request failed" : "Loading…"}
           </div>
         </div>
         <div className="rounded-md border border-border bg-surface p-3" title="Deterministic health rule: At Risk (critical overdue/blocked) vs Needs Attention">
@@ -527,7 +567,19 @@ export function ManagementOverviewDashboard() {
                   </td>
                 </tr>
               ))}
-              {!query.isPending && filteredProjects.length === 0 ? (
+              {query.isPending && !data ? (
+                <tr>
+                  <td colSpan={9} className="px-3 py-6 text-center text-xs text-muted-foreground">
+                    Loading workspace projects and task health…
+                  </td>
+                </tr>
+              ) : query.isError && !data ? (
+                <tr>
+                  <td colSpan={9} className="px-3 py-6 text-center text-xs text-status-warning-foreground">
+                    Could not load project health overview. Check the diagnostic banner above or click Retry.
+                  </td>
+                </tr>
+              ) : filteredProjects.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-3 py-6 text-center text-xs text-muted-foreground">
                     No matching projects found for this filter.
@@ -755,10 +807,12 @@ export function ManagementOverviewDashboard() {
       ) : null}
 
       <ProjectDetailDrawer
-        detail={detailQuery.data?.projectDetail ?? null}
-        loading={detailQuery.isPending}
-        error={detailQuery.error instanceof Error ? detailQuery.error.message : null}
-        periodLabel={data?.period.label ?? from}
+        open={Boolean(detailProjectKey)}
+        detail={activeDetail}
+        loading={Boolean(detailProjectKey) && detailQuery.isFetching}
+        error={Boolean(detailProjectKey) && detailQuery.error instanceof Error ? detailQuery.error.message : null}
+        periodLabel={data?.period.label ?? ""}
+        onRetry={() => void detailQuery.refetch()}
         onClose={() => setDetailProjectKey(null)}
       />
     </div>

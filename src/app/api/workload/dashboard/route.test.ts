@@ -83,3 +83,43 @@ it("serves bounded server-side Klaarin workload aggregation and drilldown for au
   });
   expect(JSON.stringify(body)).not.toContain("sb_secret_fixture");
 });
+
+it("classifies missing Phase 4A tables explicitly instead of a generic storage failure", async () => {
+  vi.stubEnv("KLAARIN_MCP_ENCRYPTION_KEY", Buffer.alloc(32, 3).toString("base64"));
+  vi.stubEnv("KLAARIN_MCP_WORKSPACE_ID", "cmp0x0j9s0002x8r21uuynchk");
+  vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_fixture");
+  mocks.auth.mockResolvedValue({ ok: true, user: { id: "pm-1", role: "project_manager" } });
+
+  const missing: Record<string, unknown> = {
+    workspace_settings: { data: null, error: null },
+    klaarin_mcp_connection: { data: null, error: null },
+    klaarin_teams: { data: null, error: { code: "42P01", message: 'relation "public.klaarin_teams" does not exist' } },
+    klaarin_team_members: { data: [], error: null },
+    klaarin_team_memberships: { data: [], error: null },
+    klaarin_time_entries: { data: [], error: null },
+    klaarin_workload_snapshots: { data: [], error: null },
+    klaarin_calendar_holidays: { data: [], error: null },
+    klaarin_task_directory: { data: [], error: null },
+    klaarin_task_project_links: { data: [], error: null },
+    projects: { data: [], error: null },
+    klaarin_workload_sync_runs: { data: [], error: null },
+  };
+
+  mocks.admin.mockReturnValue({
+    from: vi.fn((table: string) => {
+      const resolved = missing[table];
+      const chain: Record<string, unknown> = {
+        then: (resolve: (val: unknown) => void) => Promise.resolve(resolved).then(resolve),
+        select: () => chain, eq: () => chain, is: () => chain, not: () => chain,
+        lte: () => chain, gte: () => chain, or: () => chain, order: () => chain, limit: () => chain,
+        maybeSingle: () => Promise.resolve(resolved),
+      };
+      return chain;
+    }),
+  });
+
+  const res = await GET(new NextRequest(`${url}?mode=monthly&from=2026-12-01&to=2026-12-31`));
+  expect(res.status).toBe(503);
+  const body = await res.json();
+  expect(body.code).toBe("workload_migration_missing");
+});

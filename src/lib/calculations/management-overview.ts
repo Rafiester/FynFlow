@@ -1,6 +1,6 @@
 import type {
   AttentionItem, ManagementOverviewResponse, ManagementTaskAlertItem,
-  OverdueSeverity, ProjectDetailDrilldown, ProjectHealthRow, ProjectHealthStatus,
+  OverdueSeverity, OverviewDiagnostic, ProjectDetailDrilldown, ProjectHealthRow, ProjectHealthStatus,
   ProjectWorkingHoursRow,
 } from "@/features/overview/dashboard-model";
 import {
@@ -37,6 +37,9 @@ export interface OverviewCalculationInput {
   projectDetailId?: string | null;
   assigneeIdFilter?: string | null;
   referenceTodayWib?: string;
+  workloadStorageAvailable?: boolean;
+  partialData?: boolean;
+  diagnostics?: OverviewDiagnostic[];
 }
 
 function diffCalendarDays(laterDate: string, earlierDate: string): number {
@@ -536,7 +539,7 @@ export function computeManagementOverview(input: OverviewCalculationInput): Mana
       href: "/integration",
     });
   }
-  if (wlFreshness.staleReason) {
+  if (input.workloadStorageAvailable !== false && wlFreshness.staleReason) {
     attentionItems.push({
       id: "freshness-stale",
       severity: "medium",
@@ -614,16 +617,22 @@ export function computeManagementOverview(input: OverviewCalculationInput): Mana
       ? "reauth_required"
       : input.latestScheduledSyncStatus === "failed"
         ? "failed"
-        : !hasTimeSync && !hasAnyTasks
-          ? "missing"
-          : wlFreshness.isStale || (input.workloadInput.projectLinks.length > 0 && !hasFreshTaskSync)
-            ? "stale"
-            : wlSummary.dataUnavailableCount > 0 || input.latestScheduledSyncStatus === "partial"
-              ? "partial"
-              : "complete";
+        : input.workloadStorageAvailable === false
+          ? (projectRows.length > 0 || hasAnyTasks ? "partial" : "missing")
+          : !hasTimeSync && !hasAnyTasks
+            ? "missing"
+            : wlFreshness.isStale || (input.workloadInput.projectLinks.length > 0 && !hasFreshTaskSync)
+              ? "stale"
+              : wlSummary.dataUnavailableCount > 0 || input.latestScheduledSyncStatus === "partial"
+                ? "partial"
+                : "complete";
 
   const coverageNotes: string[] = [];
-  if (wlFreshness.coverageNotice) coverageNotes.push(wlFreshness.coverageNotice);
+  if (input.workloadStorageAvailable === false) {
+    coverageNotes.push("Team workload and time-log storage is unavailable (pending Phase 4A migration). Project Health reflects available workspace projects and synchronized tasks.");
+  } else if (wlFreshness.coverageNotice) {
+    coverageNotes.push(wlFreshness.coverageNotice);
+  }
   coverageNotes.push("Project health reflects the latest synchronized task snapshot; historical per-month project health snapshots are unavailable.");
   coverageNotes.push("Review bottlenecks report elapsed days since Klaarin updatedAt (status transition timestamps are not exposed by the task sync schema).");
 
@@ -723,6 +732,8 @@ export function computeManagementOverview(input: OverviewCalculationInput): Mana
       projects: projectRows.map((p) => ({ key: p.projectKey, label: p.projectName, isMapped: p.isMapped })),
       assignees: workloadDashboard.options.members,
     },
+    partialData: Boolean(input.partialData || input.workloadStorageAvailable === false),
+    diagnostics: input.diagnostics ?? [],
     projectDetail,
   };
 }

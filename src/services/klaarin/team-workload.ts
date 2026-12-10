@@ -14,6 +14,7 @@ import {
   readKlaarinWorkloadSnapshot,
 } from "./mcp";
 import { KlaarinFailure } from "./oauth";
+import { classifyPostgrestStorageError } from "./storage-diagnostics";
 
 const teamsTable = "klaarin_teams";
 const membersTable = "klaarin_team_members";
@@ -28,9 +29,9 @@ const taskLinksTable = "klaarin_task_project_links";
 const runFields =
   "id,sync_kind,team_ids,period_from,period_to,started_at,finished_at,lease_until,status,stage,pages,retrieved,processed,details,error";
 
-function normalizePgError(error: { code?: string; message?: string } | null): never {
+function normalizePgError(error: { code?: string; message?: string } | null, table = "klaarin_workload_sync_runs"): never {
   if (error?.code === "23505") throw new KlaarinFailure("workload_busy");
-  throw new KlaarinFailure("workload_storage");
+  throw new KlaarinFailure(classifyPostgrestStorageError(error, "workload", table).code);
 }
 
 function getSelectedAndResolvedTeamIds(teams: KlaarinTeamRecord[]): { selectedTeamIds: number[]; resolvedTeamIds: number[] } {
@@ -97,11 +98,19 @@ export async function readKlaarinWorkloadOverview(filters: {
         .limit(20),
     ]);
 
-  if (
-    teamsRes.error || membersRes.error || membershipsRes.error || entriesRes.error ||
-    snapshotsRes.error || holidaysRes.error || tasksRes.error || runsRes.error
-  ) {
-    throw new KlaarinFailure("workload_storage");
+  const teamOvCheck = [
+    ["klaarin_teams", teamsRes],
+    ["klaarin_team_members", membersRes],
+    ["klaarin_team_memberships", membershipsRes],
+    ["klaarin_time_entries", entriesRes],
+    ["klaarin_workload_snapshots", snapshotsRes],
+    ["klaarin_calendar_holidays", holidaysRes],
+    ["klaarin_task_directory", tasksRes],
+    ["klaarin_workload_sync_runs", runsRes],
+  ] as const;
+  const firstOvErr = teamOvCheck.find(([, res]) => Boolean(res.error));
+  if (firstOvErr) {
+    throw new KlaarinFailure(classifyPostgrestStorageError(firstOvErr[1].error, "workload", firstOvErr[0]).code);
   }
 
   const teams = (teamsRes.data ?? []) as KlaarinTeamRecord[];
@@ -117,7 +126,7 @@ export async function readKlaarinWorkloadOverview(filters: {
     memberTeamsMap.set(membership.external_user_id, set);
   }
 
-  const snapshotByUser = new Map<string, (typeof snapshotsRes.data)[number]>();
+  const snapshotByUser = new Map<string, NonNullable<typeof snapshotsRes.data>[number]>();
   for (const snap of snapshotsRes.data ?? []) {
     if (!snapshotByUser.has(snap.external_user_id)) snapshotByUser.set(snap.external_user_id, snap);
   }

@@ -36,33 +36,37 @@ export function progressBadgeVariant(
 }
 
 export function MemberDrilldownDrawer({
+  open,
   drilldown,
   loading,
   error,
   periodLabel,
   monthlyTargetPct,
   isProjectFiltered,
+  onRetry,
   onClose,
 }: {
+  open?: boolean;
   drilldown: MemberWorkloadDrilldown | null;
   loading: boolean;
   error: string | null;
   periodLabel: string;
   monthlyTargetPct: number;
   isProjectFiltered: boolean;
+  onRetry?: () => void;
   onClose: () => void;
 }) {
-  const open = loading || Boolean(error) || drilldown !== null;
+  const isOpen = open ?? (loading || Boolean(error) || drilldown !== null);
   const member = drilldown?.member;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={isOpen} onOpenChange={(next) => !next && onClose()}>
       <SheetContent aria-describedby={undefined}>
         <div className="flex items-start justify-between gap-2 border-b border-border px-5 py-3.5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <DialogTitle className="text-base font-semibold">
-                {member ? member.displayName : "Loading member workload…"}
+                {member ? member.displayName : loading ? "Loading member workload…" : "Member Workload"}
               </DialogTitle>
               {member ? (
                 <Badge variant={progressBadgeVariant(member.progressStatus)}>
@@ -72,8 +76,12 @@ export function MemberDrilldownDrawer({
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {member
-                ? `${member.workspaceRole ?? "Member"} · ${member.teamNames.join(", ") || "No team"} · ${periodLabel}`
-                : periodLabel}
+                ? `${member.workspaceRole ?? "Member"} · ${member.teamNames.join(", ") || "No team"}${periodLabel ? ` · ${periodLabel}` : ""}`
+                : loading
+                  ? "Retrieving synchronized member workload breakdown…"
+                  : error
+                    ? "Member workload request failed"
+                    : "Member workload unavailable"}
             </p>
           </div>
           <Button
@@ -92,8 +100,12 @@ export function MemberDrilldownDrawer({
               <p>Loading synchronized member hours, project allocation, and task breakdown…</p>
             </div>
           ) : error ? (
-            <div className="rounded-panel border border-status-warning-border bg-status-warning-surface px-3 py-2 text-xs text-status-warning-foreground">
-              {error}
+            <div className="space-y-2 rounded-panel border border-status-warning-border bg-status-warning-surface px-3 py-2.5 text-xs text-status-warning-foreground">
+              <p>{error}</p>
+              <div className="flex items-center gap-2">
+                {onRetry ? <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button> : null}
+                <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
+              </div>
             </div>
           ) : drilldown && member ? (
             <>

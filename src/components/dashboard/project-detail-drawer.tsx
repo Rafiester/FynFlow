@@ -28,29 +28,33 @@ export function projectHealthVariant(
 }
 
 export function ProjectDetailDrawer({
+  open,
   detail,
   loading,
   error,
   periodLabel,
+  onRetry,
   onClose,
 }: {
+  open?: boolean;
   detail: ProjectDetailDrilldown | null;
   loading: boolean;
   error: string | null;
   periodLabel: string;
+  onRetry?: () => void;
   onClose: () => void;
 }) {
-  const open = loading || Boolean(error) || detail !== null;
+  const isOpen = open ?? (loading || Boolean(error) || detail !== null);
   const project = detail?.project;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={isOpen} onOpenChange={(next) => !next && onClose()}>
       <SheetContent aria-describedby={undefined}>
         <div className="flex items-start justify-between gap-2 border-b border-border px-5 py-3.5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <DialogTitle className="text-base font-semibold">
-                {project ? project.projectName : "Loading project details…"}
+                {project ? project.projectName : loading ? "Loading project details…" : "Project Details"}
               </DialogTitle>
               {project ? (
                 <Badge variant={projectHealthVariant(project.health)}>{project.health}</Badge>
@@ -58,8 +62,12 @@ export function ProjectDetailDrawer({
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {project
-                ? `${project.projectCode} · Status: ${project.nativeProjectStatus} · ${periodLabel}`
-                : periodLabel}
+                ? `${project.projectCode} · Status: ${project.nativeProjectStatus}${periodLabel ? ` · ${periodLabel}` : ""}`
+                : loading
+                  ? "Retrieving synchronized project health, deadlines, and hours…"
+                  : error
+                    ? "Project details request failed"
+                    : "Project details unavailable"}
             </p>
           </div>
           <div className="flex items-center gap-1">
@@ -84,8 +92,14 @@ export function ProjectDetailDrawer({
           {loading ? (
             <p className="text-xs text-muted-foreground">Loading synchronized project health, deadlines, and working hours…</p>
           ) : error ? (
-            <div className="rounded-panel border border-status-warning-border bg-status-warning-surface px-3 py-2 text-xs text-status-warning-foreground">
-              {error}
+            <div className="space-y-2 rounded-panel border border-status-warning-border bg-status-warning-surface px-3 py-2.5 text-xs text-status-warning-foreground">
+              <p>{error}</p>
+              <div className="flex items-center gap-2">
+                {onRetry ? (
+                  <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button>
+                ) : null}
+                <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
+              </div>
             </div>
           ) : detail && project ? (
             <>

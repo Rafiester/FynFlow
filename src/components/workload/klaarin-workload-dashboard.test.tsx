@@ -1,9 +1,17 @@
+import type React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { KlaarinWorkloadDashboard } from "./klaarin-workload-dashboard";
 import { MemberDrilldownDrawer } from "./member-drilldown-drawer";
 import { computeKlaarinWorkloadDashboard } from "@/lib/calculations/klaarin-workload-dashboard";
+
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
+    open ? <div role="dialog">{children}</div> : null,
+  SheetContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+}));
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
@@ -105,6 +113,7 @@ describe("Phase 4B workload dashboard and drilldown UI rendering", () => {
       </QueryClientProvider>,
     );
 
+    expect(html).not.toContain("Loading member workload");
     expect(html).toContain("Klaarin Connected");
     expect(html).toContain("daily");
     expect(html).toContain("weekly");
@@ -128,6 +137,14 @@ describe("Phase 4B workload dashboard and drilldown UI rendering", () => {
     expect(dashboard.drilldown?.member.displayName).toBe("Dina Putri");
     expect(dashboard.drilldown?.tasks).toHaveLength(2);
     expect(dashboard.drilldown?.member.unestimatedTaskCount).toBe(1);
+    const htmlWithoutDefault = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <KlaarinWorkloadDashboard />
+      </QueryClientProvider>,
+    );
+    expect(htmlWithoutDefault).not.toContain("Loading member workload");
+    expect(htmlWithoutDefault).not.toContain("role=\"dialog\"");
+
     const closedHtml = renderToStaticMarkup(
       <MemberDrilldownDrawer
         drilldown={null}

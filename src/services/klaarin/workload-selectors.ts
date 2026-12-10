@@ -1,6 +1,7 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { getKlaarinConfiguration } from "./connection";
 import { KlaarinFailure } from "./oauth";
+import { classifyPostgrestStorageError } from "./storage-diagnostics";
 import {
   MONTHLY_WORKLOAD_TARGET_PCT, aggregatePeriodTimeEntries, extractSyncedTaskHours,
   getCurrentJakartaMonthBounds, resolveDescendantTeamIds, resolveMonthTargetBaseline,
@@ -106,11 +107,18 @@ export async function readSyncedTeamWorkloadForPhase4B(params: {
         .not("payload", "is", null),
     ]);
 
-  if (
-    teamsRes.error || membersRes.error || membershipsRes.error || entriesRes.error ||
-    snapshotsRes.error || holidaysRes.error || tasksRes.error
-  ) {
-    throw new KlaarinFailure("workload_storage");
+  const phase4Check = [
+    ["klaarin_teams", teamsRes],
+    ["klaarin_team_members", membersRes],
+    ["klaarin_team_memberships", membershipsRes],
+    ["klaarin_time_entries", entriesRes],
+    ["klaarin_workload_snapshots", snapshotsRes],
+    ["klaarin_calendar_holidays", holidaysRes],
+    ["klaarin_task_directory", tasksRes],
+  ] as const;
+  const firstPhase4Err = phase4Check.find(([, res]) => Boolean(res.error));
+  if (firstPhase4Err) {
+    throw new KlaarinFailure(classifyPostgrestStorageError(firstPhase4Err[1].error, "workload", firstPhase4Err[0]).code);
   }
 
   const teams = teamsRes.data ?? [];
@@ -127,7 +135,7 @@ export async function readSyncedTeamWorkloadForPhase4B(params: {
     teamIdsByUser.set(row.external_user_id, set);
   }
 
-  const snapByUser = new Map<string, (typeof snapshotsRes.data)[number]>();
+  const snapByUser = new Map<string, NonNullable<typeof snapshotsRes.data>[number]>();
   for (const row of snapshotsRes.data ?? []) {
     if (!snapByUser.has(row.external_user_id)) snapByUser.set(row.external_user_id, row);
   }
@@ -314,12 +322,21 @@ export async function readKlaarinWorkloadDashboard(
       .limit(30),
   ]);
 
-  if (
-    teamsRes.error || membersRes.error || membershipsRes.error || entriesRes.error ||
-    snapshotsRes.error || holidaysRes.error || tasksRes.error || linksRes.error ||
-    projectsRes.error || runsRes.error
-  ) {
-    throw new KlaarinFailure("workload_storage");
+  const wlCheck = [
+    ["klaarin_teams", teamsRes],
+    ["klaarin_team_members", membersRes],
+    ["klaarin_team_memberships", membershipsRes],
+    ["klaarin_time_entries", entriesRes],
+    ["klaarin_workload_snapshots", snapshotsRes],
+    ["klaarin_calendar_holidays", holidaysRes],
+    ["klaarin_task_directory", tasksRes],
+    ["klaarin_task_project_links", linksRes],
+    ["projects", projectsRes],
+    ["klaarin_workload_sync_runs", runsRes],
+  ] as const;
+  const firstWlErr = wlCheck.find(([, res]) => Boolean(res.error));
+  if (firstWlErr) {
+    throw new KlaarinFailure(classifyPostgrestStorageError(firstWlErr[1].error, "workload", firstWlErr[0]).code);
   }
 
   const wsSettings = (settingsRes.data?.settings ?? {}) as {

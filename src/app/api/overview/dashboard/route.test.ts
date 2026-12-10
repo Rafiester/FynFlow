@@ -70,3 +70,57 @@ it("returns management KPIs, health classifications, and project drilldown safel
   expect(body.projectDetail.project.projectName).toBe("Core Web");
   expect(JSON.stringify(body)).not.toContain("sb_secret_fixture");
 });
+
+it("degrades gracefully with partial project health and diagnostics when Phase 4A migration is missing, and fails closed if core projects query fails", async () => {
+  vi.stubEnv("KLAARIN_MCP_ENCRYPTION_KEY", Buffer.alloc(32, 8).toString("base64"));
+  vi.stubEnv("KLAARIN_MCP_WORKSPACE_ID", "cmp0x0j9s0002x8r21uuynchk");
+  vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_fixture");
+  mocks.auth.mockResolvedValue({ ok: true, user: { id: "pm-1", role: "project_manager" } });
+
+  const tablesPartial: Record<string, unknown> = {
+    workspace_settings: { data: { settings: {} }, error: null },
+    klaarin_mcp_connection: { data: { expires_at: new Date(Date.now() + 3_600_000).toISOString(), checks: [{ error: null }], last_success: { workspaceId: "cmp0x0j9s0002x8r21uuynchk", taskAccess: true, grantedScopes: ["profile:read", "projects:read", "tasks:read"] } }, error: null },
+    projects: { data: [{ id: "p-excel", code: "SIS", name: "Suzuki Web Maintenance", status: "active", is_archived: false, sync_start_date: null, last_updated_at: "2026-12-10T00:00:00Z" }], error: null },
+    klaarin_task_project_links: { data: [], error: null },
+    klaarin_task_directory: { data: [], error: null },
+    klaarin_task_sync_runs: { data: null, error: null },
+    klaarin_teams: { data: null, error: { code: "42P01", message: 'relation "public.klaarin_teams" does not exist' } },
+    klaarin_team_members: { data: null, error: { code: "42P01", message: 'relation "public.klaarin_team_members" does not exist' } },
+    klaarin_team_memberships: { data: null, error: { code: "42P01", message: 'relation "public.klaarin_team_memberships" does not exist' } },
+    klaarin_time_entries: { data: null, error: { code: "42P01", message: 'relation "public.klaarin_time_entries" does not exist' } },
+    klaarin_workload_snapshots: { data: null, error: { code: "42P01", message: 'relation "public.klaarin_workload_snapshots" does not exist' } },
+    klaarin_calendar_holidays: { data: null, error: { code: "42P01", message: 'relation "public.klaarin_calendar_holidays" does not exist' } },
+    klaarin_workload_sync_runs: { data: null, error: { code: "42P01", message: 'relation "public.klaarin_workload_sync_runs" does not exist' } },
+    klaarin_scheduled_sync_runs: { data: null, error: { code: "42P01", message: 'relation "public.klaarin_scheduled_sync_runs" does not exist' } },
+  };
+
+  mocks.admin.mockReturnValue({
+    from: vi.fn((table: string) => {
+      const resolved = tablesPartial[table];
+      const chain: Record<string, unknown> = {
+        then: (resolve: (val: unknown) => void) => Promise.resolve(resolved).then(resolve),
+        select: () => chain, eq: () => chain, is: () => chain, not: () => chain,
+        lte: () => chain, gte: () => chain, or: () => chain, order: () => chain, limit: () => chain,
+        maybeSingle: () => Promise.resolve(resolved),
+      };
+      return chain;
+    }),
+  });
+
+  const partialRes = await GET(new NextRequest(`${url}?mode=monthly&from=2026-12-01&to=2026-12-31`));
+  expect(partialRes.status).toBe(200);
+  const partialBody = await partialRes.json();
+  expect(partialBody.partialData).toBe(true);
+  expect(partialBody.projects).toHaveLength(1);
+  expect(partialBody.projects[0].projectName).toBe("Suzuki Web Maintenance");
+  expect(partialBody.kpis.actualLoggedHours).toBeNull();
+  expect(partialBody.diagnostics.map((d: { category: string }) => d.category)).toEqual(
+    expect.arrayContaining(["migration_missing", "missing_oauth_scopes", "no_approved_mappings"]),
+  );
+
+  tablesPartial.projects = { data: null, error: { code: "42501", message: "permission denied for table projects" } };
+  const errRes = await GET(new NextRequest(`${url}?mode=monthly&from=2026-12-01&to=2026-12-31`));
+  expect(errRes.status).toBe(503);
+  const errBody = await errRes.json();
+  expect(errBody.code).toBe("workload_permission_denied");
+});
