@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readKlaarin, readKlaarinTasks } from "./mcp";
-import { beginAuthorization, exchangeAuthorizationCode } from "./oauth";
+import { beginAuthorization, exchangeAuthorizationCode, refreshAccessToken } from "./oauth";
 
 const workspaceId = "fixture-workspace";
 const actor = { displayName: "Fixture Admin" };
@@ -240,4 +240,177 @@ it("uses the verified public-client OAuth flow with PKCE and read scopes only", 
   expect(authorization.searchParams.get("code_challenge_method")).toBe("S256");
   expect(url).not.toContain(pending.verifier);
   await expect(exchangeAuthorizationCode("fixture-code", pending, redirectUri)).resolves.toMatchObject({ token: jwt });
+});
+
+describe("Verified Klaarin live project discovery and OAuth refresh regression fixtures", () => {
+  it("decodes live list_projects metadata, nullable dates, content-text JSON fallback, deduplicates IDs, and validates opaque cursors", async () => {
+    const liveWorkspaceId = "cmp0x0j9s0002x8r21uuynchk";
+    const requestedCursors: (string | undefined)[] = [];
+    let pageCalls = 0;
+
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, init?: RequestInit) => {
+      if (init?.method === "GET") return new Response(null, { status: 405 });
+      const message = JSON.parse(String(init?.body));
+      if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+      const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+      if (message.method === "initialize") {
+        return reply({ protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "Klaarin", version: "1" } });
+      }
+      if (message.method === "tools/list") {
+        return reply({
+          tools: ["get_connection_context", "list_projects", "list_tasks", "list_archived_tasks"].map((name) => ({ name, inputSchema })),
+        });
+      }
+      const { name, arguments: args } = message.params;
+      if (name === "get_connection_context") {
+        return reply({
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              actor: { displayName: "Rafi Ramadhan" },
+              workspace: { id: liveWorkspaceId, name: "Floothink", role: "admin" },
+              scopes: ["profile:read", "projects:read", "tasks:read"],
+            }),
+          }],
+        });
+      }
+      if (name === "list_projects") {
+        requestedCursors.push(args.cursor);
+        pageCalls++;
+        expect(args.limit).toBe(50);
+        if (pageCalls === 1) {
+          return reply({
+            content: [],
+            structuredContent: {
+              workspaceId: liveWorkspaceId,
+              items: [
+                {
+                  id: 8,
+                  name: "[Sample] FDR Tire - SMM",
+                  status: "in-progress",
+                  startDate: "2026-08-01",
+                  deadline: "2026-08-30",
+                  url: "https://klaarin.com/dashboard/tasks?project=8",
+                  createdAt: "2026-05-19T03:15:12.096Z",
+                  updatedAt: "2026-07-28T15:34:13.367Z",
+                },
+                {
+                  id: 9,
+                  name: "Internal Platform",
+                  status: "",
+                  startDate: null,
+                  deadline: null,
+                  url: null,
+                },
+              ],
+              hasMore: true,
+              nextCursor: "opaque-cursor-page-2",
+              filters: { query: null },
+            },
+          });
+        }
+        return reply({
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              workspaceId: liveWorkspaceId,
+              items: [
+                { id: 9, name: "Internal Platform", status: null, startDate: null, deadline: null },
+                { id: 10, name: "Brand Refresh", status: "planned", startDate: "2026-09-01 00:00:00", deadline: "" },
+              ],
+              hasMore: false,
+              nextCursor: "",
+              filters: { query: null },
+            }),
+          }],
+        });
+      }
+      throw Error(`Unexpected tool ${name}`);
+    }));
+
+    const result = await readKlaarin(jwt, liveWorkspaceId, "projects");
+    expect(requestedCursors).toEqual([undefined, "opaque-cursor-page-2"]);
+    expect(result.projects).toEqual([
+      expect.objectContaining({ id: 8, name: "[Sample] FDR Tire - SMM", status: "in-progress", startDate: "2026-08-01", deadline: "2026-08-30" }),
+      expect.objectContaining({ id: 9, name: "Internal Platform", status: null, startDate: null, deadline: null }),
+      expect.objectContaining({ id: 10, name: "Brand Refresh", status: "planned", startDate: "2026-09-01 00:00:00", deadline: null }),
+    ]);
+  });
+
+  it("rejects repeated pagination cursors without leaking payload data in logs", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, init?: RequestInit) => {
+      if (init?.method === "GET") return new Response(null, { status: 405 });
+      const message = JSON.parse(String(init?.body));
+      if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+      const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+      if (message.method === "initialize") {
+        return reply({ protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "Klaarin", version: "1" } });
+      }
+      if (message.method === "tools/list") {
+        return reply({ tools: ["get_connection_context", "list_projects"].map((name) => ({ name, inputSchema })) });
+      }
+      const { name } = message.params;
+      if (name === "get_connection_context") {
+        return reply({ structuredContent: { actor, workspace: { id: workspaceId, name: "Fixture", role: "admin" }, scopes: ["profile:read", "projects:read"] } });
+      }
+      return reply({
+        structuredContent: {
+          workspaceId,
+          items: [{ id: 1, name: "Secret Client Project", status: "active", startDate: null, deadline: null }],
+          hasMore: true,
+          nextCursor: "stuck-cursor",
+        },
+      });
+    }));
+
+    await expect(readKlaarin(jwt, workspaceId, "projects")).rejects.toMatchObject({ code: "response" });
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("Secret Client Project");
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain(jwt);
+  });
+
+  it("opts into OAuth refresh_token rotation when supported and flags invalid_grant as expired", async () => {
+    const issuer = "https://api.klaarin.com";
+    const resource = `${issuer}/mcp`;
+    const consent = "https://klaarin.com/oauth/authorize";
+    const registration = `${issuer}/api/oauth/register`;
+    const token = `${issuer}/api/oauth/token`;
+    let refreshCalls = 0;
+
+    vi.stubGlobal("fetch", vi.fn(async (target: string, init?: RequestInit) => {
+      if (target.endsWith("oauth-protected-resource")) return Response.json({ resource, authorization_servers: [issuer] });
+      if (target.endsWith("oauth-authorization-server")) {
+        return Response.json({
+          issuer, authorization_endpoint: consent, token_endpoint: token, registration_endpoint: registration,
+          code_challenge_methods_supported: ["S256"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          token_endpoint_auth_methods_supported: ["none"],
+        });
+      }
+      if (target === registration) {
+        expect(JSON.parse(String(init?.body)).grant_types).toEqual(["authorization_code", "refresh_token"]);
+        return Response.json({ client_id: "refresh-capable-client" });
+      }
+      expect(target).toBe(token);
+      const body = Object.fromEntries(init!.body as URLSearchParams);
+      if (body.grant_type === "authorization_code") {
+        return Response.json({ access_token: "token.one", refresh_token: "rt.one", token_type: "Bearer", expires_in: 3600 });
+      }
+      expect(body.grant_type).toBe("refresh_token");
+      refreshCalls++;
+      if (refreshCalls === 1) {
+        expect(body.refresh_token).toBe("rt.one");
+        return Response.json({ access_token: "token.two", refresh_token: "rt.two", token_type: "Bearer", expires_in: 3600 });
+      }
+      return Response.json({ error: "invalid_grant" }, { status: 400 });
+    }));
+
+    const { pending } = await beginAuthorization(redirectUri, crypto.randomUUID(), null);
+    expect(pending.clientId).toBe("refresh-capable-client");
+    const initial = await exchangeAuthorizationCode("code-1", pending, redirectUri);
+    expect(initial).toMatchObject({ token: "token.one", refreshToken: "rt.one" });
+    const rotated = await refreshAccessToken("rt.one", pending.clientId);
+    expect(rotated).toMatchObject({ token: "token.two", refreshToken: "rt.two" });
+    await expect(refreshAccessToken("rt.one", pending.clientId)).rejects.toMatchObject({ code: "expired" });
+  });
 });

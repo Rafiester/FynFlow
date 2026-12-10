@@ -4,7 +4,7 @@ import {
   directoryFilters, taskPageSize, type KlaarinTask, type TaskDirectory, type TaskRun, type TaskSyncScope,
 } from "@/features/klaarin/task-model";
 import type { KlaarinErrorCode } from "@/features/klaarin/connection-model";
-import { currentKlaarinToken, getKlaarinConfiguration, savedKlaarinConnection } from "./connection";
+import { getKlaarinConfiguration, resolveKlaarinAccess, savedKlaarinConnection, withKlaarinAccess } from "./connection";
 import { readKlaarin, readKlaarinTasks } from "./mcp";
 import { KlaarinFailure } from "./oauth";
 
@@ -54,7 +54,11 @@ export async function approveTaskProject(projectId: string, externalProjectId: n
   if (localError) throw new KlaarinFailure("task_storage");
   if (!local) throw new KlaarinFailure("task_mapping");
   const saved = await savedKlaarinConnection();
-  const { projects, details } = await readKlaarin(currentKlaarinToken(saved, configuration), configuration.workspaceId, "projects");
+  const { result: { projects, details } } = await withKlaarinAccess(
+    saved,
+    configuration,
+    (token) => readKlaarin(token, configuration.workspaceId, "projects"),
+  );
   if (!details.taskAccess) throw new KlaarinFailure("task_access");
   const matched = projects.find((project) => project.id === externalProjectId);
   if (!matched) throw new KlaarinFailure("task_mapping");
@@ -92,7 +96,7 @@ export async function syncTaskProject(
   if (mappingError) throw new KlaarinFailure("task_storage");
   if (!mapping) throw new KlaarinFailure("task_mapping");
   const saved = await savedKlaarinConnection();
-  const token = currentKlaarinToken(saved, configuration);
+  const { token, saved: activeSaved } = await resolveKlaarinAccess(saved, configuration);
 
   const { error: leaseError } = await db.from(runs)
     .update({ status: "failed", stage: "finished", error: "timeout", finished_at: new Date().toISOString() })
@@ -100,7 +104,7 @@ export async function syncTaskProject(
   if (leaseError) throw new KlaarinFailure("task_storage");
   const { data: initial, error: startError } = await db.from(runs).insert({
     workspace_id: workspaceId, project_id: projectId, external_project_id: mapping.external_project_id,
-    grant_id: saved.grant_id, requested_by: userId,
+    grant_id: activeSaved.grant_id, requested_by: userId,
     deadline_from: scope.deadlineFrom ?? null, deadline_to: scope.deadlineTo ?? null,
   }).select(runFields).single();
   if (startError) throw new KlaarinFailure(startError.code === "23505" ? "task_busy" : "task_storage");

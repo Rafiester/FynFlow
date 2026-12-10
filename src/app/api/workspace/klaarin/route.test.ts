@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { GET, POST } from "./route";
 import { GET as callback } from "./callback/route";
 import {
-  authorizationCookie, currentKlaarinToken, getKlaarinConfiguration, openKlaarin, sealKlaarin,
+  authorizationCookie, currentKlaarinToken, getKlaarinConfiguration, openKlaarin,
+  publicKlaarinConnection, sealKlaarin, withKlaarinAccess,
 } from "@/services/klaarin/connection";
 import * as oauth from "@/services/klaarin/oauth";
 import * as mcp from "@/services/klaarin/mcp";
@@ -68,7 +69,7 @@ it("saves only a verified grant after the account-bound OAuth callback", async (
   const headers = { cookie: `${authorizationCookie}=${cookie}` };
   const expiresAt = new Date(Date.now() + 60_000).toISOString();
   const exchange = vi.spyOn(oauth, "exchangeAuthorizationCode")
-    .mockResolvedValue({ token: "access.only.on.server", expiresAt });
+    .mockResolvedValue({ token: "access.only.on.server", refreshToken: undefined, expiresAt });
   const read = vi.spyOn(mcp, "readKlaarin").mockResolvedValue({
     projects: [],
     details: {
@@ -95,4 +96,120 @@ it("saves only a verified grant after the account-bound OAuth callback", async (
   expect(JSON.stringify(write)).not.toContain("access.only.on.server");
   expect(openKlaarin(write.access_ciphertext, `grant:${write.grant_id}`, configuration)).toBe("access.only.on.server");
   expect(builder.eq).toHaveBeenCalledWith("grant_id", pending.grantId);
+});
+
+it("keeps Connected status intact when Preview Projects fails with a response error", async () => {
+  vi.stubEnv("KLAARIN_MCP_ENCRYPTION_KEY", Buffer.alloc(32, 12).toString("base64"));
+  vi.stubEnv("KLAARIN_MCP_WORKSPACE_ID", "fixture-workspace");
+  vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_fixture");
+  mocks.auth.mockResolvedValue({ ok: true, user: { id: "fixture-admin" } });
+  const configuration = getKlaarinConfiguration();
+  const grantId = crypto.randomUUID();
+  const checkedAt = new Date().toISOString();
+  const savedRow = {
+    grant_id: grantId,
+    client_id: "fixture-client",
+    redirect_uri: "https://fynflow.example.test/api/workspace/klaarin/callback",
+    access_ciphertext: sealKlaarin("valid.access.token", `grant:${grantId}`, configuration),
+    expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+    last_success: {
+      workspaceId: "fixture-workspace", workspaceName: "Floothink", accountName: "Rafi Ramadhan",
+      workspaceRole: "admin", tools: ["get_connection_context" as const, "list_projects" as const],
+      taskAccess: true, archivedTaskAccess: true, taskScopeGranted: true, refreshCapable: false,
+      checkedAt, responseTimeMs: 120,
+    },
+    checks: [{ at: checkedAt, error: null }],
+  };
+  const update = vi.fn();
+  mocks.admin.mockReturnValue({
+    from: vi.fn(() => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: savedRow }),
+      update,
+    })),
+  });
+  vi.spyOn(mcp, "readKlaarin").mockRejectedValue(new oauth.KlaarinFailure("response"));
+
+  const response = await POST(new NextRequest(url, {
+    method: "POST",
+    headers: { origin: "https://fynflow.example.test", "content-type": "application/json" },
+    body: JSON.stringify("projects"),
+  }));
+  const body = await response.json();
+  expect(response.status).toBe(503);
+  expect(body.code).toBe("response");
+  expect(body.connection.error).toBeNull();
+  expect(body.connection.details?.workspaceName).toBe("Floothink");
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("rotates expiring refresh tokens atomically once across concurrent callers", async () => {
+  vi.stubEnv("KLAARIN_MCP_ENCRYPTION_KEY", Buffer.alloc(32, 12).toString("base64"));
+  vi.stubEnv("KLAARIN_MCP_WORKSPACE_ID", "fixture-workspace");
+  vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_fixture");
+  const configuration = getKlaarinConfiguration();
+  const grantId = crypto.randomUUID();
+  const checkedAt = new Date().toISOString();
+  const secretPayload = JSON.stringify({
+    v: 1, token: "expiring.token", refreshToken: "refresh.token.1", refreshCapable: true,
+  });
+  let currentRow = {
+    grant_id: grantId,
+    client_id: "fixture-client",
+    redirect_uri: "https://fynflow.example.test/api/workspace/klaarin/callback",
+    access_ciphertext: sealKlaarin(secretPayload, `grant:${grantId}`, configuration),
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+    last_success: {
+      workspaceId: "fixture-workspace", workspaceName: "Floothink", accountName: "Rafi Ramadhan",
+      workspaceRole: "admin", tools: ["get_connection_context" as const, "list_projects" as const],
+      taskAccess: true, archivedTaskAccess: true, taskScopeGranted: true, refreshCapable: true,
+      checkedAt, responseTimeMs: 120,
+    },
+    checks: [{ at: checkedAt, error: null }],
+  };
+
+  mocks.admin.mockReturnValue({
+    from: vi.fn(() => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn(async () => ({ data: currentRow })),
+      update: vi.fn((patch) => ({
+        eq: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn(async () => {
+          currentRow = { ...currentRow, ...patch };
+          return { data: { grant_id: patch.grant_id } };
+        }),
+      })),
+    })),
+  });
+
+  const refreshSpy = vi.spyOn(oauth, "refreshAccessToken").mockResolvedValue({
+    token: "fresh.token.2",
+    refreshToken: "refresh.token.2",
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+
+  const [a, b] = await Promise.all([
+    withKlaarinAccess(currentRow, configuration, async (token) => token),
+    withKlaarinAccess(currentRow, configuration, async (token) => token),
+  ]);
+  expect(refreshSpy).toHaveBeenCalledTimes(1);
+  expect(a.result).toBe("fresh.token.2");
+  expect(b.result).toBe("fresh.token.2");
+  expect(a.saved.grant_id).not.toBe(grantId);
+  expect(JSON.parse(openKlaarin(currentRow.access_ciphertext, `grant:${currentRow.grant_id}`, configuration))).toMatchObject({
+    token: "fresh.token.2",
+    refreshToken: "refresh.token.2",
+    refreshCapable: true,
+  });
+
+  const legacySummary = publicKlaarinConnection({
+    ...currentRow,
+    expires_at: new Date(0).toISOString(),
+    last_success: { ...currentRow.last_success, refreshCapable: false },
+  }, "fixture-workspace");
+  expect(legacySummary.error).toBe("expired");
+  expect(legacySummary.refreshSupported).toBe(false);
 });

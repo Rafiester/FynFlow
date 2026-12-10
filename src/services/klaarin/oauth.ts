@@ -34,12 +34,21 @@ export const pendingAuthorization = z.object({
 });
 export type PendingAuthorization = z.infer<typeof pendingAuthorization>;
 
+const oauthErrorBody = z.object({ error: z.string().optional() });
+
 async function oauthRequest(url: string, options?: RequestInit) {
   const signal = AbortSignal.timeout(5_000);
   try {
     const response = await fetch(url, { ...options, signal, redirect: "error", cache: "no-store" });
     if (!response.ok) {
-      if (url === tokenEndpoint && response.status === 400) throw new KlaarinFailure("authentication");
+      if (url === tokenEndpoint && (response.status === 400 || response.status === 401)) {
+        const body = oauthErrorBody.safeParse(await response.json().catch(() => null)).data;
+        console.error("[klaarin-oauth] token endpoint rejected request", {
+          status: response.status,
+          error: body?.error ?? "unknown",
+        });
+        throw new KlaarinFailure(body?.error === "invalid_grant" ? "expired" : "authentication");
+      }
       throw providerFailure(response.status);
     }
     return await response.json() as unknown;
@@ -67,6 +76,7 @@ const accessToken = z.object({
   access_token: z.string().regex(/^[A-Za-z0-9._~+\/=-]{1,8192}$/),
   token_type: z.string().refine((type) => type.toLowerCase() === "bearer"),
   expires_in: z.number().int().positive().max(86400),
+  refresh_token: z.string().regex(/^[A-Za-z0-9._~+\/=-]{1,8192}$/).optional(),
 });
 
 export async function beginAuthorization(redirectUri: string, grantId: string, existingClientId: string | null) {
@@ -74,9 +84,11 @@ export async function beginAuthorization(redirectUri: string, grantId: string, e
     oauthRequest(`${issuer}/.well-known/oauth-protected-resource`),
     oauthRequest(`${issuer}/.well-known/oauth-authorization-server`),
   ]);
-  if (!resourceMetadata.safeParse(resource).success || !issuerMetadata.safeParse(server).success)
+  const parsedServer = issuerMetadata.safeParse(server);
+  if (!resourceMetadata.safeParse(resource).success || !parsedServer.success)
     throw new KlaarinFailure("response");
 
+  const supportsRefresh = parsedServer.data.grant_types_supported.includes("refresh_token");
   let clientId = existingClientId;
   if (!clientId) {
     const registered = clientRegistration.safeParse(await oauthRequest(registration, {
@@ -85,7 +97,7 @@ export async function beginAuthorization(redirectUri: string, grantId: string, e
       body: JSON.stringify({
         client_name: "FynFlow",
         redirect_uris: [redirectUri],
-        grant_types: ["authorization_code"],
+        grant_types: supportsRefresh ? ["authorization_code", "refresh_token"] : ["authorization_code"],
         response_types: ["code"],
         token_endpoint_auth_method: "none",
         scope,
@@ -123,6 +135,25 @@ export async function exchangeAuthorizationCode(code: string, pending: PendingAu
   if (!token.success) throw new KlaarinFailure("response");
   return {
     token: token.data.access_token,
+    refreshToken: token.data.refresh_token,
+    expiresAt: new Date(Date.now() + token.data.expires_in * 1_000).toISOString(),
+  };
+}
+
+export async function refreshAccessToken(refreshToken: string, clientId: string) {
+  const token = accessToken.safeParse(await oauthRequest(tokenEndpoint, {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: clientId,
+      refresh_token: refreshToken,
+      resource: klaarinResource,
+    }),
+  }));
+  if (!token.success) throw new KlaarinFailure("response");
+  return {
+    token: token.data.access_token,
+    refreshToken: token.data.refresh_token,
     expiresAt: new Date(Date.now() + token.data.expires_in * 1_000).toISOString(),
   };
 }

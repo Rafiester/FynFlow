@@ -22,6 +22,7 @@ export function useKlaarinConnection(accountId: string | undefined, enabled: boo
   const queryClient = useQueryClient();
   const queryKey = ["klaarin-connection", accountId];
   const [projects, setProjects] = useState<KlaarinPreviewProject[] | null>(null);
+  const [projectError, setProjectError] = useState<string | null>(null);
   const query = useQuery({
     queryKey, enabled, retry: false, refetchOnWindowFocus: false,
     queryFn: async ({ signal }): Promise<KlaarinConnectionSummary> => {
@@ -35,7 +36,8 @@ export function useKlaarinConnection(accountId: string | undefined, enabled: boo
   });
   const action = useMutation({
     mutationFn: async (kind: Action) => {
-      setProjects(null);
+      setProjectError(null);
+      if (kind === "projects") setProjects(null);
       const response = await fetch(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -43,7 +45,13 @@ export function useKlaarinConnection(accountId: string | undefined, enabled: boo
       });
       const body = await response.json();
       if (body.connection) queryClient.setQueryData(queryKey, body.connection);
-      if (!response.ok) throw Error(body.error ?? "Could not check Klaarin.");
+      if (!response.ok) {
+        const message = body.error ?? "Could not check Klaarin.";
+        if (kind === "projects" && body.connection && !body.connection.error) {
+          setProjectError(message);
+        }
+        throw Error(message);
+      }
       if (kind === "connect") {
         const destination = new URL(body.url);
         if (destination.origin !== "https://klaarin.com" || destination.pathname !== "/oauth/authorize")
@@ -54,7 +62,7 @@ export function useKlaarinConnection(accountId: string | undefined, enabled: boo
       }
     },
   });
-  return { query, action, projects };
+  return { query, action, projects, projectError };
 }
 
 type ConnectionState = ReturnType<typeof useKlaarinConnection>;
@@ -64,8 +72,10 @@ export function klaarinBadge(state: ConnectionState, canConfigure: boolean, call
   const error = result?.error ?? (action.isIdle && !result?.details ? callbackError : undefined);
   if (!canConfigure) return { label: "Administrator access", variant: "neutral" } as const;
   if (query.isPending || action.isPending) return { label: "Connecting…", variant: "info" } as const;
-  if (error === "authentication" || error === "expired")
-    return { label: "Authentication Failed", variant: "error" } as const;
+  if (error === "expired")
+    return { label: "Reauthorization Required", variant: "warning" } as const;
+  if (error === "authentication")
+    return { label: "Reauthorization Required", variant: "error" } as const;
   if (error === "permissions")
     return { label: "Insufficient Permissions", variant: "warning" } as const;
   if (query.isError || (error && error !== "configuration" && error !== "cancelled"))
@@ -84,15 +94,21 @@ export function KlaarinConnectionCard({ state, canConfigure }: {
   const params = useSearchParams();
   const callback = params.get("klaarin");
   const callbackError = connectionError.safeParse(callback).data;
-  const { action, projects, query } = state;
+  const { action, projects, projectError, query } = state;
   const connection = query.data;
   const details = connection?.details;
   const badge = klaarinBadge(state, canConfigure, callbackError);
-  const message = action.error?.message ??
+  const message = (!projectError ? action.error?.message : undefined) ??
     (action.isIdle && callbackError ? klaarinErrorMessage[callbackError] : undefined) ??
     (connection?.error ? klaarinErrorMessage[connection.error] : query.error?.message);
   const connecting = query.isPending || action.isPending;
   const unavailable = connection?.error === "configuration" || connection?.error === "storage" || query.isError;
+  const expiresLabel = connection?.refreshSupported ? "Access token expires" : "Authorization expires";
+  const expiresHint = connection?.refreshSupported
+    ? connection.accessTokenExpired
+      ? " · Refreshes automatically on next request"
+      : " · Auto-refresh enabled"
+    : " · Reconnect required after expiry";
 
   return (
     <section aria-labelledby="klaarin-connection-heading" className="space-y-4 rounded-panel border border-border bg-card p-4">
@@ -119,14 +135,22 @@ export function KlaarinConnectionCard({ state, canConfigure }: {
               <div className="sm:col-span-2"><dt className="text-muted-foreground">Available read tools</dt><dd className="font-mono wrap-anywhere">
                 {[...details.tools, ...(details.taskAccess ? ["list_tasks"] : []), ...(details.archivedTaskAccess ? ["list_archived_tasks"] : [])].join(", ")}
               </dd></div>
-              {connection?.expiresAt ? <div className="sm:col-span-2"><dt className="text-muted-foreground">Authorization expires</dt><dd>{formatTimestampJakarta(connection.expiresAt)}</dd></div> : null}
+              {connection?.expiresAt ? (
+                <div className="sm:col-span-2">
+                  <dt className="text-muted-foreground">{expiresLabel}</dt>
+                  <dd>
+                    {formatTimestampJakarta(connection.expiresAt)}
+                    <span className="text-muted-foreground">{expiresHint}</span>
+                  </dd>
+                </div>
+              ) : null}
             </dl>
           ) : null}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={connecting || unavailable} loading={action.isPending && action.variables === "connect"} onClick={() => action.mutate("connect")}>
               {connection?.expiresAt ? "Reconnect to Klaarin" : "Connect to Klaarin"}
             </Button>
-            <Button size="sm" variant="outline" disabled={connecting || unavailable || !connection?.expiresAt || connection.error === "expired"} loading={action.isPending && action.variables === "test"} onClick={() => action.mutate("test")}>
+            <Button size="sm" variant="outline" disabled={connecting || unavailable || !connection?.expiresAt || (connection.error === "expired" && !connection.refreshSupported)} loading={action.isPending && action.variables === "test"} onClick={() => action.mutate("test")}>
               Test Connection
             </Button>
             <Button size="sm" variant="outline" disabled={connecting || badge.label !== "Connected"} loading={action.isPending && action.variables === "projects"} onClick={() => action.mutate("projects")}>
@@ -134,6 +158,16 @@ export function KlaarinConnectionCard({ state, canConfigure }: {
             </Button>
             {query.isError ? <Button size="sm" variant="outline" onClick={() => void query.refetch()}>Retry</Button> : null}
           </div>
+          {projectError ? (
+            <SectionMessage tone="warning" role="status" className="[&>div:last-child]:flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>Project discovery failed while the Klaarin connection remained active: {projectError}</span>
+                <Button size="sm" variant="outline" disabled={connecting} onClick={() => action.mutate("projects")}>
+                  Retry
+                </Button>
+              </div>
+            </SectionMessage>
+          ) : null}
           {projects ? (
             <div tabIndex={0} role="region" aria-label="Klaarin project preview" className="overflow-auto rounded-panel border border-border">
               <table className="w-full text-left text-xs">

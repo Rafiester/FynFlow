@@ -28,14 +28,20 @@ export const directoryFilters = z.object({
 });
 export const taskPageSize = 25;
 
-const providerDate = z.union([calendarDate, providerTimestamp]).nullable();
+const providerDate = z.union([
+  calendarDate,
+  providerTimestamp,
+  z.string().trim().regex(/^\d{4}-\d{2}-\d{2}(?:[T\s]\S+)?$/),
+  z.literal("").transform(() => null),
+]).nullish().transform((value) => value ?? null);
 const estimate = z.string().regex(/^\d{1,16}(?:\.\d{1,10})?$/).nullable();
 const taskIdentity = z.object({
   id: klaarinId,
   projectId: klaarinId,
   updatedAt: providerTimestamp,
 });
-const providerUrl = z.string().max(2048).transform((value) => {
+const providerUrl = z.string().max(2048).nullish().transform((value) => {
+  if (!value) return null;
   try {
     const url = new URL(value);
     if (["https://klaarin.com", "https://app.klaarin.com"].includes(url.origin) &&
@@ -71,7 +77,7 @@ export const archivedTaskPage = z.object({
     }),
   ])).max(100),
   hasMore: z.boolean(),
-  nextCursor: z.string().min(1).max(4096).nullable(),
+  nextCursor: z.string().max(4096).transform((value) => (value === "" ? null : value)).nullish().transform((value) => value ?? null),
 });
 export const taskPage = archivedTaskPage.extend({
   timezone: z.literal("Asia/Jakarta"),

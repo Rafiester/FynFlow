@@ -48,7 +48,8 @@ export async function GET(request: NextRequest) {
     const redirectUri = origin + callbackPath;
     const grant = await exchangeAuthorizationCode(code, pending, redirectUri);
     const { details } = await readKlaarin(grant.token, configuration.workspaceId, "test");
-    await saveKlaarinGrant(pending.grantId, { ...grant, clientId: pending.clientId, redirectUri }, details, configuration);
+    const enrichedDetails = grant.refreshToken ? { ...details, refreshCapable: true } : details;
+    await saveKlaarinGrant(pending.grantId, { ...grant, clientId: pending.clientId, redirectUri }, enrichedDetails, configuration);
     return finish("connected");
   } catch (error) {
     return finish(error instanceof KlaarinFailure ? error.code : "storage");

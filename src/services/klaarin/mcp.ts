@@ -28,9 +28,37 @@ type ReadArgs = {
 };
 type Call = <N extends keyof ReadArgs>(name: N, args: ReadArgs[N]) => Promise<unknown>;
 
-function decode<T>(schema: z.ZodType<T>, value: unknown): T {
+function extractStructuredPayload(result: Record<string, unknown>): unknown {
+  if ("structuredContent" in result && result.structuredContent !== undefined && result.structuredContent !== null) {
+    return result.structuredContent;
+  }
+  if ("content" in result && Array.isArray(result.content)) {
+    for (const part of result.content) {
+      if (part && typeof part === "object" && "type" in part && (part as { type?: unknown }).type === "text" &&
+        "text" in part && typeof (part as { text?: unknown }).text === "string") {
+        const raw = (part as { text: string }).text.trim();
+        if (!raw) continue;
+        try {
+          return JSON.parse(raw) as unknown;
+        } catch {
+          // Ignore non-JSON text blocks and continue checking remaining blocks.
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+function decode<T extends z.ZodTypeAny>(schema: T, value: unknown, target: string): z.output<T> {
   const parsed = schema.safeParse(value);
-  if (!parsed.success) throw new KlaarinFailure("response");
+  if (!parsed.success) {
+    const issues = parsed.error.issues.slice(0, 8).map((issue) => ({
+      path: issue.path.join(".") || "(root)",
+      code: issue.code,
+    }));
+    console.error("[klaarin-mcp] schema decode failure", { target, issues });
+    throw new KlaarinFailure("response");
+  }
   return parsed.data;
 }
 
@@ -93,22 +121,30 @@ async function withKlaarin<T>(
 
     async function call<N extends keyof ReadArgs>(name: N, args: ReadArgs[N]) {
       const result = await client.callTool({ name, arguments: args }, undefined, options);
+      const payload = extractStructuredPayload(result);
       if (result.isError) {
-        switch (providerIssue.safeParse(result.structuredContent).data?.error.code) {
+        const providerCode = providerIssue.safeParse(payload).data?.error.code;
+        console.error("[klaarin-mcp] tool error response", { tool: name, code: providerCode ?? "unknown" });
+        switch (providerCode) {
           case "INSUFFICIENT_SCOPE":
           case "FORBIDDEN":
           case "UNKNOWN_TOOL":
             throw new KlaarinFailure("permissions");
+          case "UNAUTHORIZED":
+          case "UNAUTHENTICATED":
+          case "INVALID_TOKEN":
+          case "EXPIRED_TOKEN":
+            throw new KlaarinFailure("authentication");
           case "RATE_LIMITED":
             throw new KlaarinFailure("quota");
           default:
             throw new KlaarinFailure("provider");
         }
       }
-      return result.structuredContent;
+      return payload;
     }
 
-    const context = decode(identity, await call("get_connection_context", {}));
+    const context = decode(identity, await call("get_connection_context", {}), "get_connection_context");
     if (context.workspace.id !== expectedWorkspaceId) throw new KlaarinFailure("workspace");
     const allowed: readonly string[] = klaarinGrantedScopes;
     if (!klaarinScopes.every((scope) => context.scopes.includes(scope)) ||
@@ -121,7 +157,13 @@ async function withKlaarin<T>(
     if (error instanceof KlaarinFailure) throw error;
     if (signal.aborted || (error instanceof McpError && error.code === ErrorCode.RequestTimeout))
       throw new KlaarinFailure("timeout");
-    if (error instanceof StreamableHTTPError) throw providerFailure(error.code);
+    if (error instanceof StreamableHTTPError) {
+      console.error("[klaarin-mcp] http transport failure", { status: error.code });
+      throw providerFailure(error.code);
+    }
+    console.error("[klaarin-mcp] unexpected transport failure", {
+      name: error instanceof Error ? error.name : "unknown",
+    });
     throw new KlaarinFailure("provider");
   } finally {
     await transport.close().catch(() => {});
@@ -137,13 +179,21 @@ export async function readKlaarin(token: string, expectedWorkspaceId: string, mo
     do {
       const page: z.infer<typeof projectPage> = decode(
         projectPage,
-        await call("list_projects", { limit: mode === "test" ? 1 : 100, cursor }),
+        await call("list_projects", { limit: mode === "test" ? 1 : 50, ...(cursor ? { cursor } : {}) }),
+        "list_projects",
       );
       if (page.workspaceId !== expectedWorkspaceId) throw new KlaarinFailure("workspace");
+      if (page.filters && page.filters.query !== undefined && page.filters.query !== null) {
+        console.error("[klaarin-mcp] unexpected list_projects filter response");
+        throw new KlaarinFailure("response");
+      }
       if (mode === "test") break;
       for (const item of page.items) projects.set(item.id, item);
       if (!page.hasMore) break;
-      if (!page.nextCursor || cursors.has(page.nextCursor)) throw new KlaarinFailure("response");
+      if (!page.nextCursor || cursors.has(page.nextCursor)) {
+        console.error("[klaarin-mcp] invalid list_projects pagination cursor", { repeated: Boolean(page.nextCursor && cursors.has(page.nextCursor)) });
+        throw new KlaarinFailure("response");
+      }
       if (cursors.size >= 99) throw new KlaarinFailure("limit");
       cursors.add(page.nextCursor);
       cursor = page.nextCursor;
@@ -160,7 +210,7 @@ export async function readKlaarin(token: string, expectedWorkspaceId: string, mo
         taskScopeGranted: context.scopes.includes(klaarinTaskScope),
         checkedAt: new Date().toISOString(),
         responseTimeMs: Math.round(performance.now() - started),
-      }),
+      }, "connection_details"),
       projects: [...projects.values()],
     };
   });
@@ -184,10 +234,10 @@ export async function readKlaarinTasks(
       let cursor: string | undefined;
       do {
         if (pages >= 50) throw new KlaarinFailure("task_limit");
-        const response = await call(source, { ...scope, projectId, mine: false, limit: 100, cursor });
+        const response = await call(source, { ...scope, projectId, mine: false, limit: 100, ...(cursor ? { cursor } : {}) });
         const archived = source === "list_archived_tasks";
-        const activePage = archived ? null : decode(taskPage, response);
-        const page = activePage ?? decode(archivedTaskPage, response);
+        const activePage = archived ? null : decode(taskPage, response, source);
+        const page = activePage ?? decode(archivedTaskPage, response, source);
         if (page.workspaceId !== workspaceId) throw new KlaarinFailure("workspace");
         const filters = activePage?.filters;
         if (filters && (filters.mine || filters.projectId !== projectId || filters.query !== null ||

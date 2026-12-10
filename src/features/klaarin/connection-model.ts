@@ -14,8 +14,8 @@ export const connectionError = z.enum([
 export type KlaarinErrorCode = z.infer<typeof connectionError>;
 export const klaarinErrorMessage: Record<KlaarinErrorCode, string> = {
   configuration: "Klaarin is not configured on the server. Ask an administrator to check the deployment settings.",
-  authentication: "Klaarin rejected the authorization. Reconnect and approve access again.",
-  expired: "Klaarin authorization expired. Reconnect to continue.",
+  authentication: "Klaarin authorization is no longer valid. Reconnect to reauthorize access.",
+  expired: "Klaarin authorization expired. Reauthorize access to continue.",
   permissions: "Klaarin did not grant the required read-only access. Confirm the consent scopes and workspace API access.",
   workspace: "Klaarin returned a different workspace. Reconnect and select the approved workspace.",
   quota: "Klaarin is rate limiting requests. Check the workspace MCP quota and try again later.",
@@ -48,6 +48,7 @@ export const connectionDetails = z.object({
   taskAccess: z.boolean().optional(),
   archivedTaskAccess: z.boolean().optional(),
   taskScopeGranted: z.boolean().optional(),
+  refreshCapable: z.boolean().optional(),
   checkedAt: z.string().datetime(),
   responseTimeMs: z.number().int().nonnegative(),
 });
@@ -55,22 +56,32 @@ export type KlaarinConnectionDetails = z.infer<typeof connectionDetails>;
 export interface KlaarinConnectionSummary {
   details: KlaarinConnectionDetails | null;
   expiresAt: string | null;
+  refreshSupported?: boolean;
+  accessTokenExpired?: boolean;
   checks: z.infer<typeof connectionCheck>[];
   error: KlaarinErrorCode | null;
 }
 
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}(?:T\S+)?$/).nullish();
+const optionalDate = z.string().trim().max(100).refine(
+  (value) => value === "" || /^\d{4}-\d{2}-\d{2}(?:[T\s]\S+)?$/.test(value),
+).transform((value) => (value === "" ? null : value)).nullish().transform((value) => value ?? null);
 const project = z.object({
   id: z.number().int().positive().safe(),
   name: z.string().min(1).max(8000),
-  status: z.string().max(250).nullish(),
-  startDate: date,
-  deadline: date,
+  status: z.string().max(250).transform((value) => (value === "" ? null : value)).nullish().transform((value) => value ?? null),
+  startDate: optionalDate,
+  deadline: optionalDate,
+  url: z.string().max(2048).nullish(),
+  createdAt: z.string().max(100).nullish(),
+  updatedAt: z.string().max(100).nullish(),
 });
 export const projectPage = z.object({
   workspaceId: z.string().min(1).max(200),
   items: z.array(project).max(100),
   hasMore: z.boolean(),
-  nextCursor: z.string().min(1).max(4096).nullable(),
+  nextCursor: z.string().max(4096).transform((value) => (value === "" ? null : value)).nullish().transform((value) => value ?? null),
+  filters: z.object({
+    query: z.string().max(1000).nullable().optional(),
+  }).optional(),
 });
 export type KlaarinPreviewProject = z.infer<typeof project>;

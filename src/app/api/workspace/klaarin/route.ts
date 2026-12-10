@@ -3,8 +3,8 @@ import { getAppOrigin } from "@/lib/auth/app-origin";
 import { requireActiveUser } from "@/lib/supabase/server";
 import { klaarinAction, klaarinErrorMessage, type KlaarinErrorCode } from "@/features/klaarin/connection-model";
 import {
-  authorizationCookie, callbackPath, getKlaarinConfiguration, currentKlaarinToken,
-  publicKlaarinConnection, recordKlaarinCheck, savedKlaarinConnection, sealKlaarin,
+  authorizationCookie, callbackPath, getKlaarinConfiguration,
+  publicKlaarinConnection, recordKlaarinCheck, savedKlaarinConnection, sealKlaarin, withKlaarinAccess,
 } from "@/services/klaarin/connection";
 import { readKlaarin } from "@/services/klaarin/mcp";
 import { beginAuthorization, KlaarinFailure } from "@/services/klaarin/oauth";
@@ -12,6 +12,9 @@ import { beginAuthorization, KlaarinFailure } from "@/services/klaarin/oauth";
 export const runtime = "nodejs";
 export const maxDuration = 40;
 const headers = { "Cache-Control": "private, no-store" };
+const connectionInvalidatingErrors = new Set<KlaarinErrorCode>([
+  "authentication", "expired", "workspace", "permissions",
+]);
 const failure = (code: KlaarinErrorCode, status = 503) =>
   NextResponse.json({ code, error: klaarinErrorMessage[code] }, { status, headers });
 
@@ -40,7 +43,9 @@ export async function POST(request: NextRequest) {
     const saved = await savedKlaarinConnection();
     if (action.data === "connect") {
       const redirectUri = origin + callbackPath;
-      const clientId = saved.redirect_uri === redirectUri && saved.last_success?.taskScopeGranted
+      const clientId = saved.redirect_uri === redirectUri &&
+        saved.last_success?.taskScopeGranted &&
+        saved.last_success?.refreshCapable
         ? saved.client_id : null;
       const { pending, url } = await beginAuthorization(redirectUri, saved.grant_id, clientId);
       const response = NextResponse.json({ url }, { headers });
@@ -50,16 +55,28 @@ export async function POST(request: NextRequest) {
       return response;
     }
 
+    const mode = action.data;
     const { workspaceId } = configuration;
+    let activeSaved = saved;
     let result;
     try {
-      result = await readKlaarin(currentKlaarinToken(saved, configuration), workspaceId, action.data);
+      const completed = await withKlaarinAccess(
+        saved,
+        configuration,
+        (token) => readKlaarin(token, workspaceId, mode),
+        (next) => { activeSaved = next; },
+      );
+      result = completed.result;
+      activeSaved = completed.saved;
     } catch (error) {
       const code = error instanceof KlaarinFailure ? error.code : "provider";
-      const connection = await recordKlaarinCheck(saved, { error: code }, workspaceId);
+      const shouldInvalidateConnection = mode === "test" || connectionInvalidatingErrors.has(code);
+      const connection = shouldInvalidateConnection
+        ? await recordKlaarinCheck(activeSaved, { error: code }, workspaceId)
+        : publicKlaarinConnection(activeSaved, workspaceId);
       return NextResponse.json({ code, error: klaarinErrorMessage[code], connection }, { status: 503, headers });
     }
-    const connection = await recordKlaarinCheck(saved, { details: result.details, error: null }, workspaceId);
+    const connection = await recordKlaarinCheck(activeSaved, { details: result.details, error: null }, workspaceId);
     return NextResponse.json({ connection, projects: result.projects }, { headers });
   } catch (error) {
     return failure(error instanceof KlaarinFailure ? error.code : "storage");
