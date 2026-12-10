@@ -141,7 +141,7 @@ export default function ExcelImportDialog({
   const counts = useMemo(() => (book ? sourceCounts(book) : null), [book]);
 
   const choose = (
-    key: "projects" | "projectNames" | "statuses" | "activities",
+    key: "projects" | "projectNames" | "groups" | "statuses" | "activities",
     source: string,
     value: string,
   ) => setOptions((o) => ({ ...o, [key]: { ...o[key], [source]: value } }));
@@ -621,6 +621,52 @@ export default function ExcelImportDialog({
               </div>
             </section>
 
+            {plan.groupConflicts.length > 0 && (
+              <section className="space-y-2">
+                <h3 className="text-[13px] font-semibold text-foreground">
+                  Activity Group Mapping
+                </h3>
+                {plan.groupConflicts.map((match) => (
+                  <div
+                    key={match.row}
+                    className="space-y-1.5 rounded-[8px] border border-border p-3"
+                  >
+                    <p className="font-medium text-foreground">
+                      Row {match.row} — {match.label}
+                    </p>
+                    <p className="text-muted-foreground">
+                      These groups share the same name in this project. Choose
+                      the existing group to use for this workbook.
+                    </p>
+                    <ul className="space-y-0.5 pl-3 text-muted-foreground">
+                      {match.candidates.map((candidate) => (
+                        <li key={candidate.id} className="break-words">
+                          {candidate.name} · Order {candidate.order} · ID{" "}
+                          {candidate.id}
+                        </li>
+                      ))}
+                    </ul>
+                    <NativeSelect
+                      aria-label={`Group match for ${match.label}, Excel row ${match.row}`}
+                      className="h-8 w-full rounded-[6px] text-xs"
+                      value={match.selected ?? ""}
+                      onChange={(e) =>
+                        choose("groups", String(match.row), e.target.value)
+                      }
+                    >
+                      <option value="">Select an existing group</option>
+                      {match.candidates.map((candidate) => (
+                        <option key={candidate.id} value={candidate.id}>
+                          {candidate.name} · Order {candidate.order} · ID{" "}
+                          {candidate.id}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </div>
+                ))}
+              </section>
+            )}
+
             {plan.ambiguous.length > 0 && (
               <section className="space-y-2">
                 <h3 className="text-[13px] font-semibold text-foreground">
@@ -782,10 +828,17 @@ export default function ExcelImportDialog({
                   recorded time, and linked or synchronized records are
                   preserved.
                 </p>
-                <p className="font-medium text-foreground tabular-nums">
-                  {plan.removals.length} existing entries to remove ·{" "}
-                  {plan.counts.cellsUpdated} workbook cells to update
-                </p>
+                {plan.issues.length ? (
+                  <p className="text-muted-foreground">
+                    Resolve the blocking issues to see which entries will be
+                    removed.
+                  </p>
+                ) : (
+                  <p className="font-medium text-foreground tabular-nums">
+                    {plan.removals.length} existing entries to remove ·{" "}
+                    {plan.counts.cellsUpdated} workbook cells to update
+                  </p>
+                )}
               </section>
             )}
 
@@ -796,7 +849,7 @@ export default function ExcelImportDialog({
                 </summary>
                 <div className="mt-1.5 space-y-0.5 text-muted-foreground">
                   {plan.removals.map((itemLabel, index) => (
-                    <p key={index}>{itemLabel}</p>
+                    <p key={index} className="break-words">{itemLabel}</p>
                   ))}
                 </div>
               </details>
@@ -971,9 +1024,11 @@ export default function ExcelImportDialog({
                       form.set("fingerprint", book.fingerprint);
                       form.set("options", JSON.stringify(options));
                       await submit(form);
-                    } catch {
+                    } catch (err) {
                       setError(
-                        "Could not snapshot the reviewed workspace. Reload the preview."
+                        err instanceof Error
+                          ? err.message
+                          : "Could not save the pre-import snapshot."
                       );
                       return;
                     } finally {

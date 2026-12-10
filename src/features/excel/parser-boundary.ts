@@ -49,6 +49,10 @@ export interface ParsedTimeline {
   errors: string[];
 }
 
+export function hierarchyName(text: string) {
+  return text.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
+}
+
 export function activityName(label: string) {
   const clean = label
     .trim()

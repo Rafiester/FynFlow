@@ -6,6 +6,7 @@ import JSZip from "jszip";
 import { createInitialMockDataset } from "@/data/mock-dataset";
 import type { ReportingDataset } from "@/types/domain";
 import { parseTimeline } from "./parse-timeline";
+import { importDelta } from "./import-delta";
 import {
   importOptions,
   planImport,
@@ -72,6 +73,38 @@ async function fixture() {
   sheet.addRow(["Other", "• Other activity"]);
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
+
+async function groupFixture() {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Master Timeline");
+  const band = (row: number, columns: number[]) => {
+    for (const column of columns)
+      sheet.getCell(row, column).fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFE0E0E0" },
+      };
+  };
+  sheet.addRows([
+    ["Project", "Activity", "Status", "Notes", "January 2031"],
+    [null, null, null, null, "W1"],
+    ["North", "Additional Request", null, null, 1],
+    [null, "Maintenance"],
+    [null, "Server check", null, null, 2],
+    [null, "  maintenance  "],
+    [null, "Patch server", null, null, 3],
+    ["South", "Additional Request", null, null, 4],
+    [null, "Maintenance"],
+    [null, "Server check", null, null, 5],
+    [null, "Maintenance - Ops"],
+    [null, "Maintenance Ops"],
+  ]);
+  sheet.mergeCells("A3:A5");
+  band(4, [2]);
+  for (const row of [6, 9, 11, 12]) band(row, [1, 2]);
+  return parseTimeline(Buffer.from(await workbook.xlsx.writeBuffer()), "groups.xlsx");
+}
+
 describe("weekly workbook import", () => {
   it("reads dates, hidden raw counts, explicit zero, text, VML-associated notes, empty activities and independent markers", async () => {
     const book = await parseTimeline(await fixture(), "test.xlsx");
@@ -114,6 +147,100 @@ describe("weekly workbook import", () => {
     expect(projectMatches(projects, "Delivery Room")).toEqual([]);
     expect(() => validateAliases(projects, "1", ["Dl"])).toThrow();
   });
+
+  it.each([false, true])("reuses the project-scoped group for repeated headers (replace=%s)", async (replace) => {
+    const book = await groupFixture();
+    expect(book.errors).toEqual([]);
+    expect(book.groups).toEqual([
+      { row: 4, project: "North", name: "Maintenance" },
+      { row: 6, project: "North", name: "maintenance" },
+      { row: 9, project: "South", name: "Maintenance" },
+      { row: 11, project: "South", name: "Maintenance - Ops" },
+      { row: 12, project: "South", name: "Maintenance Ops" },
+    ]);
+    const options = importOptions.parse({ replace });
+    const initial = planImport(emptyWorkspace(), book, options, "administrator", "tester");
+    expect(initial.issues).toEqual([]);
+    expect(initial.counts).toMatchObject({
+      projectsCreated: 2,
+      groupsCreated: 4,
+      activitiesCreated: 5,
+      cellsCreated: 5,
+    });
+    const { groups, activities } = initial.batch.details.mappings;
+    expect(groups["4"]).toBe(groups["6"]);
+    expect(groups["4"]).not.toBe(groups["9"]);
+    expect(initial.next.timelineRows.map((row) => row.groupId)).toEqual([
+      null, groups["4"], groups["4"], null, groups["9"],
+    ]);
+    const repeated = planImport(initial.next, book, options, "administrator", "tester");
+    expect(repeated.issues).toEqual([]);
+    expect(repeated.counts).toMatchObject({
+      projectsCreated: 0,
+      groupsCreated: 0,
+      groupsMatched: 4,
+      activitiesCreated: 0,
+      activitiesUnchanged: 5,
+      cellsCreated: 0,
+      cellsUnchanged: 5,
+      cellsRemoved: 0,
+    });
+    expect(repeated.batch.details.mappings).toEqual(initial.batch.details.mappings);
+    expect(repeated.next.timelineEntries).toEqual(initial.next.timelineEntries);
+    expect(repeated.next.timelineRows.map((row) => row.id)).toEqual(Object.values(activities));
+  });
+
+  it.each([false, true])("requires a same-project choice for a genuinely ambiguous group (replace=%s)", async (replace) => {
+    const book = await groupFixture();
+    const initial = planImport(
+      emptyWorkspace(), book, importOptions.parse({}), "administrator", "tester",
+    );
+    const north = initial.next.activityGroups!.find((group) => group.order === 4)!;
+    const south = initial.next.activityGroups!.find((group) => group.order === 9)!;
+    const duplicate = { ...north, id: "duplicate-north", name: " MAINTENANCE ", order: 10 };
+    // A backup from before group selections were stored has no saved group mapping.
+    const base = {
+      ...initial.next,
+      importBatches: [],
+      activityGroups: [...initial.next.activityGroups!, duplicate],
+    };
+    const workbookRow = book.activities.find((row) => row.row === 5)!;
+    workbookRow.cells = [];
+    const preview = (groups?: Record<string, string>) =>
+      planImport(base, book, importOptions.parse({ replace, groups }), "administrator", "tester");
+
+    for (const unresolved of [preview(), preview({ "4": south.id })]) {
+      expect(unresolved.issues).toEqual([
+        "Row 4 — North / Maintenance. Select one of the 2 existing groups in Activity Group Mapping.",
+      ]);
+      expect(unresolved.groupConflicts).toMatchObject([
+        { row: 4, label: "North / Maintenance", candidates: [north, duplicate] },
+      ]);
+      expect(unresolved.batch.details.mappings.activities["5"]).toBeUndefined();
+      expect(unresolved.removals).toEqual([]);
+    }
+
+    const resolved = preview({ "4": north.id });
+    expect(resolved.issues).toEqual([]);
+    expect(resolved.next.activityGroups).toEqual(base.activityGroups);
+    expect(resolved.batch.details.mappings.groups).toMatchObject({
+      "4": north.id, "6": north.id, "9": south.id,
+    });
+    const oldEntry = base.timelineEntries.find((entry) => entry.excel?.address === "E5")!;
+    const delta = importDelta(base, resolved);
+    expect(delta.remove).toEqual(replace ? [oldEntry.id] : []);
+    if (replace) expect(resolved.removals[0]).toContain(`Source cell E5 · Entry ID ${oldEntry.id}`);
+    expect(delta.groups).toEqual([]);
+    expect(delta.rows).toEqual([]);
+    const repeated = planImport(
+      resolved.next, book, importOptions.parse({ replace }), "administrator", "tester",
+    );
+    expect(repeated.issues).toEqual([]);
+    expect(repeated.groupConflicts[0]?.selected).toBe(north.id);
+    expect(repeated.counts.cellsRemoved).toBe(0);
+    expect(repeated.next.timelineEntries).toEqual(resolved.next.timelineEntries);
+  });
+
   it("reimports a detailed export and preserves protected values, links, row order and stable identities", async () => {
     const book = await parseTimeline(await fixture(), "test.xlsx");
     const options = importOptions.parse({

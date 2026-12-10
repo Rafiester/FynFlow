@@ -270,8 +270,15 @@ export async function parseTimeline(
     const weeks = cells(rows[1]);
     const periods = new Map<string, ExcelPeriod>();
     const mergedMonths = new Map<number, string>();
+    const projectMergeEnds = new Map<number, number>();
     for (const merge of elements(child(root, "mergeCells"), "mergeCell")) {
-      const range = /^([A-Z]+)1:([A-Z]+)1$/.exec(merge.attrs.ref ?? "");
+      const ref = merge.attrs.ref ?? "";
+      const projectMerge = /^A([1-9]\d*):A([1-9]\d*)$/.exec(ref);
+      if (projectMerge) {
+        projectMergeEnds.set(Number(projectMerge[1]), Number(projectMerge[2]));
+        continue;
+      }
+      const range = /^([A-Z]+)1:([A-Z]+)1$/.exec(ref);
       if (!range) continue;
       const first = columnIndex(range[1]!),
         last = columnIndex(range[2]!);
@@ -329,12 +336,15 @@ export async function parseTimeline(
     const comments = await readComments(pkg, target.part, people);
     let project = "",
       group: string | null = null;
+    let projectMergeEnd = 0;
     const projectNames = new Set<string>();
     for (const row of rows.slice(2)) {
       const byCol = cells(row);
       const rowNo = Number(row.attrs.r);
       const value = (col: string) => String(readValue(byCol.get(col), strings));
-      const rawProject = value("A");
+      const mergedProjectContinuation = rowNo <= projectMergeEnd;
+      projectMergeEnd = projectMergeEnds.get(rowNo) ?? projectMergeEnd;
+      const rawProject = mergedProjectContinuation ? "" : value("A");
       const label = value("B"),
         status = value("C"),
         notes = value("D");
@@ -349,7 +359,13 @@ export async function parseTimeline(
         }
       }
       const sectionFill = fill("B");
-      const band = sectionFill && fill("A") === sectionFill;
+      const projectFill = fill("A");
+      const band =
+        sectionFill &&
+        (projectFill === sectionFill ||
+          (mergedProjectContinuation &&
+            !projectFill &&
+            sectionFill !== "#FFFFFF"));
       const positions: ExcelPosition[] = [];
       for (const [col, p] of periods) {
         const address = col + rowNo;

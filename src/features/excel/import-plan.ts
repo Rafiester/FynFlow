@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type {
+  ActivityGroup,
   Project,
   ReportingDataset,
   TimelineEntry,
@@ -9,6 +10,7 @@ import type {
 import { formatMonthLabel, getWeekBucketBounds } from "@/lib/utils/date";
 import {
   activityName,
+  hierarchyName,
   plainDocument,
   type ExcelPeriod,
   type ParsedTimeline,
@@ -18,6 +20,7 @@ const choices = z.record(z.string().max(1024), z.string().max(1024));
 export const importOptions = z.object({
   projects: choices.default({}),
   projectNames: choices.default({}),
+  groups: choices.default({}),
   statuses: choices.default({}),
   activities: choices.default({}),
   useImported: z.array(z.string()).default([]),
@@ -86,6 +89,8 @@ export function validateAliases(
 }
 export const periodKey = (p: ExcelPeriod) =>
   `${p.year}-${String(p.month).padStart(2, "0")}-W${p.week}`;
+const groupKey = (projectId: string, name: string) =>
+  JSON.stringify([projectId, hierarchyName(name)]);
 export function previousMappings(
   dataset: ReportingDataset,
   fingerprint: string,
@@ -108,15 +113,18 @@ export function planImport(
     options = {
       ...options,
       projects: { ...previous.projects, ...options.projects },
+      groups: { ...previous.groups, ...options.groups },
       statuses: { ...previous.statuses, ...options.statuses },
       activities: { ...previous.activities, ...options.activities },
     };
+  const groupMatches: Record<string, string> = {};
   const activityMatches: Record<string, string> = {};
+  const activityGroups = [...(base.activityGroups ?? [])];
   const next: ReportingDataset = {
     ...base,
     projects: [...base.projects],
     statuses: [...base.statuses],
-    activityGroups: [...(base.activityGroups ?? [])],
+    activityGroups,
     timelineRows: [...base.timelineRows],
     timelineEntries: [...base.timelineEntries],
     importBatches: [...base.importBatches],
@@ -136,6 +144,12 @@ export function planImport(
     label: string;
     reason: string;
     candidates: { id: string; label: string; used: boolean }[];
+  }[] = [];
+  const groupConflicts: {
+    row: number;
+    label: string;
+    selected?: string;
+    candidates: ActivityGroup[];
   }[] = [];
   const counts = {
     projectsCreated: 0,
@@ -159,7 +173,7 @@ export function planImport(
   const admin = role === "administrator";
   if (role === "management_viewer") issues.push("Editing permission required.");
   const projectIds = new Map<string, string>();
-  const groupIds = new Map<string, string>();
+  const groupIds = new Map<string, string | null>();
   const statusIds = new Map<string, string | null>();
   const matchedRows = new Set<string>();
   const retained = new Set<string>();
@@ -170,8 +184,15 @@ export function planImport(
   );
   const rowsById = new Map(base.timelineRows.map((row) => [row.id, row]));
   const existingGroups = new Map(
-    (base.activityGroups ?? []).map((group) => [group.id, group.name]),
+    activityGroups.map((group) => [group.id, group.name]),
   );
+  const groupsByName = new Map<string, ActivityGroup[]>();
+  for (const group of activityGroups) {
+    const key = groupKey(group.projectId, group.name);
+    const candidates = groupsByName.get(key) ?? [];
+    candidates.push(group);
+    groupsByName.set(key, candidates);
+  }
   const hasProtectedHistory = (entry: TimelineEntry) =>
     Boolean(
       entry.linkedKlaarinTaskId ||
@@ -305,30 +326,49 @@ export function planImport(
     projectIds.set(source.trim(), p.id);
   }
   if (!projectIds.size) issues.push("Select at least one project to import.");
+  const resolvedProjects = new Map(
+    next.projects.map((project) => [project.id, project.name]),
+  );
   for (const g of book.groups) {
     const projectId = projectIds.get(g.project.trim());
     if (!projectId) continue;
-    const key = JSON.stringify([projectId, normalize(g.name)]);
-    const matches = next.activityGroups!.filter(
-      (x) =>
-        x.projectId === projectId && normalize(x.name) === normalize(g.name),
-    );
-    if (groupIds.has(key) || matches.length > 1) {
-      issues.push(`Ambiguous activity group at row ${g.row}.`);
-      continue;
+    const key = groupKey(projectId, g.name);
+    if (!groupIds.has(key)) {
+      const candidates = groupsByName.get(key) ?? [];
+      let group: ActivityGroup | undefined;
+      if (candidates.length > 1) {
+        group = candidates.find(
+          (candidate) => candidate.id === options.groups[String(g.row)],
+        );
+        const label = `${resolvedProjects.get(projectId)} / ${g.name}`;
+        groupConflicts.push({
+          row: g.row,
+          label,
+          selected: group?.id,
+          candidates,
+        });
+        if (!group)
+          issues.push(
+            `Row ${g.row} — ${label}. Select one of the ${candidates.length} existing groups in Activity Group Mapping.`,
+          );
+      } else if (candidates.length === 1) {
+        group = candidates[0];
+      } else {
+        group = {
+          id: crypto.randomUUID(),
+          projectId,
+          name: g.name,
+          order: g.row,
+        };
+        activityGroups.push(group);
+        counts.groupsCreated++;
+      }
+      if (group && candidates.length) counts.groupsMatched++;
+      // Cache unresolved matches as well so all repeated headers share this decision.
+      groupIds.set(key, group?.id ?? null);
     }
-    const group = matches[0] ?? {
-      id: crypto.randomUUID(),
-      projectId,
-      name: g.name,
-      order: g.row,
-    };
-    if (matches.length) counts.groupsMatched++;
-    else {
-      next.activityGroups!.push(group);
-      counts.groupsCreated++;
-    }
-    groupIds.set(key, group.id);
+    const groupId = groupIds.get(key);
+    if (groupId) groupMatches[String(g.row)] = groupId;
   }
   for (const raw of new Set(
     book.activities
@@ -357,9 +397,6 @@ export function planImport(
     statusIds.set(raw, status?.id ?? null);
   }
   const selectedProjects = new Set(projectIds.values());
-  const resolvedProjects = new Map(
-    next.projects.map((project) => [project.id, project.name]),
-  );
   const baseline = new Map<string, TimelineEntry[]>();
   for (const e of base.timelineEntries.filter((e) => e.source === "excel")) {
     const key = e.rowId + ":" + periodKey(e);
@@ -369,23 +406,40 @@ export function planImport(
   for (const a of book.activities) {
     const projectId = projectIds.get(a.project.trim());
     if (!projectId) continue;
-    const groupId = a.group
-      ? (groupIds.get(JSON.stringify([projectId, normalize(a.group)])) ?? null)
-      : null;
+    const groupId = a.group ? groupIds.get(groupKey(projectId, a.group)) : null;
+    if (groupId === undefined) {
+      issues.push(
+        `Row ${a.row} — ${resolvedProjects.get(projectId)} / ${a.group}. The activity group header could not be resolved.`,
+      );
+      continue;
+    }
+    if (a.group && !groupId) continue;
+    const name = hierarchyName(a.name);
     const sameName = base.timelineRows.filter(
       (r) =>
         r.projectId === projectId &&
-        (normalize(activityName(r.name)) === normalize(a.name) ||
+        (hierarchyName(activityName(r.name)) === name ||
           (r.excelSource &&
-            normalize(activityName(r.excelSource.label)) ===
-              normalize(a.name))),
+            hierarchyName(activityName(r.excelSource.label)) === name)),
     );
     const exact = sameName.filter((r) => (r.groupId ?? null) === groupId);
+    const rowKey = String(a.row);
+    const selection = options.activities[rowKey];
+    const saved =
+      selection && selection === previous?.activities[rowKey]
+        ? rowsById.get(selection)
+        : undefined;
+    if (
+      saved &&
+      saved.projectId === projectId &&
+      (saved.groupId ?? null) === groupId &&
+      !exact.includes(saved)
+    )
+      exact.push(saved);
     const candidates = exact.length
       ? exact
       : sameName.filter((r) => !r.groupId && !r.excelSource);
     const rowLabel = `${resolvedProjects.get(projectId)} / ${a.group ?? "No activity group"} / ${a.name}`;
-    const selection = options.activities[String(a.row)];
     let row = candidates.find((candidate) => candidate.id === selection);
     if (!selection && exact.length === 1) row = exact[0];
     const used = row && matchedRows.has(row.id);
@@ -447,7 +501,7 @@ export function planImport(
         excelSource: source,
       };
     } else row = { ...row, groupId, excelSource: source };
-    activityMatches[String(a.row)] = row.id;
+    activityMatches[rowKey] = row.id;
     matchedRows.add(row.id);
     function acceptField(
       field: string,
@@ -583,7 +637,8 @@ export function planImport(
       if (
         !originalEntries.has(entry.id) ||
         retained.has(entry.id) ||
-        entry.source !== "excel"
+        entry.source !== "excel" ||
+        issues.length > 0
       )
         return true;
       const inScope =
@@ -603,7 +658,16 @@ export function planImport(
           skipped.push(`${label} · Preserved ${entry.title}.`);
         return true;
       }
-      removals.push(`${label} · ${entry.title}`);
+      removals.push(
+        [
+          label,
+          row && row.name !== entry.title ? entry.title : "",
+          entry.excel ? `Source cell ${entry.excel.address}` : "",
+          `Entry ID ${entry.id}`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
       counts.cellsRemoved++;
       return false;
     })
@@ -624,6 +688,7 @@ export function planImport(
             projectIds.has(p.trim()) ? [[p, projectIds.get(p.trim())!]] : [],
           ),
         ),
+        groups: groupMatches,
         statuses: Object.fromEntries(
           [...statusIds].map(([raw, id]) => [raw, id ?? "none"]),
         ),
@@ -647,6 +712,7 @@ export function planImport(
     issues,
     conflicts,
     ambiguous,
+    groupConflicts,
     skipped,
     removals,
     replacesSavedData: options.replace || counts.cellsUpdated > 0 || removals.length > 0,

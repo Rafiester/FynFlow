@@ -360,7 +360,22 @@ export interface AuditLog {
 }
 
 export interface ImportBatch {
-  details?: { mappings?: { projects: Record<string,string>; statuses: Record<string,string>; activities: Record<string,string> }; projectIds?: string[]; fingerprint: string; worksheet: string; start: string; end: string; counts: Record<string, number>; warnings: number; conflicts: number };
+  details?: {
+    mappings?: {
+      projects: Record<string, string>;
+      groups?: Record<string, string>;
+      statuses: Record<string, string>;
+      activities: Record<string, string>;
+    };
+    projectIds?: string[];
+    fingerprint: string;
+    worksheet: string;
+    start: string;
+    end: string;
+    counts: Record<string, number>;
+    warnings: number;
+    conflicts: number;
+  };
   id: string;
   fileName: string;
   importedAt: string;
