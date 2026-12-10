@@ -17,6 +17,7 @@ import {
   getWeekBucketBounds,
   pad2,
 } from "@/lib/utils/date";
+import { normalizeCellColorValue } from "@/lib/utils/timeline-colors";
 
 type WeekBucketBounds = ReturnType<typeof getWeekBucketBounds>;
 
@@ -125,6 +126,8 @@ function assembleTimelineCell(params: {
       commentHtml: null,
       hasCommentOverride: false,
       hasNewerSourceTasks: false,
+      cellColor: null,
+      hasComment: false,
       isLocked: false,
       sources: [],
       isMixedSource: false,
@@ -212,13 +215,23 @@ function assembleTimelineCell(params: {
   timestamps.sort();
   const lastUpdatedAt = timestamps.length > 0 ? (timestamps[timestamps.length - 1] ?? null) : null;
 
+  const cellColor = normalizeCellColorValue(override?.cellColor);
+  const richCommentPlain =
+    override?.commentHtml
+      ? override.commentHtml.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+      : "";
+  const hasComment = hasCommentOverride
+    ? Boolean(override?.manualComment.trim()) || Boolean(richCommentPlain)
+    : generatedComments.length > 0 ||
+      bucketEntries.some((e) => !e.excel && Boolean(e.notes || e.title)) ||
+      Boolean(override?.manualComment.trim()) ||
+      Boolean(richCommentPlain);
+
   const hasDetails =
-    generatedComments.length > 0 ||
-    bucketEntries.some((e) => !e.excel && Boolean(e.notes || e.title)) ||
-    Boolean(override?.manualComment) ||
-    Boolean(override?.commentHtml) ||
-    hasCommentOverride ||
-    hasManualOverride;
+    hasComment ||
+    hasManualOverride ||
+    Boolean(cellColor && cellColor !== "none") ||
+    Boolean(override?.isLocked);
 
   return {
     cellKey,
@@ -243,6 +256,8 @@ function assembleTimelineCell(params: {
     commentHtml: override?.commentHtml ?? null,
     hasCommentOverride,
     hasNewerSourceTasks,
+    cellColor,
+    hasComment,
     isLocked: override?.isLocked ?? false,
     sources,
     isMixedSource,

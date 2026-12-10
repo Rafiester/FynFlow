@@ -31,6 +31,7 @@ export interface UpsertCellOverrideInput {
   overriddenCount: number | null;
   reason: string;
   manualComment: string;
+  cellColor?: string | null;
   isLocked: boolean;
 }
 
@@ -62,12 +63,25 @@ export interface SaveTimelineCellEditInput {
   week: WeekBucketNumber;
   overriddenCount: number | null;
   isLocked: boolean;
+  cellColor?: string | null;
+  clearComment?: { hasSourceComments: boolean };
   comment?: {
     plainText: string;
     commentJson: RichTextJson;
     commentHtml: string;
     sourceSnapshot: string;
   };
+}
+
+export interface SaveCellColorsInput {
+  cells: Array<{
+    projectId: string;
+    rowId: string;
+    year: number;
+    month: number;
+    week: WeekBucketNumber;
+    cellColor: string | null;
+  }>;
 }
 
 export interface CreateManualEntryInput {
@@ -168,6 +182,10 @@ export interface IReportingRepository {
   saveTimelineCellEdit(
     dataset: ReportingDataset,
     input: SaveTimelineCellEditInput
+  ): ReportingDataset;
+  saveTimelineCellColors(
+    dataset: ReportingDataset,
+    input: SaveCellColorsInput
   ): ReportingDataset;
   restoreCountOverride(
     dataset: ReportingDataset,

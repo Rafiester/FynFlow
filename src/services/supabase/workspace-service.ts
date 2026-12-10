@@ -58,6 +58,36 @@ export async function readAll(
   return first;
 }
 
+const MANUAL_OVERRIDES_BASE_COLUMNS =
+  "id,cell_key,project_id,row_id,year,month,week,overridden_count,reason,manual_comment,comment_json,comment_html,has_comment_override,comment_source_snapshot,is_locked,version,updated_by,updated_at";
+let manualOverrideCellColorColumnPresent: boolean | null = null;
+
+async function readManualOverridesTable(supabase: SupabaseClient) {
+  try {
+    const res = await readAll(
+      supabase,
+      "manual_overrides",
+      "cell_key",
+      undefined,
+      `${MANUAL_OVERRIDES_BASE_COLUMNS},cell_color`,
+    );
+    manualOverrideCellColorColumnPresent = true;
+    return res;
+  } catch (err) {
+    const res = await readAll(
+      supabase,
+      "manual_overrides",
+      "cell_key",
+      undefined,
+      MANUAL_OVERRIDES_BASE_COLUMNS,
+    );
+    if (err instanceof Error && /cell_color|Could not read manual_overrides/i.test(err.message)) {
+      manualOverrideCellColorColumnPresent = false;
+    }
+    return res;
+  }
+}
+
 const WORKSPACE_COLUMNS = {
   projects:
     "id,import_order,code,name,department,status,integration_mode,klaarin_project_id,primary_source,sync_start_date,last_updated_at,is_archived,in_master_timeline,description",
@@ -77,8 +107,7 @@ const WORKSPACE_COLUMNS = {
     "id,name,role,department,daily_capacity_hours,active",
   time_entries:
     "id,klaarin_task_id,entry_id,team_member_id,project_id,date,hours,source",
-  manual_overrides:
-    "id,cell_key,project_id,row_id,year,month,week,overridden_count,reason,manual_comment,comment_json,comment_html,has_comment_override,comment_source_snapshot,is_locked,version,updated_by,updated_at",
+  manual_overrides: MANUAL_OVERRIDES_BASE_COLUMNS,
   import_batches:
     "id,details,file_name,imported_at,imported_by,row_count,comment_format_support,status",
   sync_logs:
@@ -131,7 +160,7 @@ export async function loadSharedWorkspaceDataset(
     readTable("task_mappings"),
     readTable("team_members"),
     readTable("time_entries"),
-    readTable("manual_overrides", "cell_key"),
+    readManualOverridesTable(supabase),
     readTable("import_batches"),
     readTable("sync_logs"),
     readTable("audit_logs"),
@@ -327,6 +356,7 @@ export async function loadSharedWorkspaceDataset(
       commentHtml: o.comment_html ?? null,
       hasCommentOverride: Boolean(o.has_comment_override),
       commentSourceSnapshot: o.comment_source_snapshot ?? undefined,
+      cellColor: o.cell_color ?? null,
       isLocked: Boolean(o.is_locked),
       version: o.version ?? 1,
       updatedBy: o.updated_by ?? "",
@@ -456,12 +486,16 @@ export async function saveSharedWorkspaceDataset(
     changes,
     removed_overrides: removed,
   });
-  if (error || typeof data !== "string")
+  if (error || typeof data !== "string") {
+    const missingCellColor = error?.code === "42703" || /cell_color/i.test(error?.message ?? "");
     throw Error(
       error?.code === "40001"
         ? "Workspace changed. Reload before editing."
-        : "Workspace save failed. Changes rolled back."
+        : missingCellColor
+          ? "Cell color storage requires applying migration 20261211023000_manual_override_cell_color.sql to Supabase."
+          : "Workspace save failed. Changes rolled back."
     );
+  }
   return data;
 }
 
@@ -633,6 +667,10 @@ export function migrationRows(dataset: ReportingDataset) {
     comment_html: o.commentHtml ?? null,
     has_comment_override: Boolean(o.hasCommentOverride),
     comment_source_snapshot: o.commentSourceSnapshot ?? null,
+    ...(manualOverrideCellColorColumnPresent === true ||
+    (o.cellColor !== undefined && o.cellColor !== null)
+      ? { cell_color: o.cellColor ?? null }
+      : {}),
     is_locked: o.isLocked,
     version: o.version ?? 1,
     updated_by: o.updatedBy,

@@ -6,6 +6,7 @@ import {
   DEFAULT_ACTIVITY_STATUSES,
   normalizeHexColor,
 } from "@/lib/utils/status-colors";
+import { normalizeCellColorValue } from "@/lib/utils/timeline-colors";
 import type {
   ActivityStatusMaster,
   AppSettings,
@@ -24,6 +25,7 @@ import type {
   CreateProjectInput,
   IReportingRepository,
   MockConnectionTestResult,
+  SaveCellColorsInput,
   SaveCommentOverrideInput,
   SaveTimelineCellEditInput,
   SaveTimelineRowNotesInput,
@@ -783,6 +785,10 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
       commentHtml: existing?.commentHtml ?? null,
       hasCommentOverride: existing?.hasCommentOverride ?? false,
       commentSourceSnapshot: existing?.commentSourceSnapshot,
+      cellColor:
+        input.cellColor !== undefined
+          ? normalizeCellColorValue(input.cellColor)
+          : (existing?.cellColor ?? null),
       isLocked: input.isLocked,
       updatedBy: DEFAULT_ACTOR,
       updatedAt: timestamp,
@@ -862,6 +868,7 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
       commentHtml: sanitizedHtml,
       hasCommentOverride: true,
       commentSourceSnapshot: input.sourceSnapshot,
+      cellColor: existing?.cellColor ?? null,
       isLocked: existing?.isLocked ?? false,
       updatedBy: DEFAULT_ACTOR,
       updatedAt: timestamp,
@@ -907,27 +914,42 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
     const timestamp = nowIso();
     const existing = dataset.manualOverrides.find((o) => o.cellKey === cellKey);
 
-    const nextHasCommentOverride = input.comment
-      ? true
-      : existing?.hasCommentOverride ?? false;
-    const nextCommentHtml = input.comment
-      ? sanitizeRichTextHtml(input.comment.commentHtml)
-      : existing?.commentHtml ?? null;
-    const nextCommentJson = input.comment
-      ? input.comment.commentJson
-      : existing?.commentJson ?? null;
-    const nextManualComment = input.comment
-      ? input.comment.plainText
-      : existing?.manualComment ?? "";
-    const nextSnapshot = input.comment
-      ? input.comment.sourceSnapshot
-      : existing?.commentSourceSnapshot;
+    const nextHasCommentOverride = input.clearComment
+      ? Boolean(input.clearComment.hasSourceComments)
+      : input.comment
+        ? true
+        : (existing?.hasCommentOverride ?? false);
+    const nextCommentHtml = input.clearComment
+      ? null
+      : input.comment
+        ? sanitizeRichTextHtml(input.comment.commentHtml)
+        : (existing?.commentHtml ?? null);
+    const nextCommentJson = input.clearComment
+      ? null
+      : input.comment
+        ? input.comment.commentJson
+        : (existing?.commentJson ?? null);
+    const nextManualComment = input.clearComment
+      ? ""
+      : input.comment
+        ? input.comment.plainText
+        : (existing?.manualComment ?? "");
+    const nextSnapshot = input.clearComment
+      ? undefined
+      : input.comment
+        ? input.comment.sourceSnapshot
+        : existing?.commentSourceSnapshot;
+    const nextCellColor =
+      input.cellColor !== undefined
+        ? normalizeCellColorValue(input.cellColor)
+        : (existing?.cellColor ?? null);
 
     const hasAnyOverride =
       input.overriddenCount !== null ||
       input.isLocked ||
       nextHasCommentOverride ||
-      Boolean(nextManualComment);
+      Boolean(nextManualComment) ||
+      nextCellColor !== null;
 
     const nextOverrides = !hasAnyOverride
       ? dataset.manualOverrides.filter((o) => o.cellKey !== cellKey)
@@ -946,6 +968,7 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
                 commentHtml: nextCommentHtml,
                 hasCommentOverride: nextHasCommentOverride,
                 commentSourceSnapshot: nextSnapshot,
+                cellColor: nextCellColor,
                 isLocked: input.isLocked,
                 updatedBy: DEFAULT_ACTOR,
                 updatedAt: timestamp,
@@ -970,6 +993,7 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
             commentHtml: nextCommentHtml,
             hasCommentOverride: nextHasCommentOverride,
             commentSourceSnapshot: nextSnapshot,
+            cellColor: nextCellColor,
             isLocked: input.isLocked,
             updatedBy: DEFAULT_ACTOR,
             updatedAt: timestamp,
@@ -997,6 +1021,93 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
     };
   }
 
+  saveTimelineCellColors(
+    dataset: ReportingDataset,
+    input: SaveCellColorsInput
+  ): ReportingDataset {
+    if (!input.cells.length) return dataset;
+    const timestamp = nowIso();
+    const byKey = new Map(dataset.manualOverrides.map((o) => [o.cellKey, o]));
+    const updatedProjectIds = new Set<string>();
+
+    for (const item of input.cells) {
+      const cellKey = makeCellKey(
+        item.projectId,
+        item.rowId,
+        item.year,
+        item.month,
+        item.week
+      );
+      const existing = byKey.get(cellKey);
+      const nextColor = normalizeCellColorValue(item.cellColor);
+      updatedProjectIds.add(item.projectId);
+
+      const keepOverride =
+        existing !== undefined
+          ? existing.overriddenCount !== null ||
+            existing.isLocked ||
+            Boolean(existing.hasCommentOverride) ||
+            Boolean(existing.manualComment) ||
+            nextColor !== null
+          : nextColor !== null;
+
+      if (!keepOverride) {
+        byKey.delete(cellKey);
+      } else if (existing) {
+        byKey.set(cellKey, {
+          ...existing,
+          cellColor: nextColor,
+          updatedBy: DEFAULT_ACTOR,
+          updatedAt: timestamp,
+        });
+      } else {
+        byKey.set(cellKey, {
+          id: makeId("ov"),
+          cellKey,
+          projectId: item.projectId,
+          rowId: item.rowId,
+          year: item.year,
+          month: item.month,
+          week: item.week,
+          overriddenCount: null,
+          reason: "",
+          manualComment: "",
+          commentJson: null,
+          commentHtml: null,
+          hasCommentOverride: false,
+          cellColor: nextColor,
+          isLocked: false,
+          updatedBy: DEFAULT_ACTOR,
+          updatedAt: timestamp,
+        });
+      }
+    }
+
+    const first = input.cells[0]!;
+    const firstKey = makeCellKey(
+      first.projectId,
+      first.rowId,
+      first.year,
+      first.month,
+      first.week
+    );
+    return {
+      ...dataset,
+      manualOverrides: [...byKey.values()],
+      projects: dataset.projects.map((p) =>
+        updatedProjectIds.has(p.id) ? { ...p, lastUpdatedAt: timestamp } : p
+      ),
+      auditLogs: appendAudit(dataset.auditLogs, {
+        action: "cell_override",
+        entityType: "cell",
+        entityId: firstKey,
+        cellKey: firstKey,
+        projectId: first.projectId,
+        summary: `Updated cell color on ${input.cells.length} timeline cell${input.cells.length === 1 ? "" : "s"}.`,
+      }),
+    };
+  }
+
   restoreCountOverride(
     dataset: ReportingDataset,
     cellKey: string
@@ -1011,6 +1122,7 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
     const hasRemainingCommentOrLock =
       Boolean(existing.hasCommentOverride) ||
       Boolean(existing.manualComment) ||
+      Boolean(existing.cellColor) ||
       existing.isLocked;
 
     const nextOverrides = hasRemainingCommentOrLock
@@ -1052,7 +1164,9 @@ export class LocalStorageMockReportingRepository implements IReportingRepository
     const row = dataset.timelineRows.find((r) => r.id === existing.rowId);
 
     const hasRemainingCountOrLock =
-      existing.overriddenCount !== null || existing.isLocked;
+      existing.overriddenCount !== null ||
+      Boolean(existing.cellColor) ||
+      existing.isLocked;
 
     const nextOverrides = hasRemainingCountOrLock
       ? dataset.manualOverrides.map((o) =>

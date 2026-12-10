@@ -1,8 +1,8 @@
 import { commentLines } from "./parser-boundary";
 import { activityHierarchy, orderProjects } from "./timeline-hierarchy";
-import type ExcelJS from "exceljs";
 import type { ReportingDataset, WeekBucketNumber } from "@/types/domain";
 import { buildTimelineIndex, makeCellKey } from "@/lib/calculations/timeline";
+import { resolveEffectiveCellFillHex } from "@/lib/utils/timeline-colors";
 import {
   formatCellCommentPlainText,
   getActivityRowNotesPlainText,
@@ -106,11 +106,15 @@ export async function exportTimelineTemplate(
               (source && source.count !== null);
             if (hasCount) out.value = cell.finalCount;
             else if (typeof source?.raw === "string") out.value = source.raw;
-            if (source?.fill)
+            const effectiveFill = resolveEffectiveCellFillHex(
+              cell.cellColor,
+              source?.fill,
+            );
+            if (effectiveFill)
               out.fill = {
                 type: "pattern",
                 pattern: "solid",
-                fgColor: { argb: "FF" + source.fill.slice(1) },
+                fgColor: { argb: "FF" + effectiveFill.slice(1) },
               };
             const original =
               source &&

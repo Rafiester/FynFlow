@@ -253,6 +253,8 @@ export interface ManualOverride {
   commentHtml?: string | null;
   hasCommentOverride?: boolean;
   commentSourceSnapshot?: string;
+  /** Optional color override: null/undefined = inherit, "none" = explicit No Color, "#RRGGBB" = custom fill. */
+  cellColor?: string | null;
   isLocked: boolean;
   version?: number;
   updatedBy: string;
@@ -282,6 +284,8 @@ export interface TimelineCell {
   commentHtml: string | null;
   hasCommentOverride: boolean;
   hasNewerSourceTasks: boolean;
+  cellColor: string | null;
+  hasComment: boolean;
   isLocked: boolean;
   sources: DataSource[];
   isMixedSource: boolean;

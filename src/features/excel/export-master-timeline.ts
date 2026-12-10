@@ -16,6 +16,11 @@ import {
   deriveStatusPalette,
 } from "@/lib/utils/status-colors";
 import {
+  NO_COLOR_OVERRIDE,
+  resolveEffectiveCellFillHex,
+  resolveTimelineDisplayColor,
+} from "@/lib/utils/timeline-colors";
+import {
   type HeatmapLevel,
   type ProjectWorkloadSummary,
   getHeatmapLevel,
@@ -1086,18 +1091,28 @@ export async function buildMasterTimelineWorkbook(
             const xlCell = xlRow.getCell(colIdx);
             const tone = cellData ? cellData.visualTone : "empty";
             const style = getToneStyle(tone);
+            const importedFill = cellData?.entries.find((e) => e.excel)?.excel?.fill;
+            const effectiveHex = resolveEffectiveCellFillHex(cellData?.cellColor, importedFill);
+            const normalizedSwatch = effectiveHex ? resolveTimelineDisplayColor(effectiveHex) : null;
+            const explicitNoColor = cellData?.cellColor === NO_COLOR_OVERRIDE;
+            const bgArgb = explicitNoColor
+              ? COLORS.white
+              : normalizedSwatch
+                ? "FF" + normalizedSwatch.lightBg.slice(1)
+                : style.bg;
+            const textArgb = explicitNoColor || normalizedSwatch ? COLORS.darkText : style.text;
 
             xlCell.value = count > 0 ? count : null;
             xlCell.font = {
               name: FONT_FAMILY,
               size: 10,
               bold: count > 0,
-              color: { argb: style.text },
+              color: { argb: textArgb },
             };
             xlCell.fill = {
               type: "pattern",
               pattern: "solid",
-              fgColor: { argb: style.bg },
+              fgColor: { argb: bgArgb },
             };
             xlCell.alignment = { vertical: "middle", horizontal: "center" };
             xlCell.numFmt = "#,##0";

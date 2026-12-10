@@ -5,6 +5,8 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowUpDown,
+  CalendarRange,
+  ChevronDown,
   Trash2,
   ChevronRight,
   FileSpreadsheet,
@@ -34,9 +36,12 @@ import { sanitizeRichTextHtml } from "@/lib/utils/sanitize-html";
 import {
   DEFAULT_ACTIVITY_STATUSES,
   deriveStatusPalette,
-  getContrastingHexText,
-  normalizeHexColor,
 } from "@/lib/utils/status-colors";
+import {
+  NO_COLOR_OVERRIDE,
+  resolveTimelineDisplayColor,
+} from "@/lib/utils/timeline-colors";
+import type { PopoverAnchorRect } from "@/components/timeline/compact-cell-popover";
 import { cn } from "@/lib/utils/cn";
 import type {
   ActivityGroup,
@@ -65,10 +70,17 @@ import {
 } from "@/components/ui/dialog";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/controls";
+const CompactCellPopover = dynamic(
+  () => import("./compact-cell-popover").then((m) => m.CompactCellPopover),
+  { ssr: false }
+);
 const ActivityDeletionDialog = dynamic(
   () => import("./activity-deletion-dialog").then((m) => m.ActivityDeletionDialog),
   { ssr: false }
@@ -152,11 +164,10 @@ interface TimelineCellButtonProps {
   isSelected: boolean;
   suppressTooltipRef: React.RefObject<boolean>;
   disabled?: boolean;
-  showCount: boolean;
   showCommentDot: boolean;
   highContrast: boolean;
   compact: boolean;
-  onSelect: (cell: TimelineCell) => void;
+  onSelect: (cell: TimelineCell, event: React.MouseEvent<HTMLButtonElement>) => void;
   onContextMenu: (e: React.MouseEvent, cell: TimelineCell) => void;
 }
 
@@ -242,7 +253,6 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
   isSelected,
   suppressTooltipRef,
   disabled = false,
-  showCount,
   showCommentDot,
   highContrast,
   compact,
@@ -250,7 +260,7 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
   onContextMenu,
 }: TimelineCellButtonProps) {
   const needsRichTooltip =
-    cell.hasDetails || cell.isLocked || cell.sources.includes("klaarin");
+    cell.hasComment || cell.hasDetails || cell.isLocked || cell.sources.includes("klaarin");
   const [tooltipArmed, setTooltipArmed] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const hoverTimerRef = useRef<number | null>(null);
@@ -279,30 +289,39 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
   }, [clearHoverTimer, disabled, isSelected, needsRichTooltip, suppressTooltipRef, tooltipArmed]);
 
   const imported = cell.entries.find((entry) => entry.excel)?.excel;
-  const hasCount =
-    cell.finalCount > 0 || cell.hasManualOverride || imported?.count != null;
-  const marker = imported?.fill && !hasCount;
-  const sourceFill = imported?.fill ? normalizeHexColor(imported.fill) : null;
-  const populated = hasCount || imported !== undefined || cell.hasDetails;
+  const explicitNoColor = cell.cellColor === NO_COLOR_OVERRIDE;
+  const displaySwatch = explicitNoColor
+    ? null
+    : resolveTimelineDisplayColor(cell.cellColor ?? imported?.fill ?? null);
+  const hasSemanticFallback =
+    !explicitNoColor &&
+    !displaySwatch &&
+    (cell.finalCount > 0 || cell.entries.length > 0 || cell.linkedTasks.length > 0);
+  const hasBackground = Boolean(displaySwatch) || hasSemanticFallback;
   const cellClassName = cn(
     "min-w-[54px] border-b border-r p-0 text-center align-middle",
-    populated ? "border-border-strong" : "border-border",
+    hasBackground ? "border-border-strong" : "border-border",
     cell.week === 4 && "border-r-text-secondary/60",
-    populated
-      ? weeklyCellToneClasses[statusTone]
-      : "bg-surface text-muted-foreground",
+    displaySwatch
+      ? "bg-[var(--cell-bg)] dark:bg-[var(--cell-dark-bg)] text-foreground"
+      : hasSemanticFallback
+        ? weeklyCellToneClasses[statusTone]
+        : "bg-surface text-foreground",
   );
-  const cellStyle = sourceFill
-    ? { backgroundColor: sourceFill, color: getContrastingHexText(sourceFill) }
+  const cellStyle = displaySwatch
+    ? ({
+        "--cell-bg": displaySwatch.lightBg,
+        "--cell-dark-bg": displaySwatch.darkBg,
+      } as React.CSSProperties)
     : undefined;
   const buttonEl = (
     <button
       type="button"
       disabled={disabled}
-      onClick={() => {
+      onClick={(e) => {
         clearHoverTimer();
         setTooltipOpen(false);
-        if (!disabled) onSelect(cell);
+        if (!disabled) onSelect(cell, e);
       }}
       onContextMenu={(e) => {
         clearHoverTimer();
@@ -318,28 +337,28 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
         }
       } : undefined}
       onBlur={clearHoverTimer}
-      title={cell.manualComment || cell.generatedComments.join("\n") || (marker ? "Scheduled marker" : cell.dateRangeLabel)}
-      aria-label={`${cell.dateRangeLabel}: ${marker ? "Scheduled marker" : imported && !hasCount ? "Weekly comment" : cell.finalCount+" activities"}${
-        cell.hasManualOverride ? " (manual override)" : ""
-      }${cell.isLocked ? " (locked)" : ""}`}
+      title={cell.manualComment || cell.generatedComments.join("\n") || cell.dateRangeLabel}
+      aria-label={`${cell.dateRangeLabel}: ${cell.finalCount} ${cell.finalCount === 1 ? "activity" : "activities"}${
+        displaySwatch ? ` (${displaySwatch.label})` : ""
+      }${cell.hasComment ? " (has comment)" : ""}${cell.isLocked ? " (locked)" : ""}`}
       aria-haspopup="dialog"
       aria-expanded={isSelected}
       className={cn(
-        "relative flex w-full select-none items-center justify-center text-xs tabular-nums-mono",
+        "relative flex w-full select-none items-center justify-center text-xs",
         "focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-dashed focus-visible:outline-current",
         disabled ? "cursor-default" : "cursor-pointer",
         !disabled &&
           !isSelected &&
-          "hover:inset-ring-1 hover:inset-ring-current active:inset-ring-2",
+          "hover:inset-ring-1 hover:inset-ring-border-strong active:inset-ring-2",
         compact ? "h-7" : "h-8",
-        isSelected && "z-10 inset-ring-2 inset-ring-current",
+        isSelected && "z-10 inset-ring-2 inset-ring-foreground",
       )}
     >
-      {/* Top-right comment / details corner indicator */}
-      {showCommentDot && cell.hasDetails ? (
+      {/* Excel-style top-right comment indicator triangle */}
+      {showCommentDot && cell.hasComment ? (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute right-0 top-0 h-0 w-0 border-l-[6px] border-t-[6px] border-l-transparent border-t-current"
+          className="pointer-events-none absolute right-0 top-0 h-0 w-0 border-l-[7px] border-t-[7px] border-l-transparent border-t-[#DC2626] dark:border-t-[#F87171]"
         />
       ) : null}
 
@@ -347,22 +366,9 @@ const TimelineCellButton = React.memo(function TimelineCellButton({
       {cell.isLocked ? (
         <Lock
           aria-hidden="true"
-          className="pointer-events-none absolute left-0.5 top-0.5 h-2.5 w-2.5"
+          className="pointer-events-none absolute left-0.5 top-0.5 h-2.5 w-2.5 text-foreground/65"
         />
       ) : null}
-
-      {cell.hasManualOverride && (
-        <span
-          aria-hidden="true"
-          className="absolute bottom-0.5 left-0.5 text-[8px] leading-none"
-        >
-          M
-        </span>
-      )}
-
-      <span className={cn(hasCount ? "font-semibold" : "font-normal")}>
-        {hasCount ? (showCount ? cell.finalCount : "•") : marker ? "◇" : imported ? "" : "–"}
-      </span>
     </button>
   );
 
@@ -564,6 +570,7 @@ export function MasterTimelineView() {
     reorderTimelineRows,
     deleteTimelineHierarchy,
     upsertManualOverride,
+    saveTimelineCellColors,
     resetManualOverride,
   } = useReportingStore();
 
@@ -610,7 +617,12 @@ export function MasterTimelineView() {
         : new Set(dataset.projects.map((p) => p.id))
   );
 
-  // Interactive cell selection, Edit Timeline dialog, Activity Notes dialog, and context menu
+  // Interactive cell selection, Compact popover, Edit Timeline dialog, Activity Notes dialog, and context menu
+  const [popoverState, setPopoverState] = useState<{
+    anchorKey: string;
+    selectedKeys: string[];
+    rect: PopoverAnchorRect;
+  } | null>(null);
   const [editDialogCellKey, setEditDialogCellKey] = useState<string | null>(
     null
   );
@@ -626,8 +638,9 @@ export function MasterTimelineView() {
   const [isReorderMode, setIsReorderMode] = useState(false);
   const suppressTooltipsRef = useRef(false);
   useEffect(() => {
-    suppressTooltipsRef.current = editDialogCellKey !== null || isReorderMode;
-  }, [editDialogCellKey, isReorderMode]);
+    suppressTooltipsRef.current =
+      editDialogCellKey !== null || popoverState !== null || isReorderMode;
+  }, [editDialogCellKey, popoverState, isReorderMode]);
   const [draftRowOrderByProject, setDraftRowOrderByProject] = useState<
     Record<string, string[]>
   >({});
@@ -973,6 +986,44 @@ export function MasterTimelineView() {
     return map;
   }, [dataset.timelineRows]);
 
+  const selectedKeysSet = useMemo(
+    () => new Set(popoverState?.selectedKeys ?? []),
+    [popoverState],
+  );
+
+  const popoverCells = useMemo(
+    () =>
+      (popoverState?.selectedKeys ?? [])
+        .map((k) => timelineIndex.cellsByKey.get(k))
+        .filter((c): c is TimelineCell => Boolean(c)),
+    [popoverState, timelineIndex],
+  );
+
+  const popoverPrimaryCell = popoverCells[0] ?? null;
+
+  const popoverProjectName = useMemo(() => {
+    if (!popoverPrimaryCell) return "";
+    const proj = dataset.projects.find((p) => p.id === popoverPrimaryCell.projectId);
+    return proj ? getDisplayProjectName(proj) : "";
+  }, [popoverPrimaryCell, dataset.projects]);
+
+  const popoverRowName = useMemo(() => {
+    if (!popoverPrimaryCell) return "";
+    return dataset.timelineRows.find((r) => r.id === popoverPrimaryCell.rowId)?.name ?? "";
+  }, [popoverPrimaryCell, dataset.timelineRows]);
+
+  const popoverNextWeekCell = useMemo(() => {
+    if (!popoverPrimaryCell || popoverCells.length !== 1) return null;
+    const keys = months.flatMap((m) =>
+      WEEKS.map((w) =>
+        makeCellKey(popoverPrimaryCell.projectId, popoverPrimaryCell.rowId, m.year, m.month, w),
+      ),
+    );
+    const idx = keys.indexOf(popoverPrimaryCell.cellKey);
+    if (idx === -1 || idx + 1 >= keys.length) return null;
+    return timelineIndex.cellsByKey.get(keys[idx + 1]!) ?? null;
+  }, [popoverPrimaryCell, popoverCells.length, months, timelineIndex]);
+
   const editDialogCell = editDialogCellKey
     ? timelineIndex.cellsByKey.get(editDialogCellKey) ?? null
     : null;
@@ -1051,9 +1102,51 @@ export function MasterTimelineView() {
     [collapsedGroups]
   );
 
-  const handleSelectCell = useCallback((cell: TimelineCell) => {
-    setEditDialogCellKey(cell.cellKey);
-  }, []);
+  const handleSelectCell = useCallback(
+    (cell: TimelineCell, event: React.MouseEvent<HTMLButtonElement>) => {
+      const domRect = event.currentTarget.getBoundingClientRect();
+      const rect: PopoverAnchorRect = {
+        top: domRect.top,
+        left: domRect.left,
+        right: domRect.right,
+        bottom: domRect.bottom,
+      };
+      setContextMenu(null);
+
+      if (event.shiftKey && popoverState?.anchorKey) {
+        const anchor = timelineIndex.cellsByKey.get(popoverState.anchorKey);
+        if (
+          anchor &&
+          anchor.projectId === cell.projectId &&
+          anchor.rowId === cell.rowId
+        ) {
+          const orderedRowKeys = months.flatMap((m) =>
+            WEEKS.map((w) =>
+              makeCellKey(cell.projectId, cell.rowId, m.year, m.month, w),
+            ),
+          );
+          const aIdx = orderedRowKeys.indexOf(anchor.cellKey);
+          const bIdx = orderedRowKeys.indexOf(cell.cellKey);
+          if (aIdx !== -1 && bIdx !== -1) {
+            const [fromIdx, toIdx] = aIdx <= bIdx ? [aIdx, bIdx] : [bIdx, aIdx];
+            setPopoverState({
+              anchorKey: anchor.cellKey,
+              selectedKeys: orderedRowKeys.slice(fromIdx, toIdx + 1),
+              rect,
+            });
+            return;
+          }
+        }
+      }
+
+      setPopoverState({
+        anchorKey: cell.cellKey,
+        selectedKeys: [cell.cellKey],
+        rect,
+      });
+    },
+    [months, popoverState, timelineIndex],
+  );
 
   const handleContextMenu = useCallback(
     (e: React.MouseEvent, cell: TimelineCell) => {
@@ -1140,15 +1233,22 @@ export function MasterTimelineView() {
 
   const compactTable = settings.appearance.tableDensity === "compact";
   const highContrast = settings.timeline.colorScheme === "high_contrast";
+  const effectiveEndMonthObj = months[months.length - 1];
+  const startMonthLabel =
+    MONTH_OPTIONS.find((m) => m.value === startMonth)?.label ?? String(startMonth);
+  const endMonthLabel =
+    MONTH_OPTIONS.find((m) => m.value === (effectiveEndMonthObj?.month ?? endMonth))?.label ??
+    String(endMonth);
+  const dateRangeDisplay = `${startMonthLabel} ${startYear} – ${endMonthLabel} ${effectiveEndMonthObj?.year ?? endYear}`;
 
   return (
-    <div className="space-y-4 min-w-0">
-      {/* Compact Single-Row Filter & Period Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-border bg-surface p-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-3 min-w-0">
+      {/* Compact Unified Single-Row Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border bg-surface px-3 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="relative">
             <Search
-              className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
             />
             <Input
@@ -1156,7 +1256,7 @@ export function MasterTimelineView() {
               placeholder="Search activities…"
               value={activitySearch}
               onChange={(e) => setActivitySearch(e.target.value)}
-              className="w-48 pl-9"
+              className="h-8 w-44 pl-8 text-[13px] sm:w-48"
             />
           </div>
 
@@ -1164,6 +1264,7 @@ export function MasterTimelineView() {
             aria-label="Filter by project"
             value={projectFilter}
             onChange={(e) => setProjectFilter(e.target.value)}
+            className="h-8 max-w-[210px] text-[13px]"
           >
             <option value="all">All Projects</option>
             {timelineProjects.map((p) => (
@@ -1173,60 +1274,96 @@ export function MasterTimelineView() {
             ))}
           </NativeSelect>
 
-          <div className="flex flex-wrap items-center gap-1 text-xs">
-            <NativeSelect
-              aria-label="Start month"
-              value={startMonth}
-              onChange={(e) => setStartMonth(Number(e.target.value))}
-            >
-              {MONTH_OPTIONS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect
-              aria-label="Start year"
-              value={startYear}
-              onChange={(e) => setStartYear(Number(e.target.value))}
-            >
-              {yearOptions.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </NativeSelect>
-            <span className="text-muted-foreground">–</span>
-            <NativeSelect
-              aria-label="End month"
-              value={endMonth}
-              onChange={(e) => setEndMonth(Number(e.target.value))}
-            >
-              {MONTH_OPTIONS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect
-              aria-label="End year"
-              value={endYear}
-              onChange={(e) => setEndYear(Number(e.target.value))}
-            >
-              {yearOptions.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label="Select reporting month range"
+                className="h-8 gap-1.5 rounded-[6px] px-2.5 text-[13px] font-medium tabular-nums"
+              >
+                <CalendarRange className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                <span>{dateRangeDisplay}</span>
+                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-72 p-3 text-xs">
+              <div className="space-y-3">
+                <div className="font-medium text-foreground">Reporting Period</div>
+                <div className="grid gap-2">
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-muted-foreground">Start month &amp; year</span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <NativeSelect
+                        aria-label="Start month"
+                        value={startMonth}
+                        onChange={(e) => setStartMonth(Number(e.target.value))}
+                        className="h-8 text-xs"
+                      >
+                        {MONTH_OPTIONS.map((m) => (
+                          <option key={m.value} value={m.value}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                      <NativeSelect
+                        aria-label="Start year"
+                        value={startYear}
+                        onChange={(e) => setStartYear(Number(e.target.value))}
+                        className="h-8 text-xs"
+                      >
+                        {yearOptions.map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-muted-foreground">End month &amp; year</span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <NativeSelect
+                        aria-label="End month"
+                        value={endMonth}
+                        onChange={(e) => setEndMonth(Number(e.target.value))}
+                        className="h-8 text-xs"
+                      >
+                        {MONTH_OPTIONS.map((m) => (
+                          <option key={m.value} value={m.value}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                      <NativeSelect
+                        aria-label="End year"
+                        value={endYear}
+                        onChange={(e) => setEndYear(Number(e.target.value))}
+                        className="h-8 text-xs"
+                      >
+                        {yearOptions.map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground tabular-nums">
+                  Showing {months.length} {months.length === 1 ? "month" : "months"} ({dateRangeDisplay})
+                </p>
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <div
             role="group"
             aria-label="Timeline display mode"
-            className="inline-flex rounded-md border border-border bg-muted/40 p-0.5"
+            className="inline-flex h-8 items-center rounded-[6px] border border-border bg-muted/40 p-0.5"
           >
             {(["weekly", "monthly"] as const).map((mode) => (
               <button
@@ -1234,7 +1371,7 @@ export function MasterTimelineView() {
                 type="button"
                 onClick={() => setViewMode(mode)}
                 className={cn(
-                  "rounded-[6px] px-3 py-1.5 text-[13px] font-medium capitalize transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+                  "inline-flex h-7 items-center rounded-[4px] px-2.5 text-[13px] font-medium capitalize transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
                   viewMode === mode
                     ? "bg-surface text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -1245,11 +1382,21 @@ export function MasterTimelineView() {
             ))}
           </div>
 
-          {canImport && <Button variant="outline" size="sm" onClick={()=>setImportOpen(true)}><Upload size={14} aria-hidden="true"/>Import Excel</Button>}
+          {canImport && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 rounded-[6px] px-2.5 text-[13px]"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Import Excel</span>
+            </Button>
+          )}
           <DropdownMenu><DropdownMenuTrigger asChild><Button
             variant="default"
             size="sm"
-            className="rounded-md shadow-xs"
+            className="h-8 gap-1.5 rounded-[6px] px-2.5 text-[13px] shadow-xs"
             disabled={isExporting}
           >
             {isExporting ? (
@@ -1622,7 +1769,7 @@ export function MasterTimelineView() {
                               >
                                 {isCollapsed ? (
                                   <span className="pm-timeline-summary-enter inline-block">
-                                    {val > 0 ? val : "–"}
+                                    {val > 0 ? val : ""}
                                   </span>
                                 ) : (
                                   ""
@@ -1643,7 +1790,7 @@ export function MasterTimelineView() {
                             >
                               {isCollapsed ? (
                                 <span className="pm-timeline-summary-enter inline-block">
-                                  {val > 0 ? val : "–"}
+                                  {val > 0 ? val : ""}
                                 </span>
                               ) : (
                                 ""
@@ -2062,12 +2209,12 @@ export function MasterTimelineView() {
                                         cell={cell}
                                         rowName={row.name}
                                         statusTone={weeklyStatusTone}
-                                        isSelected={editDialogCellKey === key}
+                                        isSelected={
+                                          editDialogCellKey === key ||
+                                          selectedKeysSet.has(key)
+                                        }
                                         suppressTooltipRef={suppressTooltipsRef}
                                         disabled={isReorderMode || isDeletingActivities}
-                                        showCount={
-                                          settings.timeline.showActivityCount
-                                        }
                                         showCommentDot={
                                           settings.timeline.showCommentIndicators
                                         }
@@ -2080,15 +2227,50 @@ export function MasterTimelineView() {
                                   })
                                 )
                               : months.map((m) => {
-                                  const summary=timelineIndex.excelMonths.get(row.id+":"+m.key);
+                                  const summary = timelineIndex.excelMonths.get(row.id + ":" + m.key);
                                   const val =
                                     timelineIndex.rowMonthTotals.get(
                                       `${row.id}:${m.key}`
                                     ) ?? 0;
+                                  const monthWeekCells = WEEKS.map((w) =>
+                                    timelineIndex.cellsByKey.get(
+                                      makeCellKey(project.id, row.id, m.year, m.month, w),
+                                    ),
+                                  ).filter((c): c is TimelineCell => Boolean(c));
+                                  const hasMonthlyComment =
+                                    settings.timeline.showCommentIndicators &&
+                                    monthWeekCells.some((c) => c.hasComment);
+                                  const monthlySwatch = monthWeekCells.reduce<
+                                    ReturnType<typeof resolveTimelineDisplayColor>
+                                  >((found, c) => {
+                                    if (found) return found;
+                                    if (c.cellColor === NO_COLOR_OVERRIDE) return null;
+                                    const imp = c.entries.find((e) => e.excel)?.excel?.fill;
+                                    return resolveTimelineDisplayColor(c.cellColor ?? imp ?? null);
+                                  }, null);
+                                  const allCleared =
+                                    monthWeekCells.length > 0 &&
+                                    monthWeekCells.every((c) => c.cellColor === NO_COLOR_OVERRIDE);
+                                  const hasMonthlyTint = Boolean(monthlySwatch) || (!allCleared && val > 0);
                                   return (
                                     <td
                                       key={`${row.id}-${m.key}`}
-                                      className="border-b border-r border-border p-0 text-center last:border-r-0"
+                                      style={
+                                        monthlySwatch
+                                          ? ({
+                                              "--cell-bg": monthlySwatch.lightBg,
+                                              "--cell-dark-bg": monthlySwatch.darkBg,
+                                            } as React.CSSProperties)
+                                          : undefined
+                                      }
+                                      className={cn(
+                                        "border-b border-r border-border p-0 text-center last:border-r-0",
+                                        monthlySwatch
+                                          ? "bg-[var(--cell-bg)] dark:bg-[var(--cell-dark-bg)]"
+                                          : hasMonthlyTint
+                                            ? weeklyCellToneClasses[weeklyStatusTone]
+                                            : "bg-surface",
+                                      )}
                                     >
                                       <button
                                         type="button"
@@ -2105,21 +2287,22 @@ export function MasterTimelineView() {
                                           setViewMode("weekly");
                                           setEditDialogCellKey(w1Key);
                                         }}
+                                        aria-label={`${m.label}: ${val} ${val === 1 ? "activity" : "activities"}${hasMonthlyComment ? " (has comments)" : ""}`}
                                         className={cn(
-                                          "w-full tabular-nums-mono text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary dark:focus-visible:ring-ring",
+                                          "relative w-full text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary dark:focus-visible:ring-ring",
                                           compactTable ? "h-7" : "h-8",
                                           isReorderMode
                                             ? "cursor-default opacity-80"
-                                            : val > 0
-                                              ? "cursor-pointer hover:bg-emerald-100/75 hover:ring-1 hover:ring-inset hover:ring-primary/35 dark:hover:bg-emerald-950/50 dark:hover:ring-ring/40"
-                                              : "cursor-pointer hover:bg-accent/65 hover:text-accent-foreground hover:ring-1 hover:ring-inset hover:ring-primary/35 dark:hover:bg-accent/55 dark:hover:ring-ring/40",
-                                          val > 0
-                                            ? "font-semibold text-foreground bg-emerald-50/50 dark:bg-emerald-950/25"
-                                            : "text-muted-foreground/50"
+                                            : "cursor-pointer hover:inset-ring-1 hover:inset-ring-border-strong",
                                         )}
-                                        title={`Click to inspect ${m.label} weekly breakdown`}
+                                        title={`${m.label}: ${val} ${val === 1 ? "activity" : "activities"} — click to inspect weekly breakdown`}
                                       >
-                                        {val > 0 || summary?.numeric ? val : summary?.marker ? "◇" : summary?.comment ? "◩" : "–"}
+                                        {hasMonthlyComment ? (
+                                          <span
+                                            aria-hidden="true"
+                                            className="pointer-events-none absolute right-0 top-0 h-0 w-0 border-l-[7px] border-t-[7px] border-l-transparent border-t-[#DC2626] dark:border-t-[#F87171]"
+                                          />
+                                        ) : null}
                                       </button>
                                     </td>
                                   );
@@ -2248,6 +2431,7 @@ export function MasterTimelineView() {
           {contextMenu.cell.hasManualOverride ||
           contextMenu.cell.hasCommentOverride ||
           contextMenu.cell.manualComment ||
+          contextMenu.cell.cellColor ||
           contextMenu.cell.isLocked ? (
             <button
               type="button"
@@ -2264,6 +2448,45 @@ export function MasterTimelineView() {
           ) : null}
         </div>
       ) : null}
+
+      {/* Lazy-Loaded Compact Popover Cell Editor */}
+      {popoverState && popoverCells.length > 0 && (
+        <CompactCellPopover
+          key={popoverState.selectedKeys.join(",")}
+          cells={popoverCells}
+          projectName={popoverProjectName}
+          rowName={popoverRowName}
+          readOnly={!canEdit}
+          anchorRect={popoverState.rect}
+          canFillNextWeek={Boolean(popoverNextWeekCell)}
+          onFillNextWeek={(color) => {
+            if (!popoverNextWeekCell) return;
+            saveTimelineCellColors({
+              cells: [
+                {
+                  projectId: popoverNextWeekCell.projectId,
+                  rowId: popoverNextWeekCell.rowId,
+                  year: popoverNextWeekCell.year,
+                  month: popoverNextWeekCell.month,
+                  week: popoverNextWeekCell.week,
+                  cellColor: color,
+                },
+              ],
+            });
+            setPopoverState((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    anchorKey: popoverNextWeekCell.cellKey,
+                    selectedKeys: [popoverNextWeekCell.cellKey],
+                  }
+                : null,
+            );
+          }}
+          onOpenRichEditor={(cellKey) => setEditDialogCellKey(cellKey)}
+          onClose={() => setPopoverState(null)}
+        />
+      )}
 
       {/* Lazy-Loaded Consolidated Edit Timeline Dialog */}
       {importOpen && <ExcelImportDialog onClose={()=>setImportOpen(false)} onView={(start,end)=>{

@@ -15,6 +15,11 @@ import {
   sanitizeRichTextHtml,
 } from "@/lib/utils/sanitize-html";
 import { plainDocument } from "@/features/excel/parser-boundary";
+import {
+  NO_COLOR_OVERRIDE,
+  TIMELINE_COLOR_PALETTE,
+  resolveTimelineDisplayColor,
+} from "@/lib/utils/timeline-colors";
 import type { RichTextJson, TimelineCell } from "@/types/domain";
 import {
   Dialog,
@@ -111,6 +116,7 @@ function EditTimelineInner({
 
   const [countValue, setCountValue] = useState<number>(cell.finalCount);
   const [protectChanges, setProtectChanges] = useState<boolean>(cell.isLocked);
+  const [cellColor, setCellColor] = useState<string | null>(cell.cellColor);
   const [commentDirty, setCommentDirty] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
 
@@ -119,7 +125,8 @@ function EditTimelineInner({
 
   const countDirty = countValue !== cell.finalCount;
   const lockDirty = protectChanges !== cell.isLocked;
-  const isDirty = countDirty || lockDirty || commentDirty;
+  const colorDirty = cellColor !== cell.cellColor;
+  const isDirty = countDirty || lockDirty || colorDirty || commentDirty;
 
   const editor = usePmRichTextEditor({
     initialContent,
@@ -150,6 +157,7 @@ function EditTimelineInner({
       week: cell.week,
       overriddenCount,
       isLocked: protectChanges,
+      ...(colorDirty ? { cellColor } : {}),
       comment: commentDirty
         ? {
             plainText: editor.getText({ blockSeparator: "\n" }).trim(),
@@ -167,6 +175,8 @@ function EditTimelineInner({
     countValue,
     cell,
     protectChanges,
+    colorDirty,
+    cellColor,
     commentDirty,
     saveTimelineCellEdit,
     onClose,
@@ -213,6 +223,7 @@ function EditTimelineInner({
     if (restoreScope === "all") {
       resetManualOverride(cell.cellKey);
       setProtectChanges(false);
+      setCellColor(null);
     }
 
     setRestoreScope(null);
@@ -224,7 +235,11 @@ function EditTimelineInner({
   const canRestoreCount = cell.hasManualOverride || countValue !== cell.baseCount;
   const canRestoreComment = cell.hasCommentOverride || commentDirty;
   const hasAnyManualData =
-    canRestoreCount || canRestoreComment || cell.isLocked || Boolean(cell.manualComment);
+    canRestoreCount ||
+    canRestoreComment ||
+    cell.isLocked ||
+    Boolean(cell.cellColor) ||
+    Boolean(cell.manualComment);
 
   return (
     <>
@@ -319,6 +334,37 @@ function EditTimelineInner({
               />
             </label>
           </div>
+
+          {/* Cell Color Palette */}
+          {!readOnly ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/25 px-3 py-2">
+              <span className="text-xs font-medium text-foreground">Cell Color</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {TIMELINE_COLOR_PALETTE.map((swatch) => {
+                  const active = resolveTimelineDisplayColor(cellColor)?.id === swatch.id;
+                  return (
+                    <button
+                      key={swatch.id}
+                      type="button"
+                      aria-label={`Color ${swatch.label}`}
+                      aria-pressed={active}
+                      title={swatch.label}
+                      onClick={() => setCellColor(swatch.lightBg)}
+                      style={{ backgroundColor: swatch.lightBg }}
+                      className={`h-5 w-5 cursor-pointer rounded border border-border ${active ? "ring-2 ring-foreground" : ""}`}
+                    />
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setCellColor(NO_COLOR_OVERRIDE)}
+                  className="cursor-pointer rounded border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  No Color
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           {/* Rich Text Comment Toolbar + Editor */}
           <RichTextEditorField editor={editor} readOnly={readOnly} />

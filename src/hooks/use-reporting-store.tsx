@@ -28,6 +28,7 @@ import type {
   CreateManualEntryInput,
   CreateProjectInput,
   MockConnectionTestResult,
+  SaveCellColorsInput,
   SaveCommentOverrideInput,
   SaveTimelineCellEditInput,
   SaveTimelineRowNotesInput,
@@ -199,6 +200,7 @@ interface ReportingStoreValue {
   upsertManualOverride: (input: UpsertCellOverrideInput) => void;
   saveCommentOverride: (input: SaveCommentOverrideInput) => void;
   saveTimelineCellEdit: (input: SaveTimelineCellEditInput) => void;
+  saveTimelineCellColors: (input: SaveCellColorsInput) => void;
   restoreCountOverride: (cellKey: string) => void;
   restoreOriginalComment: (cellKey: string) => void;
   resetManualOverride: (cellKey: string) => void;
@@ -727,6 +729,14 @@ export function ReportingStoreProvider({
     [mutate]
   );
 
+  const saveTimelineCellColors = useCallback(
+    (input: SaveCellColorsInput) =>
+      mutate((curr) =>
+        mockReportingRepository.saveTimelineCellColors(curr, input)
+      ),
+    [mutate]
+  );
+
   const restoreCountOverride = useCallback(
     (cellKey: string) =>
       mutate((curr) =>
@@ -906,6 +916,7 @@ export function ReportingStoreProvider({
       upsertManualOverride,
       saveCommentOverride,
       saveTimelineCellEdit,
+      saveTimelineCellColors,
       restoreCountOverride,
       restoreOriginalComment,
       resetManualOverride,
@@ -952,6 +963,7 @@ export function ReportingStoreProvider({
       upsertManualOverride,
       saveCommentOverride,
       saveTimelineCellEdit,
+      saveTimelineCellColors,
       restoreCountOverride,
       restoreOriginalComment,
       resetManualOverride,
