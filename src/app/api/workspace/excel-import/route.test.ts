@@ -44,6 +44,7 @@ let role: UserRole | null;
 let uploadFails: boolean;
 let corruptDownload: boolean;
 let bucketPublic: boolean;
+let storageFailure: "missing" | "denied" | "download" | null;
 let raceAtCommit: boolean;
 let loseCommitResponse: boolean;
 let hideAuditBatch: boolean;
@@ -87,6 +88,7 @@ beforeEach(() => {
   uploadFails = false;
   corruptDownload = false;
   bucketPublic = false;
+  storageFailure = null;
   raceAtCommit = false;
   loseCommitResponse = false;
   hideAuditBatch = false;
@@ -117,8 +119,13 @@ async function fixtureFetch(input: RequestInfo | URL, init?: RequestInit) {
     return Response.json(`timeline-${stateRevision}`);
   if (path.endsWith("/workspace_records_revision"))
     return Response.json(`workspace-${stateRevision}`);
-  if (path.endsWith("/bucket/workspace-snapshots"))
+  if (path.endsWith("/bucket/workspace-snapshots")) {
+    if (storageFailure === "missing")
+      return Response.json({ statusCode: "404", message: "Bucket not found" }, { status: 400 });
+    if (storageFailure === "denied")
+      return Response.json({ code: "AccessDenied", message: "private/fixture/path" }, { status: 403 });
     return Response.json({ id: "workspace-snapshots", public: bucketPublic });
+  }
   if (path.startsWith("/storage/v1/object/")) {
     const object = path.replace(/^\/storage\/v1\/object\/(authenticated\/)?workspace-snapshots\//, "");
     expect(object).toMatch(/^v1\/default\/excel-import\/[a-f0-9]{64}\.json$/);
@@ -133,6 +140,8 @@ async function fixtureFetch(input: RequestInfo | URL, init?: RequestInit) {
       return Response.json({ Key: `workspace-snapshots/${object}` });
     }
     calls.push("download");
+    if (storageFailure === "download")
+      return Response.json({ code: "NoSuchKey", message: "private/fixture/path" }, { status: 404 });
     const saved = objects.get(object);
     if (!saved) return Response.json({ message: "Not found" }, { status: 404 });
     return new Response(corruptDownload ? saved.replace('"count":5', '"count":8') : saved);
@@ -233,13 +242,52 @@ describe("hosted Excel import with durable snapshots", () => {
     expect(mocks.disk).not.toHaveBeenCalled();
   });
 
-  it.each(["upload", "checksum", "public bucket"])("stops before the import if snapshot %s fails", async (failure) => {
+  it.each([
+    ["upload", "upload failed", "upload"],
+    ["checksum", "integrity", "verify"],
+    ["public bucket", "must be private", "bucket_lookup"],
+    ["missing", "bucket is missing", "bucket_lookup"],
+    ["denied", "denied access", "bucket_lookup"],
+    ["download", "download the saved snapshot", "download"],
+  ] as const)("stops before import and labels a %s failure", async (failure, message, stage) => {
     uploadFails = failure === "upload";
     corruptDownload = failure === "checksum";
     bucketPublic = failure === "public bucket";
-    expect((await submit("confirm")).status).toBe(503);
-    expect(calls).not.toContain("merge");
-    expect(workspace).toEqual(baseline);
+    if (failure === "missing" || failure === "denied" || failure === "download")
+      storageFailure = failure;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const response = await submit("confirm");
+      expect(response.status).toBe(503);
+      const result = await response.json();
+      expect(result.error).toContain(message);
+      expect(result.error).not.toContain("private/fixture/path");
+      expect(warn).toHaveBeenCalledWith(
+        "Excel pre-import snapshot failed", expect.objectContaining({ stage }),
+      );
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("private/fixture/path");
+      expect(calls).not.toContain("merge");
+      expect(workspace).toEqual(baseline);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("identifies a missing server key without contacting Storage", async () => {
+    vi.stubEnv("SUPABASE_SECRET_KEY", undefined);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+    const result = await submit("confirm");
+    expect(result.status).toBe(503);
+    expect((await result.json()).error).toContain("SUPABASE_SECRET_KEY");
+    expect(mocks.admin).not.toHaveBeenCalled();
+  });
+
+  it("identifies missing public project configuration before attempting auth", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+    const result = await submit("confirm");
+    expect(result.status).toBe(503);
+    expect((await result.json()).error).toContain("NEXT_PUBLIC_SUPABASE_URL");
+    expect(mocks.auth).not.toHaveBeenCalled();
   });
 
   it("preserves data when the transactional revision check detects a race", async () => {

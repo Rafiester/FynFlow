@@ -22,11 +22,13 @@ import {
 } from "@/features/excel/import-plan";
 import { aliasRecords, importDelta } from "@/features/excel/import-delta";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
+import { getSupabaseSecretKey } from "@/lib/supabase/secret";
 import {
   createSupabaseAdminClient,
   requireActiveUser,
 } from "@/lib/supabase/server";
 import {
+  ExcelSnapshotError,
   excelImportOperationId,
   saveExcelImportSnapshot,
 } from "@/services/supabase/excel-import-snapshot";
@@ -39,6 +41,8 @@ const fail = (message: string, status = 400) =>
   Response.json({ error: message }, { status });
 async function revision(admin = createSupabaseAdminClient()) {
   const res = await admin.rpc("timeline_import_revision");
+  if (res.status === 401 || res.status === 403)
+    throw Error("The server cannot read the import revision. Verify SUPABASE_SECRET_KEY belongs to the configured Supabase project and has server access.");
   if (res.error || typeof res.data !== "string")
     throw Error(
       "Cannot read the import revision. Check the workspace migration."
@@ -68,11 +72,23 @@ async function upload(request: Request) {
 }
 export async function POST(request: Request) {
   const shared = getSupabaseBoundaryStatus().configured;
+  if (!shared && process.env.NODE_ENV === "production") {
+    return fail(
+      "Configure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY on the production deployment.",
+      503,
+    );
+  }
   const auth = shared
     ? await requireActiveUser(["administrator"])
     : null;
   if (auth && !auth.ok) return fail(auth.error, auth.status);
   try {
+    if (auth && !getSupabaseSecretKey()) {
+      return fail(
+        "Configure the server-only SUPABASE_SECRET_KEY on the production deployment.",
+        503,
+      );
+    }
     if (!auth && !allowsLocalWorkspace(request.headers))
       return fail("Local workspace unavailable.", 403);
     const form = await upload(request);
@@ -168,9 +184,19 @@ export async function POST(request: Request) {
             periods: plan.scope.periods,
           },
         });
-      } catch {
+      } catch (error) {
+        if (error instanceof ExcelSnapshotError) {
+          console.warn("Excel pre-import snapshot failed", {
+            stage: error.stage,
+            reason: error.reason,
+            storageStatus: error.storageStatus,
+            storageCode: error.storageCode,
+          });
+          return fail(error.message, 503);
+        }
+        console.warn("Excel pre-import snapshot failed", { stage: "unknown" });
         return fail(
-          "Could not save and verify the pre-import snapshot in private Supabase Storage. Check the snapshot bucket configuration.",
+          "The pre-import snapshot failed unexpectedly. Check the server runtime logs before retrying.",
           503,
         );
       }

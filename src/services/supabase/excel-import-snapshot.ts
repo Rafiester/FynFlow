@@ -40,6 +40,57 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 const objectPath = (operationId: string) =>
   `v1/${workspaceId}/excel-import/${snapshotOperationId.parse(operationId)}.json`;
 
+const failureMessages = {
+  bucket_missing: "The workspace-snapshots bucket is missing. Apply the workspace snapshot migration to the configured Supabase project.",
+  bucket_invalid: "The workspace-snapshots bucket must be private and accept application/json uploads.",
+  access_denied: "Supabase Storage denied access. Check the server-side Supabase key and its access to the private snapshot bucket.",
+  upload_failed: "The pre-import snapshot upload failed. Check Supabase Storage availability and upload limits.",
+  download_failed: "Could not download the saved snapshot for verification. Check Supabase Storage availability and try again.",
+  verification_failed: "The saved snapshot failed its integrity or workspace validation check. Inspect the snapshot before retrying.",
+  preparation_failed: "The workspace backup could not be prepared. Check the saved workspace data before retrying.",
+  bucket_lookup_failed: "Could not check the workspace-snapshots bucket. Check Supabase Storage availability and the server configuration.",
+};
+type SnapshotStage = "bucket_lookup" | "prepare" | "upload" | "download" | "verify";
+type StorageFailure = { status?: number; statusCode?: string; code?: unknown; message: string };
+
+export class ExcelSnapshotError extends Error {
+  constructor(
+    readonly stage: SnapshotStage,
+    readonly reason: keyof typeof failureMessages,
+    readonly storageStatus?: number,
+    readonly storageCode?: string,
+  ) {
+    super(failureMessages[reason]);
+  }
+}
+
+function storageFailure(stage: "bucket_lookup" | "upload" | "download", error: StorageFailure) {
+  const codes = [error.code, error.statusCode];
+  // Only log recognized provider codes. Raw messages may include object paths.
+  const code = [
+    "NoSuchBucket", "BucketNotFound", "AccessDenied", "InvalidJWT",
+    "InvalidMimeType", "MimeTypeNotSupported", "EntityTooLarge", "NoSuchKey",
+    "InternalError", "DatabaseError", "DatabaseTimeout", "SlowDown",
+  ].find((candidate) => codes.includes(candidate));
+  const status = error.status;
+  let reason: keyof typeof failureMessages = `${stage}_failed`;
+  if (
+    code === "AccessDenied" ||
+    code === "InvalidJWT" ||
+    [401, 403].some((value) => status === value || codes.includes(String(value))) ||
+    /row-level security|permission denied/i.test(error.message)
+  ) reason = "access_denied";
+  else if (
+    code === "NoSuchBucket" ||
+    code === "BucketNotFound" ||
+    (stage === "bucket_lookup" && (status === 404 || codes.includes("404"))) ||
+    /^bucket not found\.?$/i.test(error.message)
+  ) reason = "bucket_missing";
+  else if (code === "InvalidMimeType" || code === "MimeTypeNotSupported")
+    reason = "bucket_invalid";
+  return new ExcelSnapshotError(stage, reason, status, code);
+}
+
 export function excelImportOperationId(
   actor: string,
   workspaceRevision: string,
@@ -64,8 +115,9 @@ export function excelImportOperationId(
 
 async function privateBucket(admin: SupabaseClient) {
   const { data, error } = await admin.storage.getBucket(bucket);
-  if (error || data?.public !== false)
-    throw Error("The private workspace snapshot bucket is unavailable.");
+  if (error) throw storageFailure("bucket_lookup", error);
+  if (data?.public !== false)
+    throw new ExcelSnapshotError("bucket_lookup", "bucket_invalid");
   return admin.storage.from(bucket);
 }
 
@@ -74,19 +126,24 @@ async function downloadVerified(
   operationId: string,
 ) {
   const { data, error } = await storage.download(objectPath(operationId));
-  if (error || !data) throw Error("Could not read the workspace snapshot.");
-  const text = await data.text();
-  const raw = JSON.parse(text);
-  const { checksum, ...contents } = raw;
-  const document = snapshotDocument.parse(raw);
-  assertWorkspace(document.dataset);
-  if (
-    document.snapshot.operationId !== operationId ||
-    document.schemaVersion !== document.dataset.version ||
-    sha256(JSON.stringify(contents)) !== checksum ||
-    !equivalent(document.counts, workspaceBackup(document.dataset).counts)
-  ) throw Error("Workspace snapshot integrity verification failed.");
-  return { text, document };
+  if (error) throw storageFailure("download", error);
+  if (!data) throw new ExcelSnapshotError("download", "download_failed");
+  try {
+    const text = await data.text();
+    const raw = JSON.parse(text);
+    const { checksum, ...contents } = raw;
+    const document = snapshotDocument.parse(raw);
+    assertWorkspace(document.dataset);
+    if (
+      document.snapshot.operationId === operationId &&
+      document.schemaVersion === document.dataset.version &&
+      sha256(JSON.stringify(contents)) === checksum &&
+      equivalent(document.counts, workspaceBackup(document.dataset).counts)
+    ) return { text, document };
+  } catch {
+    throw new ExcelSnapshotError("verify", "verification_failed");
+  }
+  throw new ExcelSnapshotError("verify", "verification_failed");
 }
 
 export async function saveExcelImportSnapshot(
@@ -94,23 +151,34 @@ export async function saveExcelImportSnapshot(
   dataset: ReportingDataset,
   metadata: Omit<SnapshotMetadata, "workspaceId">,
 ) {
-  const snapshot = snapshotMetadata.parse({ ...metadata, workspaceId });
-  const contents = { ...workspaceBackup(dataset), snapshot };
-  const checksum = sha256(JSON.stringify(contents));
+  const snapshot = snapshotMetadata.safeParse({ ...metadata, workspaceId });
+  if (!snapshot.success) throw new ExcelSnapshotError("prepare", "preparation_failed");
+  let payload: string;
+  let checksum: string;
+  try {
+    const contents = { ...workspaceBackup(dataset), snapshot: snapshot.data };
+    checksum = sha256(JSON.stringify(contents));
+    payload = JSON.stringify({ ...contents, checksum });
+  } catch {
+    throw new ExcelSnapshotError("prepare", "preparation_failed");
+  }
   const storage = await privateBucket(admin);
   const { error } = await storage.upload(
-    objectPath(snapshot.operationId),
-    JSON.stringify({ ...contents, checksum }),
+    objectPath(snapshot.data.operationId),
+    payload,
     { contentType: "application/json", cacheControl: "0", upsert: false },
   );
-  const code = error && "code" in error ? error.code : error?.statusCode;
-  if (error && error.status !== 409 && code !== "Duplicate" && code !== "ResourceAlreadyExists") {
-    throw Error("Could not save the workspace snapshot.");
+  if (error) {
+    const codes = ["code" in error ? error.code : undefined, error.statusCode];
+    if (
+      error.status !== 409 &&
+      !["409", "Duplicate", "ResourceAlreadyExists", "KeyAlreadyExists"].some((code) => codes.includes(code))
+    ) throw storageFailure("upload", error);
   }
   // A retry can only reuse a verified snapshot of the same reviewed operation.
-  const { document } = await downloadVerified(storage, snapshot.operationId);
-  if (!equivalent(document.snapshot, snapshot) || (!error && document.checksum !== checksum))
-    throw Error("The stored workspace snapshot does not match this import.");
+  const { document } = await downloadVerified(storage, snapshot.data.operationId);
+  if (!equivalent(document.snapshot, snapshot.data) || (!error && document.checksum !== checksum))
+    throw new ExcelSnapshotError("verify", "verification_failed");
 }
 
 export async function loadExcelImportSnapshot(admin: SupabaseClient, operationId: string) {
