@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionMessage } from "@/components/ui/feedback";
 import { formatTimestampJakarta, JAKARTA_TIMEZONE } from "@/lib/utils/date";
-import { klaarinErrorMessage, type KlaarinConnectionSummary, type KlaarinPreviewProject } from "./connection-model";
+import { klaarinErrorMessage, type KlaarinConnectionSummary } from "./connection-model";
 import { taskPageSize, taskSyncScope, type TaskDirectory, type TaskRun, type TaskSyncScope, type VisibleTask } from "./task-model";
 
 const endpoint = "/api/workspace/klaarin/tasks";
@@ -78,12 +78,9 @@ function RunDetails({ run }: { run: TaskRun }) {
     : <span>{run.retrieved} retrieved · {run.inserted} new · {run.updated} updated · {run.unchanged} unchanged · {run.unavailable} made unavailable · {elapsed}s</span>;
 }
 
-export function KlaarinTaskCard({ accountId, connection, previews, onPreview, previewing }: {
+export function KlaarinTaskCard({ accountId, connection }: {
   accountId: string | undefined;
   connection: KlaarinConnectionSummary | undefined;
-  previews: KlaarinPreviewProject[] | null;
-  onPreview: () => void;
-  previewing: boolean;
 }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -94,10 +91,6 @@ export function KlaarinTaskCard({ accountId, connection, previews, onPreview, pr
   const [scopeProject, setScopeProject] = useState("");
   const [deadlineFrom, setDeadlineFrom] = useState("");
   const [deadlineTo, setDeadlineTo] = useState("");
-  const [local, setLocal] = useState("");
-  const [external, setExternal] = useState("");
-  const [approving, setApproving] = useState(false);
-  const [mappingMessage, setMappingMessage] = useState("");
   const [batch, setBatch] = useState<{ current: number; total: number; finished: boolean; run?: TaskRun } | null>(null);
   const [results, setResults] = useState<{ project: string; run?: TaskRun; error?: string }[]>([]);
   const [message, setMessage] = useState("");
@@ -124,25 +117,6 @@ export function KlaarinTaskCard({ accountId, connection, previews, onPreview, pr
   const currentRun = batch?.run ?? savedRun;
   const projectName = (id: string) => data?.projects.find((project) => project.id === id)?.name ?? id;
   const refresh = () => queryClient.invalidateQueries({ queryKey });
-
-  async function approve(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setApproving(true);
-    setMappingMessage("");
-    try {
-      const response = await request({ action: "approve", projectId: local, externalProjectId: Number(external) });
-      const body = await response.json();
-      if (!response.ok) throw Error(body.error ?? "Could not approve the mapping.");
-      setLocal("");
-      setExternal("");
-      setMappingMessage("Project mapping approved.");
-      await refresh();
-    } catch (error) {
-      setMappingMessage(error instanceof Error ? error.message : "Could not approve the mapping.");
-    } finally {
-      setApproving(false);
-    }
-  }
 
   async function sync(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -197,31 +171,12 @@ export function KlaarinTaskCard({ accountId, connection, previews, onPreview, pr
       </div>
 
       {!connected ? <p className="text-xs text-muted-foreground">Connect or reconnect above with a Klaarin owner or administrator account and approve task read access.</p> : null}
-      <details className="text-xs">
-        <summary className="cursor-pointer font-medium">Approved project mappings ({linked.length})</summary>
-        <ul className="mt-2 space-y-1 text-muted-foreground">
-          {linked.map((link) => <li key={link.project_id}>{link.localName} → {link.external_project_name} (#{link.external_project_id})</li>)}
-        </ul>
-        <form onSubmit={approve} className="mt-3 flex flex-wrap items-end gap-2">
-          <label className="grid min-w-36 gap-1">FynFlow project
-            <select className={field} value={local} onChange={(event) => setLocal(event.target.value)} required>
-              <option value="">Choose project</option>
-              {data?.projects.filter(({ id }) => !linked.some((link) => link.project_id === id))
-                .map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-            </select>
-          </label>
-          <label className="grid min-w-36 gap-1">Klaarin project
-            <select className={field} value={external} onChange={(event) => setExternal(event.target.value)} required>
-              <option value="">Choose verified project</option>
-              {previews?.filter(({ id }) => !linked.some((link) => link.external_project_id === id))
-                .map((project) => <option key={project.id} value={project.id}>{project.name} (#{project.id})</option>)}
-            </select>
-          </label>
-          {!previews ? <Button type="button" size="sm" variant="outline" disabled={!connected || active} loading={previewing} onClick={onPreview}>Load Klaarin projects</Button> : null}
-          <Button type="submit" size="sm" variant="outline" loading={approving} disabled={!connected || !local || !external || active}>Approve mapping</Button>
-        </form>
-        {mappingMessage ? <p className="mt-2" role="status">{mappingMessage}</p> : null}
-      </details>
+      <div className="rounded-control border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">Approved project mappings ({linked.length}):</span>{" "}
+        {linked.length > 0
+          ? linked.map((link) => `${link.localName} → ${link.external_project_name} (#${link.external_project_id})`).join(" · ")
+          : "None yet. Manage mappings in Projects Directory & Mapping above."}
+      </div>
 
       <form onSubmit={sync} className="flex flex-wrap items-end gap-2 border-y border-border py-3 text-xs">
         <label className="grid min-w-40 gap-1">Synchronization scope

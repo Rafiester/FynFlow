@@ -1,9 +1,11 @@
 "use client";
 
 import { DataTable } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SectionMessage, Toast } from "@/components/ui/feedback";
 import React, { useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Archive,
@@ -23,6 +25,8 @@ import {
 import { useAuthSession } from "@/hooks/use-auth-context";
 import { useReportingStore } from "@/hooks/use-reporting-store";
 import { canEditMasterData } from "@/lib/auth/permissions";
+import { deriveProjectSourceClassification } from "@/lib/calculations/klaarin-project-matching";
+import type { KlaarinProjectDirectorySummary } from "@/features/klaarin/project-directory-model";
 import { getSupabaseBoundaryStatus } from "@/lib/supabase/client";
 import {
   DEFAULT_ACTIVITY_STATUSES,
@@ -101,7 +105,7 @@ function isValidTab(value: string | null): value is SettingsTab {
 export function SettingsView() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { effectiveRole } = useAuthSession();
+  const { effectiveRole, supabaseConfigured, user } = useAuthSession();
   const isAdmin = canEditMasterData(effectiveRole);
   const {
     dataset,
@@ -124,6 +128,26 @@ export function SettingsView() {
 
   const tabParam = searchParams.get("tab");
   const activeTab: SettingsTab = isValidTab(tabParam) ? tabParam : "general";
+
+  const projectMappingsQuery = useQuery({
+    queryKey: ["klaarin-project-directory", user?.id],
+    enabled: supabaseConfigured && activeTab === "projects",
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }): Promise<KlaarinProjectDirectorySummary> => {
+      const res = await fetch("/api/workspace/klaarin/projects", { signal, cache: "no-store" });
+      if (!res.ok) throw Error("Could not load Klaarin project mappings.");
+      return res.json();
+    },
+  });
+
+  const projectMappingById = useMemo(() => {
+    const map = new Map<string, KlaarinProjectDirectorySummary["workspaceProjects"][number]>();
+    for (const item of projectMappingsQuery.data?.workspaceProjects ?? []) {
+      map.set(item.projectId, item);
+    }
+    return map;
+  }, [projectMappingsQuery.data?.workspaceProjects]);
 
   const selectTab = (tab: SettingsTab) => {
     router.replace(tab === "general" ? "/settings" : `/settings?tab=${tab}`, {
@@ -248,6 +272,7 @@ export function SettingsView() {
     ).length;
     const hasKlaarinLink =
       deleteProjectTarget.klaarinProjectId !== null ||
+      projectMappingById.get(pid)?.mappingStatus === "mapped" ||
       dataset.integrations.some(
         (i) => i.projectId === pid && i.klaarinProjectId !== null,
       );
@@ -292,7 +317,7 @@ export function SettingsView() {
       reasons,
       requiresSupabaseArchive: !hasDependencies && supabaseStatus.configured,
     };
-  }, [dataset, deleteProjectTarget, supabaseStatus.configured]);
+  }, [dataset, deleteProjectTarget, projectMappingById, supabaseStatus.configured]);
 
   const previewPalette = useMemo(
     () => deriveStatusPalette(statusColorInput),
@@ -793,13 +818,14 @@ export function SettingsView() {
               </div>
 
               <div data-lenis-prevent-horizontal className="overflow-x-auto">
-                <DataTable caption="Project aliases" className="w-full min-w-[40rem] border-collapse text-[13.5px]">
+                <DataTable caption="Workspace projects and Klaarin mappings" className="w-full min-w-[52rem] border-collapse text-[13.5px]">
                   <thead>
                     <tr className="h-[38px] border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
-                      <th className="min-w-[240px] px-5 text-left font-medium">
+                      <th className="min-w-[210px] px-5 text-left font-medium">
                         Project Name
                       </th>
-                      <th className="px-4 text-left font-medium">Aliases</th>
+                      <th className="px-4 text-left font-medium">Source</th>
+                      <th className="min-w-[200px] px-4 text-left font-medium">Klaarin Mapping</th>
                       <th className="px-4 text-left font-medium">
                         Timeline Visibility
                       </th>
@@ -815,28 +841,55 @@ export function SettingsView() {
                         const inTimeline =
                           !archived && project.inMasterTimeline !== false;
                         const aliasCount = project.aliases?.length ?? 0;
+                        const dirMapping = projectMappingById.get(project.id);
+                        const integration = dataset.integrations.find((i) => i.projectId === project.id);
+                        const hasLinkedKlaarin = dirMapping
+                          ? dirMapping.mappingStatus !== "unmapped"
+                          : Boolean(project.klaarinProjectId || integration?.klaarinProjectId);
+                        const sourceLabel = dirMapping?.sourceClassification ??
+                          deriveProjectSourceClassification(project.primarySource, hasLinkedKlaarin);
+                        const mappingStatus = dirMapping?.mappingStatus ?? (hasLinkedKlaarin ? "mapped" : "unmapped");
+                        const extName = dirMapping?.externalProjectName ?? integration?.klaarinProjectName ?? null;
+                        const extStatus = dirMapping?.externalProjectStatus ?? null;
 
                         return (
                           <tr
                             key={project.id}
                             className={cn(
-                              "h-[44px] transition-colors duration-150 hover:bg-muted/35",
+                              "h-[48px] transition-colors duration-150 hover:bg-muted/35",
                               archived && "opacity-70"
                             )}
                           >
                             <td className="px-5 py-2.5 font-medium text-foreground">
-                              <span className={cn(archived && "line-through text-muted-foreground")}>
+                              <div className={cn(archived && "line-through text-muted-foreground")}>
                                 {project.name}
-                              </span>
+                              </div>
+                              {aliasCount > 0 ? (
+                                <div className="mt-0.5 text-[11px] font-normal text-muted-foreground tabular-nums" title={project.aliases?.join(", ")}>
+                                  {aliasCount} {aliasCount === 1 ? "alias" : "aliases"}
+                                </div>
+                              ) : null}
                             </td>
-                            <td className="px-4 py-2.5 text-[13px] text-muted-foreground tabular-nums">
-                              {aliasCount === 0 ? (
-                                <span className="text-muted-foreground/60">—</span>
+                            <td className="whitespace-nowrap px-4 py-2.5">
+                              <Badge variant="neutral">{sourceLabel}</Badge>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {mappingStatus === "mapped" || mappingStatus === "unavailable" ? (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <Badge variant={mappingStatus === "unavailable" ? "warning" : "success"}>
+                                    {mappingStatus === "unavailable" ? "Unavailable" : "Mapped"}
+                                  </Badge>
+                                  {extName ? (
+                                    <span className="text-[12.5px] text-foreground">{extName}</span>
+                                  ) : null}
+                                  {extStatus ? (
+                                    <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                                      {extStatus}
+                                    </span>
+                                  ) : null}
+                                </div>
                               ) : (
-                                <span title={project.aliases?.join(", ")}>
-                                  {aliasCount}{" "}
-                                  {aliasCount === 1 ? "alias" : "aliases"}
-                                </span>
+                                <span className="text-[12.5px] text-muted-foreground">Unmapped</span>
                               )}
                             </td>
                             <td className="px-4 py-2.5">
@@ -993,7 +1046,7 @@ export function SettingsView() {
                     ) : (
                       <tr>
                         <td
-                          colSpan={4}
+                          colSpan={5}
                           className="px-5 py-8 text-center text-[13px] text-muted-foreground"
                         >
                           No projects match the current filter.

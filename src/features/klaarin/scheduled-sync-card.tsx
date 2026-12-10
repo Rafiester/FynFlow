@@ -33,6 +33,7 @@ function statusVariant(status: ScheduledRunStatus): "success" | "warning" | "err
 }
 
 const stepLabel: Record<ScheduledStepKey, string> = {
+  projects: "Projects",
   teams: "Teams",
   calendar: "Holidays",
   workload: "Workload",

@@ -17,6 +17,7 @@ Dokumen ini menjelaskan arsitektur, alur konfigurasi, mode koneksi, aturan pemet
 - [11. Phase 4B: Dashboard Team Workload, Kapasitas & Target Bulanan](#11-phase-4b-dashboard-team-workload-kapasitas--target-bulanan)
 - [12. Phase 5: Sinkronisasi Otomatis Harian & Pemantauan Job](#12-phase-5-sinkronisasi-otomatis-harian--pemantauan-job)
 - [13. Phase 6A: Project Health & Dashboard Manajemen](#13-phase-6a-project-health--dashboard-manajemen)
+- [14. Phase 2B (Selesai): Direktori Proyek Klaarin & Pemetaan Terpadu](#14-phase-2b-selesai-direktori-proyek-klaarin--pemetaan-terpadu)
 
 ---
 
@@ -42,7 +43,7 @@ Phase 2A menyediakan koneksi MCP baca-saja pada workspace Supabase. Administrato
 
 - Untuk **Authentication Failed**, lakukan reconnect. Untuk **Insufficient Permissions**, periksa scope yang disetujui, akses API paket workspace, dan cakupan akun. Jika workspace salah, bandingkan ID workspace yang disetujui dengan konfigurasi server. [Troubleshooting Klaarin](https://developer.klaarin.com/mcp-troubleshooting)
 - Klaarin mendokumentasikan biaya dua poin per panggilan tool, kuota per jam yang dibagi per workspace, serta batas 240 permintaan per menit per grant dan 1.500 global. Periksa alokasi poin apabila koneksi dan discovery berhasil tetapi pembacaan gagal. [Kuota Klaarin](https://developer.klaarin.com/mcp-quota)
-- Phase 2B membutuhkan grant terpisah yang berhasil diverifikasi dan pemetaan eksplisit dari ID proyek Klaarin ke ID proyek FynFlow. Jadwal target tetap 09:00 WIB. Phase 2A tidak mengaktifkan sinkronisasi atau job baru.
+- Phase 2B sudah diimplementasikan lengkap pada kode lokal (lihat [Bagian 14](#14-phase-2b-selesai-direktori-proyek-klaarin--pemetaan-terpadu)) dan membutuhkan penerapan migrasi `20261210163652_klaarin_project_directory.sql` sebelum digunakan di `FynFlow-Live`. Jadwal otomatis harian tetap `09:00 WIB` (`0 2 * * *` UTC).
 
 Bagian 2–8 mendokumentasikan alur Mock Mode dan rancangan pemetaan aktivitas. Prosedur sinkronisasi task pada workspace Supabase tersedia di bagian 9.
 
@@ -246,7 +247,7 @@ Phase 5 mengimplementasikan penjadwalan otomatis harian **09:00 WIB (`0 2 * * *`
 2. **Lapisan Eksekusi Vercel (`/api/cron/klaarin-daily-sync`):**
    - Mengautentikasi permintaan masuk memakai `Authorization: Bearer <KLAARIN_CRON_SECRET>` dengan perbandingan `timingSafeEqual` (server-only, tanpa awalan `NEXT_PUBLIC_`).
    - Memeriksa pengaturan `workspace_settings.settings.sync.dailyAutoSyncEnabled`; jika dimatikan Administrator, eksekusi cron dicatat sebagai `skipped` secara bersih.
-   - Menggunakan token OAuth Klaarin tersimpan dan melakukan rotasi refresh token otomatis sebelum menjalankan urutan langkah: **Teams → Holidays → Native Workload → Time Logs (bulan berjalan WIB) → Mapped Project Tasks**.
+   - Menggunakan token OAuth Klaarin tersimpan dan melakukan rotasi refresh token otomatis sebelum menjalankan urutan langkah: **Projects → Teams → Holidays → Native Workload → Time Logs (bulan berjalan WIB) → Mapped Project Tasks**.
 3. **Riwayat, Retry & Pemantauan:**
    - Tabel `public.klaarin_scheduled_sync_runs` (RLS aktif, `service_role` saja) mencatat status (`running`, `succeeded`, `partial`, `failed`, `skipped`), percobaan keberapa (`attempt` / `max_attempts = 3`), detail tiap langkah, serta indeks pengunci tunggal (`status = 'running'`) agar jadwal dan pemicu manual tidak pernah tumpang tindih.
    - Error sementara (`timeout`, `provider`, `quota`) dicoba ulang otomatis di dalam langkah terkait; kegagalan sebagian menandai `partial` dan dapat dilanjutkan kembali hanya pada langkah yang gagal lewat **Retry Failed Steps** di **Integration Center → Automatic Daily Sync & Job Monitoring**.
@@ -254,7 +255,7 @@ Phase 5 mengimplementasikan penjadwalan otomatis harian **09:00 WIB (`0 2 * * *`
 
 ### Langkah Aktivasi Produksi (Setelah Persetujuan)
 
-1. Terapkan migrasi `20261210155909_klaarin_team_workload_data.sql` dan `20261210161956_klaarin_scheduled_sync.sql` ke `FynFlow-Live`.
+1. Terapkan migrasi `20261210155909_klaarin_team_workload_data.sql`, `20261210161956_klaarin_scheduled_sync.sql`, dan `20261210163652_klaarin_project_directory.sql` ke `FynFlow-Live`.
 2. Tambahkan `KLAARIN_CRON_SECRET` acak minimal 32 byte (`openssl rand -base64 32`) pada **Vercel Environment Variables** (server-only) dan deploy commit terbaru.
 3. Simpan dua rahasia pada **Supabase Vault** di `FynFlow-Live`:
    - `klaarin_daily_sync_url` = `https://fynflow.muffyn.web.id/api/cron/klaarin-daily-sync`
@@ -287,3 +288,27 @@ Evaluasi dijalankan berurutan secara deterministik di `src/lib/calculations/mana
 - **Risiko Workload & Requires Attention:** Mengkonsumsi langsung perhitungan Phase 4B (`computeKlaarinWorkloadDashboard`) tanpa rumus ganda dan menggabungkan peringatan terdeduplikasi untuk izin kedaluwarsa, gagal sinkronisasi, proyek berisiko, alokasi berlebih, keterlambatan progres MTD, serta kesegaran data.
 - **Keterbatasan Historis & Prasyarat Phase 6B:** Grafik tren hanya menampilkan log waktu historis harian aktual; snapshot historis kesehatan proyek bulan lalu tidak direkonstruksi dari snapshot task tunggal. Selector terstruktur `readManagementOverviewDataset` sudah siap dikonsumsi Phase 6B (ringkasan manajemen mingguan/eksekutif).
 - **Hak Akses:** Seluruh pengguna aktif terautentikasi (`administrator`, `project_manager`, `management_viewer`) dapat melihat Dashboard secara baca-saja tanpa akses ke task privat (`isPrivate`), komentar log waktu, email, maupun kredensial OAuth.
+
+---
+
+## 14. Phase 2B (Selesai): Direktori Proyek Klaarin & Pemetaan Terpadu
+
+Phase 2B menyempurnakan direktori proyek eksternal Klaarin yang persisten dan menyatukan seluruh kontrol pemetaan proyek di **Integration Center → Klaarin → Projects Directory & Mapping**, terhubung langsung dengan **Workspace Settings → Projects** tanpa duplikasi formulir.
+
+### Skema Database & Sinkronisasi Direktori Proyek
+
+- **Migrasi:** `supabase/migrations/20261210163652_klaarin_project_directory.sql` menambahkan tabel `public.klaarin_project_directory` dan `public.klaarin_project_sync_runs` (RLS aktif, akses khusus `service_role`), serta RPC transaksional `approve_klaarin_project_link`, `unlink_klaarin_project_link`, dan `register_klaarin_project`.
+- **Sinkronisasi Independen:** `syncKlaarinProjectDirectory` mengambil seluruh halaman `list_projects` (mendukung tanggal `nullable` dan cursor pagination), memperbarui metadata eksternal, menandai proyek yang tidak lagi ditemukan di Klaarin sebagai `is_unavailable = true` tanpa menghapus proyek FynFlow atau memutus data historis, mempertahankan preferensi `is_ignored` dan pemetaan disetujui (sekaligus memperbarui nama eksternal jika berubah di Klaarin), serta menjaga timestamp sinkronisasi task (`klaarin_task_sync_runs`) tetap terpisah.
+- **Tahap Sinkronisasi Otomatis:** Langkah **`projects`** dijalankan paling awal dalam orkestrator harian Phase 5 (`scheduledStepKeys`) untuk menyegarkan metadata eksternal dan mendeteksi proyek baru/diarsipkan tanpa pernah membuat proyek FynFlow atau menyetujui pemetaan secara otomatis.
+
+### Klasifikasi Sumber, Matching Disarankan & Visibilitas Timeline
+
+- **Klasifikasi Sumber Terpadu:** Sistem menampilkan 5 klasifikasi deterministik: `Excel`, `Manual`, `Klaarin`, `Excel + Klaarin`, dan `Manual + Klaarin`, dengan hubungan eksternal tetap terisolasi pada `klaarin_task_project_links` dan ID internal FynFlow yang stabil.
+- **Prioritas Saran Pencocokan (`src/lib/calculations/klaarin-project-matching.ts`):**
+  1. Pemetaan yang sudah disetujui Administrator (`klaarin_task_project_links`) — tidak pernah ditimpa meski nama proyek berubah.
+  2. Kecocokan alias proyek eksplisit (`project_aliases`).
+  3. Nama/kode proyek ternormalisasi yang sama persis.
+  4. Kemiripan akronim/token nama (selalu ditandai memerlukan konfirmasi manual Administrator; kecocokan ganda ditandai **Needs Review / Ambiguous** dan tidak pernah disetujui otomatis).
+- **Registrasi Proyek Baru:** Administrator dapat mendaftarkan proyek Klaarin menjadi proyek FynFlow baru (`primary_source = 'klaarin'`) yang secara default **tersembunyi dari Master Timeline (`in_master_timeline = false`)**, tanpa membuat grup aktivitas atau sel timeline fiktif, namun tetap aktif pada Task Directory, Team Workload, dan Dashboard Manajemen.
+- **Safe Unlink & Remapping:** Memutus atau mengganti pemetaan menampilkan dialog dampak jumlah task Klaarin tersinkronisasi (`klaarin_task_directory`) yang dibersihkan agar task eksternal lama tidak tercampur, sembari menjaga seluruh entri Master Timeline, impor Excel, catatan historis, manual override, dan log waktu tetap utuh.
+- **Workspace Settings → Projects:** Menampilkan kolom **Source**, **Klaarin Mapping** (status, nama proyek eksternal, dan status eksternal), **Timeline Visibility**, serta kontrol `Eye`/`EyeOff`, `Edit`, dan `Archive`/`Restore` yang sudah ada.

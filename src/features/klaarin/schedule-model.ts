@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { KlaarinErrorCode } from "./connection-model";
 
-export const scheduledStepKeys = ["teams", "calendar", "workload", "timeLogs", "tasks"] as const;
+export const scheduledStepKeys = ["projects", "teams", "calendar", "workload", "timeLogs", "tasks"] as const;
 export type ScheduledStepKey = (typeof scheduledStepKeys)[number];
 
 export type ScheduledTrigger = "cron" | "manual" | "retry";

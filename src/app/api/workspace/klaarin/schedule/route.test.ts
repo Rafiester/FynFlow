@@ -41,6 +41,7 @@ it("returns pg_cron telemetry & freshness and dispatches retry cleanly", async (
     workspace_settings: { data: { settings: { sync: { dailyAutoSyncEnabled: true } } }, error: null },
     klaarin_mcp_connection: { data: { expires_at: new Date(Date.now() + 3_600_000).toISOString(), checks: [{ error: null }], last_success: { workspaceId: "cmp0x0j9s0002x8r21uuynchk", refreshCapable: true } }, error: null },
     klaarin_scheduled_sync_runs: { data: [], error: null },
+    klaarin_project_sync_runs: { data: { finished_at: new Date().toISOString() }, error: null },
     klaarin_workload_sync_runs: { data: [{ sync_kind: "teams", finished_at: new Date().toISOString() }], error: null },
     klaarin_task_sync_runs: { data: { finished_at: new Date().toISOString() }, error: null },
   };

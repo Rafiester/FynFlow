@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { POST } from "./route";
 import * as connection from "@/services/klaarin/connection";
+import * as projectDirectory from "@/services/klaarin/project-directory";
 import * as teamWorkload from "@/services/klaarin/team-workload";
 import * as taskDirectory from "@/services/klaarin/task-directory";
 import { SYSTEM_CRON_ACTOR_ID } from "@/services/klaarin/scheduled-sync";
@@ -100,6 +101,18 @@ it("executes automated cron pipeline end-to-end without browser sessions and ret
   };
   vi.spyOn(connection, "savedKlaarinConnection").mockResolvedValue(savedConn);
   vi.spyOn(connection, "resolveKlaarinAccess").mockResolvedValue({ token: "t1", saved: savedConn, refreshed: false });
+
+  vi.spyOn(projectDirectory, "syncKlaarinProjectDirectory").mockResolvedValue({
+    id: "r-proj",
+    started_at: new Date().toISOString(),
+    finished_at: new Date().toISOString(),
+    status: "succeeded",
+    retrieved: 12,
+    inserted: 1,
+    updated: 0,
+    marked_unavailable: 0,
+    error: null,
+  });
 
   const teamSpy = vi.spyOn(teamWorkload, "syncKlaarinTeamDirectory")
     .mockRejectedValueOnce(new KlaarinFailure("timeout"))

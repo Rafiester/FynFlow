@@ -11,6 +11,7 @@ import {
 } from "@/features/klaarin/schedule-model";
 import { getKlaarinConfiguration, resolveKlaarinAccess, savedKlaarinConnection } from "./connection";
 import { KlaarinFailure } from "./oauth";
+import { syncKlaarinProjectDirectory } from "./project-directory";
 import { syncTaskProject } from "./task-directory";
 import {
   syncKlaarinCalendar, syncKlaarinTeamDirectory, syncKlaarinTimeLogs, syncKlaarinWorkload,
@@ -176,6 +177,14 @@ export async function runScheduledKlaarinSync(params: {
     const { periodFrom: monthFrom, periodTo: monthTo } = getCurrentJakartaMonthBounds();
     const todayWib = getJakartaDateString();
     const timeEnd = todayWib < monthFrom ? monthTo : todayWib > monthTo ? monthTo : todayWib;
+
+    if (targetSteps.has("projects")) {
+      const res = await runWithTransientRetry(() => syncKlaarinProjectDirectory(params.actorUserId, configuration));
+      steps.projects = res.error
+        ? { status: "failed", retries: res.retries, processed: 0, error: res.error, message: null }
+        : { status: "succeeded", retries: res.retries, processed: res.result?.retrieved ?? 0, error: null, message: null };
+      await persistProgress();
+    }
 
     if (targetSteps.has("teams")) {
       if (!details?.teamAccess) {
@@ -364,6 +373,7 @@ export async function readKlaarinAutomationOverview(): Promise<KlaarinAutomation
     settingsRes,
     connectionRes,
     scheduledRunsRes,
+    projectRunsRes,
     workloadRunsRes,
     taskRunsRes,
     cronRpcRes,
@@ -371,6 +381,7 @@ export async function readKlaarinAutomationOverview(): Promise<KlaarinAutomation
     db.from("workspace_settings").select("settings").eq("id", "default").maybeSingle(),
     db.from("klaarin_mcp_connection").select("expires_at,checks,last_success").eq("workspace_id", "default").maybeSingle(),
     db.from(runsTable).select("*").eq("workspace_id", workspaceId).order("started_at", { ascending: false }).limit(15),
+    db.from("klaarin_project_sync_runs").select("status,finished_at").eq("workspace_id", workspaceId).eq("status", "succeeded").order("finished_at", { ascending: false }).limit(1).maybeSingle(),
     db.from("klaarin_workload_sync_runs").select("sync_kind,status,finished_at").eq("workspace_id", workspaceId).eq("status", "succeeded").order("finished_at", { ascending: false }).limit(30),
     db.from("klaarin_task_sync_runs").select("status,finished_at").eq("workspace_id", workspaceId).eq("status", "succeeded").order("finished_at", { ascending: false }).limit(1).maybeSingle(),
     db.rpc("read_klaarin_cron_status"),
@@ -394,6 +405,7 @@ export async function readKlaarinAutomationOverview(): Promise<KlaarinAutomation
   );
 
   const nowMs = Date.now();
+  const lastProjectAt = projectRunsRes.error ? null : (projectRunsRes.data?.finished_at ?? null);
   const lastWorkloadByKind = (kind: "teams" | "time_logs" | "workload" | "calendar") =>
     (workloadRunsRes.data ?? []).find((r) => r.sync_kind === kind)?.finished_at ?? null;
   const lastTaskAt = taskRunsRes.data?.finished_at ?? null;
@@ -402,6 +414,7 @@ export async function readKlaarinAutomationOverview(): Promise<KlaarinAutomation
     !iso || (nowMs - Date.parse(iso)) / 3_600_000 > staleThresholdHours;
 
   const domains: FreshnessDomainStatus[] = [
+    { key: "projects", label: "Project Directory", lastSyncedAt: lastProjectAt, isStale: isStaleAt(lastProjectAt) },
     { key: "teams", label: "Team Directory", lastSyncedAt: lastWorkloadByKind("teams"), isStale: isStaleAt(lastWorkloadByKind("teams")) },
     { key: "timeLogs", label: "Time Logs", lastSyncedAt: lastWorkloadByKind("time_logs"), isStale: isStaleAt(lastWorkloadByKind("time_logs")) },
     { key: "workload", label: "Native Workload", lastSyncedAt: lastWorkloadByKind("workload"), isStale: isStaleAt(lastWorkloadByKind("workload")) },
